@@ -25,7 +25,8 @@ use LogicException;
  * изменения, поиска и удаления — ресурса нет или он принадлежит другому родителю: `WriteNotFoundException` (404) с
  * типом и `id` ресурса.
  *
- * Ошибка значения: `deserialize()` ресурса (`Resource\DeserializeInterface`) бросил
+ * Ошибка значения: `deserialize()` ресурса (`Resource\DeserializeInterface`) или его метод своей записи — `insert()`,
+ * `update()` (`Resource\InsertInterface`, `Resource\UpdateInterface`; узлы `Manual…ResourceWriter`) — бросил
  * `Resource\InvalidAttributeException` — развилка превращает его в `WriteInvalidAttributeException` (400) с типом и
  * именем ресурса (`id` или `lid`): ресурс знает только атрибут, а место — единственное, где известна и операция,
  * и то, что ветвь пишет именно её ресурс (детей пишет `WriteJoinWriter` выше).
@@ -49,7 +50,7 @@ final readonly class WriteOperationWriter implements PushExecutorInterface
         try {
             return $this->getKeys(operation: $operation, link: $link);
         } catch (InvalidAttributeException $exception) {
-            // Значение не принял deserialize() ресурса: ресурс знает только атрибут, какой это ресурс документа —
+            // Значение не принял deserialize(), insert() или update() ресурса: ресурс знает только атрибут, какой это ресурс документа —
             // известно здесь
             // Строку из операции строят только вставка и изменение
             $identity = [];

@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Executor\Write;
 
 use Ggs\JsonApiEngine\Executor\Delete\DeleteEntityWriter;
+use Ggs\JsonApiEngine\Executor\Delete\ManualDeleteResourceWriter;
 use Ggs\JsonApiEngine\Executor\Insert\InsertOptionalEntityWriter;
 use Ggs\JsonApiEngine\Executor\Insert\InsertResourceWriter;
+use Ggs\JsonApiEngine\Executor\Insert\ManualInsertResourceWriter;
 use Ggs\JsonApiEngine\Executor\Insert\InsertEntityJoinWriter;
 use Ggs\JsonApiEngine\Executor\Insert\InsertEntityWriter;
 use Ggs\JsonApiEngine\Executor\PushExecutorInterface;
 use Ggs\JsonApiEngine\Executor\EntityWriterInterface;
+use Ggs\JsonApiEngine\Executor\Update\ManualUpdateResourceWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateOptionalEntityWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateResourceWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateEntityJoinWriter;
@@ -19,6 +22,10 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Insert\InsertOptionalEntityNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertEntityJoinNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertEntityNode;
+use Ggs\JsonApiEngine\Plan\Insert\InsertResourceNode;
+use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
+use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
+use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateOptionalEntityNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateEntityJoinNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateEntityNode;
@@ -42,7 +49,10 @@ use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\EntityReplaceNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
 use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\Resource\DeleteInterface;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use LogicException;
 use PDO;
 use Psr\Container\ContainerInterface;
@@ -57,7 +67,9 @@ use Psr\Container\ContainerInterface;
  * Узел плана и исполнитель соответствуют по основе имени: `WriteRootNode` → `WriteRootWriter`, `EntityRouteParentNode` →
  * `EntityRouteParentWriter` (с id из маршрута), `WriteJoinNode` → `WriteJoinWriter`, `EntityReplaceNode` →
  * `EntityReplaceWriter`, `WriteOperationNode` → `WriteOperationWriter`; ветви места — `InsertResourceNode` →
- * `InsertResourceWriter`, `UpdateResourceNode` → `UpdateResourceWriter`, `KeepEntityNode` →
+ * `InsertResourceWriter`, `ManualInsertResourceNode` → `ManualInsertResourceWriter`, `UpdateResourceNode` →
+ * `UpdateResourceWriter`, `ManualUpdateResourceNode` → `ManualUpdateResourceWriter`, `ManualDeleteResourceNode` →
+ * `ManualDeleteResourceWriter`, `KeepEntityNode` →
  * `KeepEntityWriter`, `WriteLinkedKeyNode` (сторож над ветвью) → `WriteLinkedKeyWriter`, `DeleteEntityNode` →
  * `DeleteEntityWriter`; уровень таблиц — `InsertEntityJoinNode` → `InsertEntityJoinWriter`,
  * `InsertOptionalEntityNode` → `InsertOptionalEntityWriter`, `InsertEntityNode` → `InsertEntityWriter`
@@ -73,7 +85,11 @@ use Psr\Container\ContainerInterface;
  * `container->get(класс ресурса)` — всегда, и у ресурса без зависимостей тоже. Им же сборщик даёт десериализатор
  * (строка из данных операции): `ResourceDeserializer` — по описанию ресурса, а для ресурса, реализующего
  * `Resource\DeserializeInterface`, — `ManualResourceDeserializer` (метод `deserialize()` ресурса); выбор — по классу
- * ресурса из плана. Ресурса нет в контейнере —
+ * ресурса из плана. Исполнители своей записи ресурса — `ManualInsertResourceWriter`, `ManualUpdateResourceWriter`,
+ * `ManualDeleteResourceWriter` — тоже получают объект ресурса из контейнера (они вызывают его `insert()`,
+ * `update()`, `delete()`), десериализатора и поддерева таблиц у них нет; какой узел стоит в ветви, решил
+ * `WritePlanner`, а объект без нужного интерфейса — LogicException при сборке.
+ * Ресурса нет в контейнере —
  * исключение контейнера; контейнер отдал объект другого класса — LogicException; обе — при сборке. Остальным
  * исполнителям хватает имени класса: они читают только описание.
  *
@@ -148,16 +164,7 @@ final readonly class WriterBuilder
 
         return new WriteOperationWriter(
             resource: $plan->resource,
-            add: $plan->add === null ? null : new InsertResourceWriter(
-                resource: $this->getResource(resource: $plan->add->resource),
-                deserializer: $this->getDeserializer(resource: $plan->add->resource),
-                input: $plan->add->input instanceof InsertForeignDataNode
-                    ? new InsertForeignDataWriter(
-                        source: $this->getForeignDataSource(source: $plan->add->input->source, capability: InsertForeignDataInterface::class),
-                        arguments: $arguments,
-                    )
-                    : $this->getInsertEntities(plan: $plan->add->input),
-            ),
+            add: $plan->add === null ? null : $this->getInsertWriter(plan: $plan->add, arguments: $arguments),
             update: $plan->update === null ? null : $this->getBranchWriter(plan: $plan->update, arguments: $arguments),
             keep: $plan->keep === null ? null : $this->getBranchWriter(plan: $plan->keep, arguments: $arguments),
             remove: $plan->remove === null ? null : $this->getBranchWriter(plan: $plan->remove, arguments: $arguments),
@@ -165,19 +172,72 @@ final readonly class WriterBuilder
     }
 
     /**
+     * Исполнитель ветви `add` места: вставка методом ресурса (`ManualInsertResourceNode` — лист) или запись движка
+     * (`InsertResourceNode` — строка из операции и поддерево таблиц или чужой источник).
+     *
+     * @param array<string, mixed> $arguments аргументы маршрута для чужих источников
+     * @throws LogicException если ресурс узла `ManualInsertResourceNode` не реализует `Resource\InsertInterface`
+     */
+    private function getInsertWriter(InsertResourceNode|ManualInsertResourceNode $plan, array $arguments): PushExecutorInterface
+    {
+        if ($plan instanceof ManualInsertResourceNode) {
+            $resource = $this->getResource(resource: $plan->resource);
+            if (!$resource instanceof InsertInterface) {
+                throw new LogicException("{$plan->resource} does not implement " . InsertInterface::class);
+            }
+
+            return new ManualInsertResourceWriter(
+                resource: $resource,
+            );
+        }
+
+        return new InsertResourceWriter(
+            resource: $this->getResource(resource: $plan->resource),
+            deserializer: $this->getDeserializer(resource: $plan->resource),
+            input: $plan->input instanceof InsertForeignDataNode
+                ? new InsertForeignDataWriter(
+                    source: $this->getForeignDataSource(source: $plan->input->source, capability: InsertForeignDataInterface::class),
+                    arguments: $arguments,
+                )
+                : $this->getInsertEntities(plan: $plan->input),
+        );
+    }
+
+    /**
      * Исполнитель ветви места, у которой есть id ресурса: изменение, поиск, удаление — или сторож над ней.
-     * Узел сущности — исполнитель с SQL, узел чужого источника — исполнитель, который вызывает метод источника.
+     * Узел сущности — исполнитель с SQL, узел чужого источника — исполнитель, который вызывает метод источника,
+     * узел своей записи ресурса (`Manual…ResourceNode`) — исполнитель, который вызывает метод ресурса.
      *
      * @param array<string, mixed> $arguments аргументы маршрута для чужих источников
      */
     private function getBranchWriter(
-        UpdateResourceNode|KeepEntityNode|KeepForeignDataNode|DeleteEntityNode|DeleteForeignDataNode|WriteLinkedKeyNode $plan,
+        UpdateResourceNode|ManualUpdateResourceNode|KeepEntityNode|KeepForeignDataNode|DeleteEntityNode|DeleteForeignDataNode|ManualDeleteResourceNode|WriteLinkedKeyNode $plan,
         array $arguments,
     ): PushExecutorInterface {
         if ($plan instanceof WriteLinkedKeyNode) {
             return new WriteLinkedKeyWriter(
                 key: $plan->key,
                 input: $this->getBranchWriter(plan: $plan->input, arguments: $arguments),
+            );
+        }
+        if ($plan instanceof ManualUpdateResourceNode) {
+            $resource = $this->getResource(resource: $plan->resource);
+            if (!$resource instanceof UpdateInterface) {
+                throw new LogicException("{$plan->resource} does not implement " . UpdateInterface::class);
+            }
+
+            return new ManualUpdateResourceWriter(
+                resource: $resource,
+            );
+        }
+        if ($plan instanceof ManualDeleteResourceNode) {
+            $resource = $this->getResource(resource: $plan->resource);
+            if (!$resource instanceof DeleteInterface) {
+                throw new LogicException("{$plan->resource} does not implement " . DeleteInterface::class);
+            }
+
+            return new ManualDeleteResourceWriter(
+                resource: $resource,
             );
         }
         if ($plan instanceof UpdateResourceNode) {

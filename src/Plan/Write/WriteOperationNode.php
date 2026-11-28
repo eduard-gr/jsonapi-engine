@@ -7,6 +7,9 @@ namespace Ggs\JsonApiEngine\Plan\Write;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteEntityNode;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertResourceNode;
+use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
+use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
+use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
 use Ggs\JsonApiEngine\Resource;
 
@@ -27,6 +30,11 @@ use Ggs\JsonApiEngine\Resource;
  * `InsertForeignDataNode` и `UpdateForeignDataNode` (входы узлов ресурса), `keep` — `KeepForeignDataNode`, `remove` —
  * `Plan\Delete\DeleteForeignDataNode`. Вид источника решает `WritePlanner`, сборщик только отображает узлы.
  *
+ * Своя запись ресурса: у ресурса с `Resource\InsertInterface`, `UpdateInterface` или `DeleteInterface` в ветви `add`,
+ * `update` или `remove` стоит лист `Plan\Insert\ManualInsertResourceNode`, `Plan\Update\ManualUpdateResourceNode`
+ * или `Plan\Delete\ManualDeleteResourceNode` — операцию выполняет метод ресурса. От вида источника эти узлы не
+ * зависят; каждый интерфейс заменяет только свою ветвь, `keep` всегда выполняет движок.
+ *
  * Неизменяемый, без состояния.
  */
 final readonly class WriteOperationNode
@@ -36,9 +44,9 @@ final readonly class WriteOperationNode
      */
     public function __construct(
         public string $resource,
-        public ?InsertResourceNode $add,
-        public UpdateResourceNode|WriteLinkedKeyNode|null $update,
+        public InsertResourceNode|ManualInsertResourceNode|null $add,
+        public UpdateResourceNode|ManualUpdateResourceNode|WriteLinkedKeyNode|null $update,
         public KeepEntityNode|KeepForeignDataNode|WriteLinkedKeyNode|null $keep,
-        public DeleteEntityNode|DeleteForeignDataNode|WriteLinkedKeyNode|null $remove,
+        public DeleteEntityNode|DeleteForeignDataNode|ManualDeleteResourceNode|WriteLinkedKeyNode|null $remove,
     ) {}
 }

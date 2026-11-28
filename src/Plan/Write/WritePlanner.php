@@ -17,13 +17,19 @@ use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteEntityNode;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteForeignDataNode;
+use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
 use Ggs\JsonApiEngine\Plan\Insert\InsertResourceNode;
+use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
+use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdatePlanner;
 use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
 use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\Resource\DeleteInterface;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use LogicException;
 
 /**
@@ -38,7 +44,8 @@ use LogicException;
  * План строится по форме дерева операций (как план SELECT — по дереву запроса с его `include`): место — ресурс и все
  * его операции этого места (корень; все дети одной связи у всех родителей места). У места:
  *  - `WriteOperationNode` с ветвями только тех операций, что встретились в месте (`InsertOperation` → `add`:
- *    `InsertResourceNode` с таблицами `InsertPlanner::getEntities()`; `UpdateOperation` → `update`:
+ *    `InsertResourceNode` с таблицами `InsertPlanner::getEntities()`, а у ресурса с `Resource\InsertInterface` —
+ *    лист `ManualInsertResourceNode`: ресурс создаёт свою модель сам; `UpdateOperation` → `update`:
  *    `UpdateResourceNode` с таблицами `UpdatePlanner::getEntities()`; `KeepOperation` → `keep`: `KeepEntityNode` —
  *    ресурс только ищут, поддерева таблиц у него нет; `DeleteOperation` → `remove`: `DeleteEntityNode`);
  *  - связи, которые есть хотя бы у одного элемента места, — левый глубокий список над ним: связи по владению
@@ -64,6 +71,17 @@ use LogicException;
  *  - вложенный маршрут с чужим источником на любой стороне не планируется: родителя из маршрута проверяет SQL
  *    (`EntityRouteParentNode`), а чужому источнику аргументы маршрута уходят как есть (решение пользователя,
  *    2026-11-23) — значениями при сборке дерева (`WriterBuilder::getRoot(arguments)`).
+ *
+ * Своя запись ресурса решается здесь же, по классу ресурса (`is_a(…, InsertInterface::class)` и так же
+ * `UpdateInterface`, `DeleteInterface`), и раньше вида источника: ветвь `add`, `update` или `remove` получает лист
+ * `ManualInsertResourceNode`, `ManualUpdateResourceNode` или `ManualDeleteResourceNode`. Под листом нет ни таблиц, ни
+ * чужого источника, поэтому у такого ресурса над чужим источником интерфейс этой операции от источника не
+ * требуется. Каждый интерфейс заменяет только свою ветвь; `keep` всегда выполняет движок. Связи ресурса строятся
+ * как обычно: детям нужны ключи, которые вернёт метод. Следствия:
+ *  - колонки связи места для ветви со своей записью не проверяются — принадлежность родителю проверяет метод;
+ *  - сторож `WriteLinkedKeyNode` ставится и над такими ветвями;
+ *  - полная замена связи (`EntityReplaceNode`) не ставится над детьми, чей ресурс реализует `DeleteInterface`:
+ *    она удалила бы неназванных детей одним SQL-запросом мимо метода `delete()` — LogicException.
  *
  * Порядок объявления связей — порядок записи: связь, таблицы которой ссылаются на таблицы другой связи того же
  * владельца, объявляется позже (см. `InsertPlanner`).
@@ -162,11 +180,14 @@ final class WritePlanner
             $operations,
             static fn(WriteOperation $operation): bool => $operation instanceof DeleteOperation,
         );
+        // Ветвь со своей записью ресурса (метод `update()` или `delete()`) принадлежность родителю проверяет сама
+        $manual_update = is_a($resource, UpdateInterface::class, true);
+        $manual_delete = is_a($resource, DeleteInterface::class, true);
         self::checkLinkColumns(
             resource: $resource,
             link_columns: $link_columns,
-            model: $updates,
-            main_table: $keeps || $deletes,
+            model: $updates && !$manual_update,
+            main_table: $keeps || ($deletes && !$manual_delete),
         );
         // Первичный ключ ресурса — сама колонка связи: id операции обязан совпасть с ключом родителя
         $linked_key = \in_array($resource::getPrimaryKeyColumnName(), $link_columns, true) ? $resource::getPrimaryKeyColumnName() : null;
@@ -176,26 +197,12 @@ final class WritePlanner
         $node = new WriteOperationNode(
             resource: $resource,
             add: $inserts
-                ? new InsertResourceNode(
-                    resource: self::getInsertable(resource: $resource),
-                    input: $is_foreign
-                        ? new InsertForeignDataNode(
-                            source: self::getForeignDataSource(resource: $resource, capability: InsertForeignDataInterface::class),
-                        )
-                        : new InsertPlanner()->getEntities(resource: $resource),
-                )
+                ? self::getInsertBranch(resource: self::getInsertable(resource: $resource), is_foreign: $is_foreign)
                 : null,
             update: $updates
                 ? self::getGuardedBranch(
                     linked_key: $linked_key,
-                    branch: new UpdateResourceNode(
-                        resource: $resource,
-                        input: $is_foreign
-                            ? new UpdateForeignDataNode(
-                                source: self::getForeignDataSource(resource: $resource, capability: UpdateForeignDataInterface::class),
-                            )
-                            : new UpdatePlanner()->getEntities(resource: $resource),
-                    ),
+                    branch: self::getUpdateBranch(resource: $resource, is_foreign: $is_foreign),
                 )
                 : null,
             keep: $keeps
@@ -214,14 +221,7 @@ final class WritePlanner
             remove: $deletes
                 ? self::getGuardedBranch(
                     linked_key: $linked_key,
-                    branch: $is_foreign
-                        ? new DeleteForeignDataNode(
-                            resource: $resource,
-                            source: self::getForeignDataSource(resource: $resource, capability: DeleteForeignDataInterface::class),
-                        )
-                        : new DeleteEntityNode(
-                            resource: $resource,
-                        ),
+                    branch: self::getDeleteBranch(resource: $resource, is_foreign: $is_foreign),
                 )
                 : null,
         );
@@ -253,6 +253,13 @@ final class WritePlanner
                 $present,
                 static fn(RelationshipOperation $present_relationship): bool => $present_relationship->replace,
             );
+            // Своё удаление проверяется раньше вида источника: причина отказа точнее
+            if ($replaces && is_a($relationship->resource, DeleteInterface::class, true)) {
+                throw new LogicException(
+                    "{$resource}::{$name}: full replacement of children that delete themselves ("
+                        . DeleteInterface::class . ') is not supported',
+                );
+            }
             if ($replaces && ModelTree::of($relationship->resource)->isForeignData()) {
                 throw new LogicException(
                     "{$resource}::{$name}: full replacement of children kept in a foreign data source is not supported",
@@ -286,14 +293,14 @@ final class WritePlanner
     /**
      * Ветвь места как есть или под сторожем `WriteLinkedKeyNode`, если первичный ключ ресурса — колонка связи.
      *
-     * @template TBranch of UpdateResourceNode|KeepEntityNode|KeepForeignDataNode|DeleteEntityNode|DeleteForeignDataNode
+     * @template TBranch of UpdateResourceNode|ManualUpdateResourceNode|KeepEntityNode|KeepForeignDataNode|DeleteEntityNode|DeleteForeignDataNode|ManualDeleteResourceNode
      * @param TBranch $branch
      * @return TBranch|WriteLinkedKeyNode
      */
     private static function getGuardedBranch(
         ?string $linked_key,
-        UpdateResourceNode|KeepEntityNode|KeepForeignDataNode|DeleteEntityNode|DeleteForeignDataNode $branch,
-    ): UpdateResourceNode|KeepEntityNode|KeepForeignDataNode|DeleteEntityNode|DeleteForeignDataNode|WriteLinkedKeyNode {
+        UpdateResourceNode|ManualUpdateResourceNode|KeepEntityNode|KeepForeignDataNode|DeleteEntityNode|DeleteForeignDataNode|ManualDeleteResourceNode $branch,
+    ): UpdateResourceNode|ManualUpdateResourceNode|KeepEntityNode|KeepForeignDataNode|DeleteEntityNode|DeleteForeignDataNode|ManualDeleteResourceNode|WriteLinkedKeyNode {
         if ($linked_key === null) {
             return $branch;
         }
@@ -301,6 +308,86 @@ final class WritePlanner
         return new WriteLinkedKeyNode(
             key: $linked_key,
             input: $branch,
+        );
+    }
+
+    /**
+     * Ветвь `add` места. Ресурс с `Resource\InsertInterface` создаёт свою модель сам — лист
+     * `ManualInsertResourceNode`, каким бы ни был его источник; иначе — `InsertResourceNode` над поддеревом сущностей
+     * или чужим источником.
+     *
+     * @param class-string<Resource> $resource
+     * @throws LogicException если чужой источник ресурса не реализует `InsertForeignDataInterface`
+     */
+    private static function getInsertBranch(string $resource, bool $is_foreign): InsertResourceNode|ManualInsertResourceNode
+    {
+        if (is_a($resource, InsertInterface::class, true)) {
+            return new ManualInsertResourceNode(
+                resource: $resource,
+            );
+        }
+
+        return new InsertResourceNode(
+            resource: $resource,
+            input: $is_foreign
+                ? new InsertForeignDataNode(
+                    source: self::getForeignDataSource(resource: $resource, capability: InsertForeignDataInterface::class),
+                )
+                : new InsertPlanner()->getEntities(resource: $resource),
+        );
+    }
+
+    /**
+     * Ветвь `update` места (без сторожа). Ресурс с `Resource\UpdateInterface` изменяет свою модель сам — лист
+     * `ManualUpdateResourceNode`, каким бы ни был его источник; иначе — `UpdateResourceNode` над поддеревом сущностей
+     * или чужим источником.
+     *
+     * @param class-string<Resource> $resource
+     * @throws LogicException если чужой источник ресурса не реализует `UpdateForeignDataInterface`
+     */
+    private static function getUpdateBranch(string $resource, bool $is_foreign): UpdateResourceNode|ManualUpdateResourceNode
+    {
+        if (is_a($resource, UpdateInterface::class, true)) {
+            return new ManualUpdateResourceNode(
+                resource: $resource,
+            );
+        }
+
+        return new UpdateResourceNode(
+            resource: $resource,
+            input: $is_foreign
+                ? new UpdateForeignDataNode(
+                    source: self::getForeignDataSource(resource: $resource, capability: UpdateForeignDataInterface::class),
+                )
+                : new UpdatePlanner()->getEntities(resource: $resource),
+        );
+    }
+
+    /**
+     * Ветвь `remove` места (без сторожа). Ресурс с `Resource\DeleteInterface` удаляет свою модель сам — лист
+     * `ManualDeleteResourceNode`, каким бы ни был его источник; иначе — узел по виду источника.
+     *
+     * @param class-string<Resource> $resource
+     * @throws LogicException если чужой источник ресурса не реализует `DeleteForeignDataInterface`
+     */
+    private static function getDeleteBranch(
+        string $resource,
+        bool $is_foreign,
+    ): DeleteEntityNode|DeleteForeignDataNode|ManualDeleteResourceNode {
+        if (is_a($resource, DeleteInterface::class, true)) {
+            return new ManualDeleteResourceNode(
+                resource: $resource,
+            );
+        }
+        if ($is_foreign) {
+            return new DeleteForeignDataNode(
+                resource: $resource,
+                source: self::getForeignDataSource(resource: $resource, capability: DeleteForeignDataInterface::class),
+            );
+        }
+
+        return new DeleteEntityNode(
+            resource: $resource,
         );
     }
 

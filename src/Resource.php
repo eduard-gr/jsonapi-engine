@@ -7,8 +7,11 @@ namespace Ggs\JsonApiEngine;
 use Ggs\JsonApiEngine\Model\MetadataInterface;
 use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Model\NamedConstants;
+use Ggs\JsonApiEngine\Resource\DeleteInterface;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\Relationship;
@@ -38,10 +41,19 @@ use Ggs\JsonApiEngine\Resource\Relationship;
  *  - `Resource\DeserializeInterface` (запись): `deserialize(array $attributes, array $references): array` — ресурс сам
  *    строит строку «колонка модели → значение» из данных операции. `WriterBuilder` даёт писателям такого ресурса
  *    `ManualResourceDeserializer` вместо `ResourceDeserializer`.
+ *  - `Resource\InsertInterface` (вставка): `insert(InsertOperation $operation, array $link): array` — ресурс сам
+ *    создаёт свою модель и возвращает ключи; движок строку не строит и INSERT не выполняет. `WritePlanner`
+ *    ставит для такого ресурса узел `ManualInsertResourceNode`, `WriterBuilder` — `ManualInsertResourceWriter`
+ *    вместо `InsertResourceWriter` с его таблицами. Требует `POST` в `METHODS`;
+ *  - `Resource\UpdateInterface` (изменение): `update(UpdateOperation $operation, array $link): array` и
+ *    `Resource\DeleteInterface` (удаление): `delete(DeleteOperation $operation, array $link): array` — то же для
+ *    ветвей `update` и `remove`: узлы `ManualUpdateResourceNode`, `ManualDeleteResourceNode`, исполнители
+ *    `ManualUpdateResourceWriter`, `ManualDeleteResourceWriter`; пустые ключи — ресурса нет (404). Требуют `PATCH`
+ *    и `DELETE` в `METHODS`. Полную замену связи на ресурс с `DeleteInterface` планировщик не строит.
  * Каждый интерфейс выключает общую обработку ресурса целиком (все атрибуты и связи по внешнему ключу — на методе),
- * поэтому реализовывать его «на всякий случай» нельзя. Метод `serialize()` или `deserialize()` без интерфейса никто
- * не вызовет — `validate()` считает это ошибкой. Отдельных методов на атрибут (`serialize<Атрибут>()`,
- * `deserialize<Атрибут>()`) нет — они убраны.
+ * поэтому реализовывать его «на всякий случай» нельзя. Метод `serialize()`, `deserialize()`, `insert()`, `update()` или
+ * `delete()` без своего интерфейса никто не вызовет — `validate()` считает это ошибкой. Отдельных методов на атрибут
+ * (`serialize<Атрибут>()`, `deserialize<Атрибут>()`) нет — они убраны.
  *
  * Составной атрибут (`columns`) по описанию не обрабатывается: чтобы его читать, ресурс обязан реализовать
  * `SerializeInterface`; чтобы писать — `DeserializeInterface`, иначе атрибут объявляется `'mode' => self::READ` (парсер
@@ -378,7 +390,8 @@ abstract class Resource implements MetadataInterface
      * Маска говорит, что клиенту разрешено в принципе; права пользователя и ограничения точки входа — дело будущей
      * схемы ограничений (она только сужает). У сущностей таких флагов нет: запрет писать отдельную колонку — `mode`
      * READ атрибута. Как ресурс пишется — своим кодом или движком, — маска не определяет: это объявляют интерфейсы
-     * (`Resource\DeserializeInterface`).
+     * (`Resource\DeserializeInterface`, `Resource\InsertInterface`, `Resource\UpdateInterface`,
+     * `Resource\DeleteInterface`).
      */
     public static function isMethodAllowed(int $method): bool
     {
@@ -485,9 +498,27 @@ abstract class Resource implements MetadataInterface
         }
 
         // Методы ручной обработки вызываются только через свой интерфейс: без него метод молча не сработает
-        foreach (['serialize' => SerializeInterface::class, 'deserialize' => DeserializeInterface::class] as $method => $interface) {
+        $manual = [
+            'serialize' => SerializeInterface::class,
+            'deserialize' => DeserializeInterface::class,
+            'insert' => InsertInterface::class,
+            'update' => UpdateInterface::class,
+            'delete' => DeleteInterface::class,
+        ];
+        foreach ($manual as $method => $interface) {
             if ($class->hasMethod($method) && !$class->implementsInterface($interface)) {
                 $errors[] = "method {$method}() is never called: implement {$interface}";
+            }
+        }
+        // Своя запись без разрешённого метода: метод ресурса есть, а парсер до него не допустит
+        $required = [
+            InsertInterface::class => [self::POST, 'POST'],
+            UpdateInterface::class => [self::PATCH, 'PATCH'],
+            DeleteInterface::class => [self::DELETE, 'DELETE'],
+        ];
+        foreach ($required as $interface => [$method, $name]) {
+            if ($class->implementsInterface($interface) && !static::isMethodAllowed($method)) {
+                $errors[] = "{$interface} requires {$name} in METHODS";
             }
         }
 
