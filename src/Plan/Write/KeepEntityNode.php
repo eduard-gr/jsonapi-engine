@@ -15,6 +15,9 @@ use Ggs\JsonApiEngine\Resource;
  * Поддерева таблиц у узла нет (как у `Plan\Delete\DeleteEntityNode`): нужна только строка главной таблицы — в ней
  * первичный ключ, а детям от места нужен только он (связь по владению держится за первичный ключ владельца).
  *
+ * Поиск всегда выполняет движок: своей записи ресурса (`Resource\InsertInterface`, `UpdateInterface`,
+ * `DeleteInterface`) для ветви `keep` нет.
+ *
  * Неизменяемый, без состояния.
  */
 final readonly class KeepEntityNode

@@ -10,7 +10,9 @@ use Ggs\JsonApiEngine\Resource;
  * Узел плана удаления: ресурс. Исполнитель — `Executor\Delete\DeleteEntityWriter`: удаляет строку главной
  * таблицы модели, всё зависимое — каскад базы. Ветвь `remove` места (`Plan\Write\WriteOperationNode`).
  *
- * Поддерева таблиц нет: присоединённые таблицы модели движок не удаляет. Неизменяемый, без состояния.
+ * Поддерева таблиц нет: присоединённые таблицы модели движок не удаляет. Пары по виду записи: ресурс над чужим
+ * источником — `DeleteForeignDataNode`, ресурс, который удаляет себя сам (`Resource\DeleteInterface`), —
+ * `ManualDeleteResourceNode`; выбирает `Plan\Write\WritePlanner`. Неизменяемый, без состояния.
  */
 final readonly class DeleteEntityNode
 {

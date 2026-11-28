@@ -13,7 +13,9 @@ use Ggs\JsonApiEngine\Resource;
  * `remove` места (`Plan\Write\WriteOperationNode`). Исполнитель — `Executor\Delete\DeleteForeignDataWriter`:
  * вызывает `delete()` источника. Потомков источник удаляет сам — каскада базы у него нет.
  *
- * Ставит `Plan\Write\WritePlanner`, он же проверяет, что источник реализует `DeleteForeignDataInterface`.
+ * Ставит `Plan\Write\WritePlanner`, он же проверяет, что источник реализует `DeleteForeignDataInterface`. Если
+ * ресурс удаляет себя сам (`Resource\DeleteInterface`), вместо этого узла стоит `ManualDeleteResourceNode` и от
+ * источника интерфейс не требуется.
  * Неизменяемый, без состояния.
  */
 final readonly class DeleteForeignDataNode

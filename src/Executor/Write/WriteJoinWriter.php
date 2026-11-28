@@ -15,7 +15,10 @@ use LogicException;
  *
  * Поток: операция с поддеревом → `parent` → ключи → каждый ребёнок в `child` по порядку (парсер уже упорядочил:
  * удаления, оставленные и изменённые, вставки) → ключи родителя наверх. Связи у операции нет — дети не трогаются.
- * Полную замену выполняет `EntityReplaceWriter` внутри `parent`, то есть до детей.
+ * Полную замену выполняет `EntityReplaceWriter` (или `EntityManualReplaceWriter`) внутри `parent`, то есть до детей.
+ *
+ * Ключи владельца — то, что вернул его исполнитель: у ресурса, который пишет себя сам (`Manual…ResourceWriter`), —
+ * то, что вернул метод ресурса. Нет в них колонки `relation[0]` — `LogicException` здесь, у первого же ребёнка.
  */
 final readonly class WriteJoinWriter implements PushExecutorInterface
 {

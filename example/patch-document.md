@@ -385,7 +385,7 @@ flowchart TD
 
 ## 5. Шаг 3. Сборщик: план → дерево исполнителей
 
-`WriterBuilder(pdo, lock)->getRoot(plan, data: [корень])`.
+`WriterBuilder(pdo, lock, container)->getRoot(plan, data: [корень])`.
 
 Сборщик ничего не решает: каждый узел плана превращается в исполнитель с тем же именем (`…Node` → `…Writer`) и той же
 формой. Добавляется только то, чего в плане нет:
@@ -393,6 +393,7 @@ flowchart TD
 | добавляется | куда |
 |---|---|
 | соединение с базой (`PDO`) | исполнителям, которые выполняют SQL |
+| объект ресурса из контейнера зависимостей | исполнителям, которые вызывают его методы: `deserialize()`, `insert()`, `update()`, `delete()` |
 | корни дерева операций | `WriteRootWriter` |
 | id родителя из вложенного маршрута | `EntityRouteParentWriter` (здесь нет) |
 | флаг `lock` (`FOR KEY SHARE`; в SQLite выключен) | проверкам существования |
@@ -412,6 +413,8 @@ flowchart TD
 | `KeepEntityNode` | `KeepEntityWriter` | `SELECT` строки главной таблицы: ресурс только ищут (`KeepOperation`) |
 | `WriteLinkedKeyNode` | `WriteLinkedKeyWriter` | сторож над ветвью `update`/`keep`/`remove`: первичный ключ ресурса — колонка связи, id операции обязан совпасть с ключом родителя |
 | `DeleteEntityNode` | `DeleteEntityWriter` | `DELETE` строки главной таблицы |
+| `ManualInsertResourceNode`, `ManualUpdateResourceNode`, `ManualDeleteResourceNode` | одноимённые `…Writer` | лист: операция и колонки связи уходят в метод ресурса `insert()`, `update()`, `delete()`, обратно — ключи (раздел 7.5) |
+| `EntityManualReplaceNode` | `EntityManualReplaceWriter` | владелец, затем `SELECT` его неназванных детей и `delete()` ресурса на каждого (раздел 7.5) |
 
 Дерево исполнителей примера (форма та же, что у плана):
 
@@ -705,6 +708,54 @@ delete from domains where id = :key_id and certificate_id = :link_certificate_id
 его `UPDATE` выполнятся раньше, чем дойдёт очередь до домена (родитель пишется первым). Откатить их должна транзакция
 вызывающего.
 
+### 7.5. Ресурс пишет себя сам
+
+Ресурс может заменить запись движка своим методом, который вызывает код приложения (UseCase). Признак — интерфейс
+ресурса: `Resource\InsertInterface` (`insert()`), `Resource\UpdateInterface` (`update()`),
+`Resource\DeleteInterface` (`delete()`). Разрешения это не даёт: бит в `METHODS` нужен по-прежнему.
+
+Разбор не меняется. Меняется план: планировщик смотрит на класс ресурса и в ветвь места ставит лист вместо узла
+движка. Под листом нет ни строки, ни таблиц:
+
+```
+движок                                          метод ресурса
+WriteOperationNode (DomainResource)             WriteOperationNode (DomainResource)
+    add:    InsertResourceNode                      add:    ManualInsertResourceNode
+                input: InsertEntityNode (domains)
+    update: UpdateResourceNode                      update: ManualUpdateResourceNode
+                input: UpdateEntityNode (domains)
+    remove: DeleteEntityNode                        remove: ManualDeleteResourceNode
+```
+
+| что | движок | метод ресурса |
+|---|---|---|
+| вход | строка «колонка → значение» из операции | операция как есть (`attributes`, `references`, у корня агрегата — и дети) и колонки связи `$link` |
+| таблицы модели, постоянные колонки | пишет движок | пишет метод |
+| принадлежность родителю | условие в `WHERE` | метод ищет строку по id и `$link` |
+| «не найдено» | запрос не вернул строку | метод вернул пустые ключи → 404 |
+| отказ в значении | — | `Resource\InvalidAttributeException` → 400 с `meta: {type, id \| lid, attribute}` |
+| ключи наверх | из `RETURNING` | из ответа метода: первичный ключ и колонки, за которые держатся дети |
+
+Каждый интерфейс заменяет только свою ветвь; поиск (`keep`) всегда выполняет движок. Узлы связей над местом те же:
+детям нужны только ключи владельца. Сторож `WriteLinkedKeyNode` ставится и над такой ветвью.
+
+**Полная замена.** Одним `DELETE` удалять детей, которые удаляют себя сами, нельзя: метод остался бы в стороне.
+Для связи на ресурс с `DeleteInterface` планировщик ставит `EntityManualReplaceNode` (наследник `EntityReplaceNode`):
+
+```
+select id from domains where certificate_id = :parent_key and id not in (:listed_0) order by id
+→ для каждой строки: DomainResource::delete(DeleteOperation(id), [certificate_id => ключ владельца])
+```
+
+Пустые ключи от метода здесь не ошибка: ребёнка уже нет, он пропускается. Мимо метода ресурс удаляется только
+потомком удаляемого владельца — каскадом базы.
+
+**Агрегат одним UseCase.** Когда части объекта связаны правилами (пистолет продаёт то топливо, что лежит в его
+резервуаре), создавать их по одной нельзя: отказ последней части оставляет выполненными все предыдущие. Корень
+агрегата тогда создаёт всё поддерево сам: его `insert()` получает операцию вместе с детьми, а узлов связей под ним
+нет. Это прототип — `example/aggregate-usecase.php`; планировщик так строить ещё не умеет, дерево там собрано
+руками. Пример с отдельным UseCase на ресурс — `example/resource-methods.php`.
+
 ---
 
 ## 8. Ответ, транзакция, ошибки
@@ -712,7 +763,11 @@ delete from domains where id = :key_id and certificate_id = :link_certificate_id
 - **Ответ.** Успешный PATCH — `204 No Content` без тела. Свежие данные клиент читает через GET. Ключи корня пример
   печатает только для наглядности.
 - **Транзакция.** Дерево её не открывает: атомарность обеспечивает вызывающий. В примере каждый сценарий обёрнут в
-  транзакцию, которая откатывается, поэтому база примера не меняется.
+  транзакцию, которая откатывается, поэтому база примера не меняется. Транзакция должна охватывать весь вызов. Без
+  неё отказ посередине оставляет записанным всё, что выполнено до него: в проверке 2026-11-28 отказ второго
+  резервуара оставил в базе станцию, адрес и первый резервуар. С общей транзакцией из 146 враждебных запросов (111
+  к записи) ни один не изменил базу после отката. Чего транзакция не вернёт — внешние действия методов ресурсов
+  (письма, вызовы сервисов): их выполняют после фиксации или в UseCase, который сначала проверяет всё целиком.
 - **Ошибки.**
 
 | когда | статус | примеры |
@@ -723,13 +778,29 @@ delete from domains where id = :key_id and certificate_id = :link_certificate_id
 | разбор | 409 | `data.type` или `data.id` не совпали с маршрутом |
 | разбор | 404 | `DELETE` с id не из цифр: такого ресурса быть не может (`Parser\ResourceNotFoundException`) |
 | выполнение | 404 | ресурса нет; ребёнок принадлежит другому родителю; родителя из вложенного маршрута нет |
-| выполнение | 500 | ошибка базы как есть: несуществующая цель внешнего ключа, нарушение `NOT NULL` или уникальности |
+| выполнение | 400 | значение не принял метод ресурса: `deserialize()`, `insert()` или `update()` (отказ UseCase) |
+| выполнение | 500 | ошибка базы как есть: несуществующая цель внешнего ключа, нарушение `NOT NULL` или уникальности; значение не того типа (массив вместо скаляра, строка в числовой колонке) |
 
 Ошибки разбора — `Parser\InvalidDocumentException` со статусом, они указывают место в документе (`source.pointer`).
 Ошибка 404 при выполнении — `Executor\Write\WriteNotFoundException`, она называет ресурс в `meta` (`{type, id}`), в
 том числе родителя из вложенного маршрута: места в документе у неё нет. Так же устроена ошибка 400 при выполнении —
-`Executor\Write\WriteInvalidAttributeException`: значение атрибута не принял метод `deserialize()` самого ресурса
-(`Resource\DeserializeInterface`), в `meta` — `{type, id | lid, attribute}`.
+`Executor\Write\WriteInvalidAttributeException`: значение не принял метод самого ресурса — `deserialize()`
+(`Resource\DeserializeInterface`), `insert()` или `update()` (`Resource\InsertInterface`, `UpdateInterface`), в `meta` —
+`{type, id | lid, attribute}`.
+
+**Что разбор пропускает молча** (проверено враждебными запросами, не исправлено):
+
+- id корня PATCH не проверяется на «строку цифр» и приводится к целому: `" 1"`, `"1.0"`, `"1 OR 1=1"` адресуют
+  ресурс 1. SQL при этом не страдает — значение уходит параметром; у DELETE и у id в связях проверка есть;
+- `meta` не объект или `meta.op: null` у элемента to-many читается как «пометки нет» — и список становится полной
+  заменой: неназванные дети удаляются;
+- значение атрибута не скаляр (список, объект) доходит до базы строкой `Array` с предупреждением PHP;
+- цель связи по внешнему ключу может принадлежать другому владельцу: это правило приложения, движок его не знает.
+
+Что устояло: имена атрибутов, связей, типов и операторов сверяются с описанием ресурса и в SQL из запроса не
+попадают; значения уходят параметрами; чужого ребёнка нельзя изменить, удалить или назвать при полной замене ни
+через документ, ни через вложенный маршрут (404); первичный ключ, атрибут только для чтения и колонку связи клиент
+записать не может.
 
 ---
 
@@ -750,11 +821,13 @@ delete from domains where id = :key_id and certificate_id = :link_certificate_id
 | план | `Plan\Insert`, `Update`, `Delete` | `ManualInsertResourceNode`, `ManualUpdateResourceNode`, `ManualDeleteResourceNode` | запись методом ресурса (`Resource\InsertInterface`, `UpdateInterface`, `DeleteInterface`): лист в ветви `add`, `update` или `remove` вместо узла движка, таблиц под ним нет; при полной замене связи на ресурс с `DeleteInterface` — `EntityManualReplaceNode` вместо `EntityReplaceNode`: неназванных детей удаляет метод ресурса по одному |
 | план | `Plan\Update` | `UpdatePlanner`, `UpdateResourceNode`, `UpdateEntityJoinNode`, `UpdateOptionalEntityNode`, `UpdateEntityNode` | изменение ресурса и его таблиц; `getEntities()` — дерево таблиц по `getModel()` |
 | план | `Plan\Delete` | `DeleteEntityNode` | удаление ресурса |
+| описание | `Resource` | `InsertInterface`, `UpdateInterface`, `DeleteInterface` | ресурс пишет себя сам: метод вместо записи движка (раздел 7.5) |
+| описание | `Resource` | `required` у атрибута и связи | маска `INSERT`/`UPDATE`: что клиент обязан прислать; проверяет парсер |
 | сборка | `Executor\Write` | `WriterBuilder` | план → исполнители |
 | выполнение | `Executor` | `PushExecutorInterface`, `EntityWriterInterface` | контракты уровня ресурсов и уровня таблиц |
 | выполнение | `Executor\Write`, `Insert`, `Update`, `Delete` | одноимённые `…Writer` | см. таблицу в разделе 5 |
 | выполнение | `Executor\Write` | `ResourceDeserializer`, `StatementRunner` | строка ресурса из данных операции; выполнение запроса pg_builder с логом |
-| ошибки | `Parser`, `Executor\Write` | `InvalidDocumentException`, `WriteNotFoundException` | 400/403/409 разбора с указателем; 404 выполнения с ресурсом в `meta` |
+| ошибки | `Parser`, `Executor\Write` | `InvalidDocumentException`, `WriteNotFoundException`, `WriteInvalidAttributeException` | 400/403/409 разбора с указателем; 404 выполнения с ресурсом в `meta`; 400 выполнения — отказ метода ресурса |
 | методы записи | `Resource` | `METHODS` (`INSERT`, `UPDATE`, `DELETE`), `isMethodAllowed()` | битовая маска на классе ресурса, проверяет парсер |
 
 POST и DELETE идут по тому же конвейеру: POST — корни `InsertOperation`, DELETE — корень `DeleteOperation`.

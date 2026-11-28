@@ -16,6 +16,9 @@ use Ggs\JsonApiEngine\Resource;
  * У ресурса над чужим источником (`Model\ForeignDataSource`) вход — `UpdateForeignDataNode`: строка уходит в метод
  * `update()` источника (`Executor\Update\UpdateForeignDataWriter`).
  *
+ * Ресурс, который изменяет свою модель сам (`Resource\UpdateInterface`), этот узел не получает: в ветви `update` у
+ * него лист `ManualUpdateResourceNode`.
+ *
  * Неизменяемый, без состояния.
  */
 final readonly class UpdateResourceNode

@@ -13,6 +13,9 @@ use Ggs\JsonApiEngine\Resource;
  * У ресурса над чужим источником (`Model\ForeignDataSource`) вход — `InsertForeignDataNode`: строка уходит в метод
  * `insert()` источника (`Executor\Insert\InsertForeignDataWriter`).
  *
+ * Ресурс, который создаёт свою модель сам (`Resource\InsertInterface`), этот узел не получает: в ветви `add` у него
+ * лист `ManualInsertResourceNode` — ни строки, ни поддерева таблиц.
+ *
  * Неизменяемый, без состояния. У ресурса разрешён метод `INSERT` (проверяет планировщик).
  */
 final readonly class InsertResourceNode
