@@ -39,9 +39,9 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  *    (`POST /certificates/1/domains`) — не дело парсера: родитель — `EntityRouteParentNode` плана, id — у исполнителя
  *    (`EntityRouteParentWriter`);
  *  - `update()` — PATCH: `data` — один ресурс, `type` и `id` совпадают с маршрутом (иначе 409); `UpdateOperation`;
- *    id маршрута не из цифр — `ResourceNotFoundException`;
+ *    id маршрута не в канонической записи — `ResourceNotFoundException`;
  *  - `delete()` — DELETE: документа нет, корень — `DeleteOperation`, у ресурса разрешён метод `DELETE` (иначе 403); ответ `204`,
- *    ресурса нет — 404 при выполнении (`WriteNotFoundException`), id не из цифр — `ResourceNotFoundException`.
+ *    ресурса нет — 404 при выполнении (`WriteNotFoundException`), id не в канонической записи — `ResourceNotFoundException`.
  *
  * Проверяет весь документ до первого запроса: форма `attributes`/`relationships` (объекты), атрибут известен,
  * не первичный ключ, не `mode` READ, `null` только у `nullable`; связь известна и у неё есть `data`; по внешнему
@@ -57,8 +57,13 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  * существующие ресурсы (`{type, id}`). Перенос существующего ребёнка к другому родителю не поддерживается.
  *
  * Строгость, которая защищает данные (враждебные запросы 2026-11-28):
- *  - id корня PATCH, как и DELETE, — строка цифр, иначе `ResourceNotFoundException` (404): дальше id становится
- *    целым, и `" 1"`, `"1.0"`, `"1 OR 1=1"` без проверки адресовали бы ресурс 1;
+ *  - любой id — в канонической записи (`isCanonicalId()`): строка цифр без ведущих нулей, не больше
+ *    `PHP_INT_MAX`. Дальше id становится целым, и без проверки `" 1"`, `"1.0"`, `"1 OR 1=1"`, `"01"` адресовали бы
+ *    ресурс 1, а число длиннее 64 бит — ресурс с id `PHP_INT_MAX`; `"1"` и `"001"` в одном документе были бы
+ *    разными ключами одного ресурса, и проверка повторов обходилась бы. id корня PATCH и DELETE (из маршрута) —
+ *    `ResourceNotFoundException` (404), id в документе (идентификатор связи, цель внешнего ключа) — 400;
+ *  - `lid` — непустая строка (400) везде, где он назван: у корня, в `included`, в идентификаторе связи; список
+ *    или объект на его месте в ключ не превратить;
  *  - пометка элемента связи (`getMarker()`): `meta` — объект, `op` — `add`, `update` или `remove`; кривая пометка
  *    (`meta` строкой, `op: null`) — 400, а не «пометки нет»: иначе список молча стал бы полной заменой;
  *  - значение атрибута — скаляр или `null` (400), если его раскладывает по колонкам движок. Составное значение
@@ -68,7 +73,7 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  * Не проверяет: типы скалярных значений атрибутов (строка в числовой колонке — ошибка базы); атрибут без
  * `required`, которому база значения не даст (NOT NULL без значения по умолчанию — ошибка базы); существование цели
  * связи по внешнему ключу (ошибка внешнего ключа базы) и то, что цель «своя» (ресурс можно связать с целью другого
- * владельца — это правило приложения); размер документа; что `lid` — строка (число приводится к строке).
+ * владельца — это правило приложения); размер документа.
  *
  * Парсер хранит индекс `included` текущего документа: один вызов — один документ, для следующего документа можно
  * вызвать снова (индекс сбрасывается).
@@ -154,8 +159,8 @@ final class WriteDocumentParser
 
     /**
      * DELETE `/certificates/{id}`: тела нет (документ JSON:API у DELETE не передаётся) — только проверка метода и
-     * корень `DeleteOperation`. У ресурса нет `DELETE` в `METHODS` — 403 без указателя (документа нет); id не из цифр —
-     * `ResourceNotFoundException` (такого ресурса быть не может). Что удаляется вместе с ресурсом, решает база
+     * корень `DeleteOperation`. У ресурса нет `DELETE` в `METHODS` — 403 без указателя (документа нет); id не в
+     * канонической записи (`isCanonicalId()`) — `ResourceNotFoundException` (такого ресурса быть не может). Что удаляется вместе с ресурсом, решает база
      * (каскад, см. `DeleteEntityWriter`); `METHODS` потомков не проверяется.
      *
      * @param class-string<Resource> $resource ресурс точки входа
@@ -165,7 +170,7 @@ final class WriteDocumentParser
      */
     public function delete(string $resource, string $id): DeleteOperation
     {
-        if (!ctype_digit($id)) {
+        if (!self::isCanonicalId(id: $id)) {
             throw new ResourceNotFoundException(
                 type: $resource::getType(),
                 parameter: 'id',
@@ -190,7 +195,8 @@ final class WriteDocumentParser
 
     /**
      * PATCH: `data` — один существующий ресурс точки входа; `type` и `id` совпадают с маршрутом (409). id маршрута не
-     * из цифр — `ResourceNotFoundException` (такого ресурса быть не может), как у `delete()`.
+     * в канонической записи (`isCanonicalId()`) — `ResourceNotFoundException` (такого ресурса быть не может), как у
+     * `delete()`.
      *
      * @param class-string<Resource> $resource ресурс точки входа (`PATCH /certificates/{id}` → CertificateResource)
      * @param string                 $id       id из маршрута
@@ -199,8 +205,8 @@ final class WriteDocumentParser
      */
     public function update(array $document, string $resource, string $id): UpdateOperation
     {
-        // id из маршрута дальше становится целым: без проверки `" 1"`, `"1.0"` и `"1 OR 1=1"` адресовали бы ресурс 1
-        if (!ctype_digit($id)) {
+        // id из маршрута дальше становится целым: без проверки `" 1"`, `"1.0"`, `"1 OR 1=1"` и `"01"` адресовали бы ресурс 1
+        if (!self::isCanonicalId(id: $id)) {
             throw new ResourceNotFoundException(
                 type: $resource::getType(),
                 parameter: 'id',
@@ -605,7 +611,7 @@ final class WriteDocumentParser
             );
         }
         $id = $value['id'] ?? null;
-        if (isset($value['lid']) || !is_string($id) || !ctype_digit($id)) {
+        if (isset($value['lid']) || !is_string($id) || !self::isCanonicalId(id: $id)) {
             throw new InvalidDocumentException(
                 status: '400',
                 pointer: "{$pointer}/data",
@@ -964,6 +970,13 @@ final class WriteDocumentParser
         return $meta['op'];
     }
 
+    /**
+     * Ключ ресурса в документе (`type:id:…` или `type:lid:…`) — по нему ищутся повторы и ресурсы `included`. Ключ
+     * сравнивается как строка, поэтому у одного ресурса запись должна быть одна: `id` — каноническая
+     * (`isCanonicalId()`), `lid` — непустая строка (список или объект в ключ не превратить).
+     *
+     * @throws InvalidDocumentException
+     */
     private static function getIdentity(mixed $item, string $pointer): string
     {
         if (!is_array($item) || !is_string($item['type'] ?? null) || isset($item['id']) === isset($item['lid'])) {
@@ -973,14 +986,36 @@ final class WriteDocumentParser
                 detail: 'expected type and exactly one of id, lid',
             );
         }
-        if (isset($item['id']) && !(is_string($item['id']) && ctype_digit($item['id']))) {
+        if (isset($item['id'])) {
+            if (!is_string($item['id']) || !self::isCanonicalId(id: $item['id'])) {
+                throw new InvalidDocumentException(
+                    status: '400',
+                    pointer: "{$pointer}/id",
+                    detail: 'id must be a string of digits without leading zeros, not greater than ' . PHP_INT_MAX,
+                );
+            }
+
+            return "{$item['type']}:id:{$item['id']}";
+        }
+        if (!is_string($item['lid']) || $item['lid'] === '') {
             throw new InvalidDocumentException(
                 status: '400',
-                pointer: "{$pointer}/id",
-                detail: 'id must be a string of digits',
+                pointer: "{$pointer}/lid",
+                detail: 'lid must be a non-empty string',
             );
         }
 
-        return isset($item['id']) ? "{$item['type']}:id:{$item['id']}" : "{$item['type']}:lid:{$item['lid']}";
+        return "{$item['type']}:lid:{$item['lid']}";
+    }
+
+    /**
+     * id в канонической записи: строка цифр без ведущих нулей, не больше `PHP_INT_MAX`. Дальше id становится целым,
+     * и без этого у одной строки базы было бы много записей: `"1"` и `"001"` — разные ключи документа, но один
+     * ресурс (проверка повторов обходится), а число длиннее 64 бит при приведении становится `PHP_INT_MAX` и
+     * адресует ресурс с этим id.
+     */
+    private static function isCanonicalId(string $id): bool
+    {
+        return ctype_digit($id) && (string) (int) $id === $id;
     }
 }

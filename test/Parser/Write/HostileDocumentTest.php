@@ -14,8 +14,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Документы, которые парсер раньше принимал молча (найдены враждебными запросами 2026-11-28): id корня PATCH не из
- * цифр, кривая пометка `meta` у элемента связи, значение атрибута — не скаляр. Каждый отклоняется до первого запроса.
+ * Документы, которые парсер раньше принимал молча (найдены враждебными запросами 2026-11-28): id не из цифр или
+ * не в канонической записи (ведущие нули, больше 64 бит), `lid` не строкой, кривая пометка `meta` у элемента
+ * связи, значение атрибута — не скаляр. Каждый отклоняется до первого запроса.
  */
 final class HostileDocumentTest extends TestCase
 {
@@ -23,7 +24,7 @@ final class HostileDocumentTest extends TestCase
      * id из маршрута дальше становится целым: без проверки эти строки адресовали бы ресурс 1.
      */
     #[DataProvider('getBrokenIds')]
-    public function testPatchRootIdMustBeDigits(string $id): void
+    public function testPatchRootIdMustBeCanonical(string $id): void
     {
         $this->expectException(ResourceNotFoundException::class);
         new WriteDocumentParser()->update(
@@ -46,6 +47,149 @@ final class HostileDocumentTest extends TestCase
             'negative' => ['-1'],
             'empty' => [''],
             'hex' => ['0x1'],
+            'leading zero' => ['01'],
+            'longer than 64 bits' => ['99999999999999999999'],
+            'one above the maximum' => ['9223372036854775808'],
+        ];
+    }
+
+    #[DataProvider('getBrokenIds')]
+    public function testDeleteRootIdMustBeCanonical(string $id): void
+    {
+        $this->expectException(ResourceNotFoundException::class);
+        new WriteDocumentParser()->delete(resource: CertificateWithDetailResource::class, id: $id);
+    }
+
+    public function testMaximumIdIsAccepted(): void
+    {
+        $delete = new WriteDocumentParser()->delete(
+            resource: CertificateWithDetailResource::class,
+            id: (string) PHP_INT_MAX,
+        );
+        self::assertSame(PHP_INT_MAX, $delete->identity->id);
+    }
+
+    /**
+     * Ключ ресурса в документе — строка: у одного ресурса запись id должна быть одна, иначе `"1"` и `"001"` прошли бы
+     * проверку повторов как разные ресурсы, а число длиннее 64 бит стало бы `PHP_INT_MAX`.
+     */
+    #[DataProvider('getNonCanonicalIds')]
+    public function testRelationshipElementIdMustBeCanonical(mixed $id): void
+    {
+        try {
+            new WriteDocumentParser()->update(
+                document: self::getDomainsPatch(identifier: ['type' => 'domain', 'id' => $id]),
+                resource: CertificateWithDetailResource::class,
+                id: '1',
+            );
+            self::fail('a non-canonical id must be rejected');
+        } catch (InvalidDocumentException $exception) {
+            self::assertSame('400', $exception->status);
+            self::assertSame('/data/relationships/domains/data/0/id', $exception->pointer);
+        }
+    }
+
+    #[DataProvider('getNonCanonicalIds')]
+    public function testForeignKeyTargetIdMustBeCanonical(mixed $id): void
+    {
+        try {
+            new WriteDocumentParser()->update(
+                document: ['data' => [
+                    'type' => 'certificate',
+                    'id' => '1',
+                    'relationships' => ['provider' => ['data' => ['type' => 'provider', 'id' => $id]]],
+                ]],
+                resource: CertificateWithDetailResource::class,
+                id: '1',
+            );
+            self::fail('a non-canonical id must be rejected');
+        } catch (InvalidDocumentException $exception) {
+            self::assertSame('400', $exception->status);
+            self::assertSame('/data/relationships/provider/data', $exception->pointer);
+        }
+    }
+
+    /**
+     * @return array<string, array{mixed}>
+     */
+    public static function getNonCanonicalIds(): array
+    {
+        return [
+            'leading zero' => ['01'],
+            'leading zeros' => ['001'],
+            'longer than 64 bits' => ['99999999999999999999'],
+            'one above the maximum' => ['9223372036854775808'],
+            'number' => [1],
+        ];
+    }
+
+    public function testSameChildUnderTwoSpellingsIsRejected(): void
+    {
+        $this->expectException(InvalidDocumentException::class);
+        new WriteDocumentParser()->update(
+            document: ['data' => [
+                'type' => 'certificate',
+                'id' => '1',
+                'relationships' => ['domains' => ['data' => [
+                    ['type' => 'domain', 'id' => '1'],
+                    ['type' => 'domain', 'id' => '001'],
+                ]]],
+            ]],
+            resource: CertificateWithDetailResource::class,
+            id: '1',
+        );
+    }
+
+    /**
+     * `lid` — непустая строка: список или объект в ключ ресурса не превратить.
+     */
+    #[DataProvider('getBrokenLocalIds')]
+    public function testRelationshipElementLidMustBeString(mixed $lid): void
+    {
+        try {
+            new WriteDocumentParser()->update(
+                document: self::getDomainsPatch(identifier: ['type' => 'domain', 'lid' => $lid]),
+                resource: CertificateWithDetailResource::class,
+                id: '1',
+            );
+            self::fail('a lid that is not a string must be rejected');
+        } catch (InvalidDocumentException $exception) {
+            self::assertSame('400', $exception->status);
+            self::assertSame('/data/relationships/domains/data/0/lid', $exception->pointer);
+        }
+    }
+
+    #[DataProvider('getBrokenLocalIds')]
+    public function testIncludedLidMustBeString(mixed $lid): void
+    {
+        try {
+            new WriteDocumentParser()->update(
+                document: [
+                    'data' => ['type' => 'certificate', 'id' => '1'],
+                    'included' => [['type' => 'domain', 'lid' => $lid, 'attributes' => ['name' => 'a.example']]],
+                ],
+                resource: CertificateWithDetailResource::class,
+                id: '1',
+            );
+            self::fail('a lid that is not a string must be rejected');
+        } catch (InvalidDocumentException $exception) {
+            self::assertSame('400', $exception->status);
+            self::assertSame('/included/0/lid', $exception->pointer);
+        }
+    }
+
+    /**
+     * @return array<string, array{mixed}>
+     */
+    public static function getBrokenLocalIds(): array
+    {
+        return [
+            'list' => [['d1', 'd1']],
+            'object' => [['x' => 'd1']],
+            'number' => [7],
+            'float' => [1.5],
+            'true' => [true],
+            'empty string' => [''],
         ];
     }
 
