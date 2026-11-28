@@ -772,14 +772,16 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 
 | когда | статус | примеры |
 |---|---|---|
-| разбор, до первого запроса | 400 | неизвестный атрибут или связь; `null` у атрибута без `nullable`; значение атрибута — список или объект; кривая пометка `meta`; лишний или дважды использованный ресурс в `included` |
+| разбор, до первого запроса | 400 | документ не объект (тело `"text"`, `2`, `null`; указатель `""`); неизвестный атрибут или связь; `null` у атрибута без `nullable`; значение атрибута — список или объект; кривая пометка `meta`; лишний или дважды использованный ресурс в `included` |
 | разбор | 400 | не прислан обязательный атрибут или связь ресурса для его операции (`required` — маска `Resource::INSERT`/`UPDATE`), либо обязательная связь пуста; указатель — на `attributes`/`relationships` ресурса |
 | разбор | 403 | в `METHODS` ресурса нет метода (`INSERT` / `UPDATE` / `DELETE`) для запрошенной операции; `id` у корня POST (клиентские id не поддерживаются) |
 | разбор | 409 | `data.type` или `data.id` не совпали с маршрутом |
 | разбор | 404 | `PATCH` или `DELETE` с id не в канонической записи (не из цифр, ведущие нули, больше `PHP_INT_MAX`): такого ресурса быть не может (`Parser\ResourceNotFoundException`) |
 | выполнение | 404 | ресурса нет; ребёнок принадлежит другому родителю; родителя из вложенного маршрута нет |
 | выполнение | 400 | значение не принял метод ресурса: `deserialize()`, `insert()` или `update()` (отказ UseCase) |
-| выполнение | 500 | ошибка базы как есть: несуществующая цель внешнего ключа, нарушение `NOT NULL` или уникальности; значение не того типа (строка в числовой колонке) |
+| выполнение | 404 | вставка или изменение ссылаются на ресурс, которого нет: нарушение внешнего ключа базы (`Executor\Write\WriteForeignKeyException`) |
+| выполнение | 409 | удаление (в том числе неназванных детей при полной замене) упёрлось в строку, которая ещё ссылается на удаляемую, а каскада нет (то же исключение) |
+| выполнение | 500 | ошибка базы как есть: нарушение `NOT NULL` или уникальности; значение не того типа (строка в числовой колонке) |
 
 Ошибки разбора — `Parser\InvalidDocumentException` со статусом, они указывают место в документе (`source.pointer`).
 Ошибка 404 при выполнении — `Executor\Write\WriteNotFoundException`, она называет ресурс в `meta` (`{type, id}`), в
@@ -841,7 +843,7 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 | выполнение | `Executor` | `PushExecutorInterface`, `EntityWriterInterface` | контракты уровня ресурсов и уровня таблиц |
 | выполнение | `Executor\Write`, `Insert`, `Update`, `Delete` | одноимённые `…Writer` | см. таблицу в разделе 5 |
 | выполнение | `Executor\Write` | `ResourceDeserializer`, `StatementRunner` | строка ресурса из данных операции; выполнение запроса pg_builder с логом |
-| ошибки | `Parser`, `Executor\Write` | `InvalidDocumentException`, `WriteNotFoundException`, `WriteInvalidAttributeException` | 400/403/409 разбора с указателем; 404 выполнения с ресурсом в `meta`; 400 выполнения — отказ метода ресурса |
+| ошибки | `Parser`, `Executor\Write` | `InvalidDocumentException`, `WriteNotFoundException`, `WriteInvalidAttributeException`, `WriteForeignKeyException` | 400/403/409 разбора с указателем; 404 выполнения с ресурсом в `meta`; 400 выполнения — отказ метода ресурса; 404/409 выполнения — нарушение внешнего ключа базы |
 | методы записи | `Resource` | `METHODS` (`INSERT`, `UPDATE`, `DELETE`), `isMethodAllowed()` | битовая маска на классе ресурса, проверяет парсер |
 
 POST и DELETE идут по тому же конвейеру: POST — корни `InsertOperation`, DELETE — корень `DeleteOperation`.

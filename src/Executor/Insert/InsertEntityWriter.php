@@ -6,7 +6,9 @@ namespace Ggs\JsonApiEngine\Executor\Insert;
 
 use Ggs\JsonApiEngine\Executor\EntityWriterInterface;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
+use Ggs\JsonApiEngine\Executor\Write\WriteForeignKeyException;
 use PDO;
+use PDOException;
 use sad_spirit\pg_builder\Insert;
 use sad_spirit\pg_builder\nodes\ColumnReference;
 use sad_spirit\pg_builder\nodes\expressions\NamedParameter;
@@ -40,8 +42,9 @@ use sad_spirit\pg_builder\Values;
  * `bindValue()` + `execute()`); для многострочного `INSERT` на PostgreSQL — колонки как объединение по строкам,
  * недостающие значения — `DEFAULT` в `VALUES` (pg_builder `SetToDefault`; SQLite `DEFAULT` в `VALUES` не понимает).
  *
- * Ограничения: первичный ключ — одна целочисленная колонка (`RETURNING` читается как int); ошибки базы (`NOT NULL`,
- * внешний ключ, уникальность) — исключения PDO как есть.
+ * Ограничения: первичный ключ — одна целочисленная колонка (`RETURNING` читается как int); нарушение внешнего ключа
+ * (цели ссылки нет) — `Executor\Write\WriteForeignKeyException` (404), остальные ошибки базы (`NOT NULL`,
+ * уникальность) — исключения PDO как есть; запрос с ошибкой тоже пишется в `error_log()`.
  */
 final readonly class InsertEntityWriter implements EntityWriterInterface
 {
@@ -78,7 +81,14 @@ final readonly class InsertEntityWriter implements EntityWriterInterface
                 default => PDO::PARAM_STR,
             });
         }
-        $statement->execute();
+        try {
+            $statement->execute();
+        } catch (PDOException $exception) {
+            error_log("{$sql}\n    " . (string) json_encode($values) . " → {$exception->getMessage()}");
+
+            // Цели внешнего ключа нет: 404, а не ошибка базы как есть
+            throw WriteForeignKeyException::of(exception: $exception, is_delete: false) ?? $exception;
+        }
         $id = (int) $statement->fetchColumn();
         $statement->closeCursor();
 

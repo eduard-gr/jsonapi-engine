@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Документы, которые парсер раньше принимал молча (найдены враждебными запросами 2026-11-28): id не из цифр или
- * не в канонической записи (ведущие нули, больше 64 бит), `lid` не строкой, кривая пометка `meta` у элемента
+ * не в канонической записи (ведущие нули, больше 64 бит), документ не объектом, `lid` не строкой, кривая пометка `meta` у элемента
  * связи, значение атрибута — не скаляр. Каждый отклоняется до первого запроса.
  */
 final class HostileDocumentTest extends TestCase
@@ -50,6 +50,43 @@ final class HostileDocumentTest extends TestCase
             'leading zero' => ['01'],
             'longer than 64 bits' => ['99999999999999999999'],
             'one above the maximum' => ['9223372036854775808'],
+        ];
+    }
+
+    /**
+     * Тело запроса — не объект JSON: 400 с указателем на корень документа, а не `TypeError`.
+     */
+    #[DataProvider('getBrokenDocuments')]
+    public function testDocumentMustBeObject(mixed $document): void
+    {
+        $parser = new WriteDocumentParser();
+        try {
+            $parser->insert(document: $document, resource: CertificateWithDetailResource::class);
+            self::fail('a document that is not an object must be rejected');
+        } catch (InvalidDocumentException $exception) {
+            self::assertSame('400', $exception->status);
+            self::assertSame('', $exception->pointer);
+        }
+        try {
+            $parser->update(document: $document, resource: CertificateWithDetailResource::class, id: '1');
+            self::fail('a document that is not an object must be rejected');
+        } catch (InvalidDocumentException $exception) {
+            self::assertSame('400', $exception->status);
+            self::assertSame('', $exception->pointer);
+        }
+    }
+
+    /**
+     * @return array<string, array{mixed}>
+     */
+    public static function getBrokenDocuments(): array
+    {
+        return [
+            'string' => ['tanks'],
+            'number' => [2],
+            'float' => [1.5],
+            'true' => [true],
+            'null' => [null],
         ];
     }
 

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Executor\Write;
 
 use PDO;
+use PDOException;
+use sad_spirit\pg_builder\Delete;
 use sad_spirit\pg_builder\SqlBuilderWalker;
 use sad_spirit\pg_builder\Statement;
 
@@ -14,7 +16,7 @@ use sad_spirit\pg_builder\Statement;
  *
  * Поток: запрос pg_builder + именованные параметры → текст SQL → `prepare()`, `bindValue()` с типом по PHP (как в
  * `EntityScanReader`: `execute($array)` отправил бы `false` как `''`) → строки результата. Выполненный запрос с
- * параметрами и результатом пишется в `error_log()` (отладка, как у `InsertEntityWriter`).
+ * параметрами и результатом (или текстом ошибки базы) пишется в `error_log()` (отладка, как у `InsertEntityWriter`).
  *
  * Значения параметров — скаляры и `null`. Сам исполнитель тип не проверяет: массив `bindValue()` привёл бы к строке
  * `Array` с предупреждением PHP «Array to string conversion». Из документа клиента массив сюда не доходит —
@@ -22,7 +24,9 @@ use sad_spirit\pg_builder\Statement;
  * ресурса или из дерева, собранного руками. Строка в числовой колонке — ошибка PostgreSQL (SQLite примера запишет
  * её как есть).
  *
- * Ошибки базы (внешний ключ, `NOT NULL`, уникальность) — исключения PDO как есть. TODO: `prepare()` на каждый вызов,
+ * Нарушение внешнего ключа — `WriteForeignKeyException`: 409 у `DELETE` (на удаляемую строку ещё ссылаются), 404 у
+ * остальных запросов (цели ссылки нет). Остальные ошибки базы (`NOT NULL`, уникальность, тип значения) — исключения
+ * PDO как есть. TODO: `prepare()` на каждый вызов,
  * кеша подготовленных запросов нет.
  */
 final class StatementRunner
@@ -30,6 +34,8 @@ final class StatementRunner
     /**
      * @param array<string, mixed> $parameters имя параметра без двоеточия → значение
      * @return list<array<string, mixed>> строки результата (у DELETE/UPDATE без RETURNING — пусто)
+     * @throws WriteForeignKeyException
+     * @throws PDOException
      */
     public static function run(PDO $pdo, Statement $statement, array $parameters): array
     {
@@ -52,7 +58,14 @@ final class StatementRunner
             }
             $prepared->bindValue(':' . $name, $value, $type);
         }
-        $prepared->execute();
+        try {
+            $prepared->execute();
+        } catch (PDOException $exception) {
+            error_log("{$sql}\n    " . (string) json_encode($parameters) . " → {$exception->getMessage()}");
+
+            throw WriteForeignKeyException::of(exception: $exception, is_delete: $statement instanceof Delete)
+                ?? $exception;
+        }
         /** @var list<array<string, mixed>> $rows */
         $rows = $prepared->columnCount() > 0 ? $prepared->fetchAll(PDO::FETCH_ASSOC) : [];
         $result = $prepared->columnCount() > 0 ? (string) json_encode($rows) : "{$prepared->rowCount()} rows";

@@ -43,7 +43,8 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  *  - `delete()` — DELETE: документа нет, корень — `DeleteOperation`, у ресурса разрешён метод `DELETE` (иначе 403); ответ `204`,
  *    ресурса нет — 404 при выполнении (`WriteNotFoundException`), id не в канонической записи — `ResourceNotFoundException`.
  *
- * Проверяет весь документ до первого запроса: форма `attributes`/`relationships` (объекты), атрибут известен,
+ * Проверяет весь документ до первого запроса: сам документ — объект (тело `"text"`, `2`, `null` — 400 с указателем
+ * `""` на корень, вызывающий передаёт результат `json_decode()` как есть); форма `attributes`/`relationships` (объекты), атрибут известен,
  * не первичный ключ, не `mode` READ, `null` только у `nullable`; связь известна и у неё есть `data`; по внешнему
  * ключу — `{type, id}` нужного типа или null; по владению — to-many (список) и to-one (ресурс или null); тип и
  * `meta.op` элементов; методы ресурсов (`Resource::METHODS`, 403): вставка — `INSERT`, изменение (корень PATCH, ребёнок `{id}` +
@@ -72,8 +73,8 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  *
  * Не проверяет: типы скалярных значений атрибутов (строка в числовой колонке — ошибка базы); атрибут без
  * `required`, которому база значения не даст (NOT NULL без значения по умолчанию — ошибка базы); существование цели
- * связи по внешнему ключу (ошибка внешнего ключа базы) и то, что цель «своя» (ресурс можно связать с целью другого
- * владельца — это правило приложения); размер документа.
+ * связи по внешнему ключу (это знает только база: 404 при выполнении, `Executor\Write\WriteForeignKeyException`) и
+ * то, что цель «своя» (ресурс можно связать с целью другого владельца — это правило приложения); размер документа.
  *
  * Парсер хранит индекс `included` текущего документа: один вызов — один документ, для следующего документа можно
  * вызвать снова (индекс сбрасывается).
@@ -91,12 +92,14 @@ final class WriteDocumentParser
      * `lid` не обязателен, `type` — ресурс точки входа (409). Колонку связи вложенного маршрута
      * (`POST /certificates/1/domains`) парсер не знает: это `EntityRouteParentNode` плана и id из маршрута у исполнителя.
      *
+     * @param mixed                  $document тело запроса после `json_decode(…, true)`; не объект — 400
      * @param class-string<Resource> $resource ресурс точки входа (`POST /certificates` → CertificateResource)
      * @return list<InsertOperation> корни дерева операций в порядке `data`
      * @throws InvalidDocumentException
      */
-    public function insert(array $document, string $resource): array
+    public function insert(mixed $document, string $resource): array
     {
+        self::checkDocument(document: $document);
         $data = $document['data'] ?? null;
         if (!is_array($data) || $data === []) {
             throw new InvalidDocumentException(
@@ -198,13 +201,15 @@ final class WriteDocumentParser
      * в канонической записи (`isCanonicalId()`) — `ResourceNotFoundException` (такого ресурса быть не может), как у
      * `delete()`.
      *
+     * @param mixed                  $document тело запроса после `json_decode(…, true)`; не объект — 400
      * @param class-string<Resource> $resource ресурс точки входа (`PATCH /certificates/{id}` → CertificateResource)
      * @param string                 $id       id из маршрута
      * @throws InvalidDocumentException
      * @throws ResourceNotFoundException
      */
-    public function update(array $document, string $resource, string $id): UpdateOperation
+    public function update(mixed $document, string $resource, string $id): UpdateOperation
     {
+        self::checkDocument(document: $document);
         // id из маршрута дальше становится целым: без проверки `" 1"`, `"1.0"`, `"1 OR 1=1"` и `"01"` адресовали бы ресурс 1
         if (!self::isCanonicalId(id: $id)) {
             throw new ResourceNotFoundException(
@@ -968,6 +973,25 @@ final class WriteDocumentParser
         }
 
         return $meta['op'];
+    }
+
+    /**
+     * Документ — объект JSON (после `json_decode(…, true)` — массив). Строка, число, `true` или `null` на его месте
+     * (тело запроса `"tanks"`, `2`, пустое тело) — 400 с указателем на корень документа, а не `TypeError` у
+     * вызывающего. Список и пустой объект проходят дальше и отклоняются проверкой `data`.
+     *
+     * @psalm-assert array $document
+     * @throws InvalidDocumentException
+     */
+    private static function checkDocument(mixed $document): void
+    {
+        if (!is_array($document)) {
+            throw new InvalidDocumentException(
+                status: '400',
+                pointer: '',
+                detail: 'document must be an object',
+            );
+        }
     }
 
     /**

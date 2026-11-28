@@ -11,6 +11,7 @@ use Ggs\JsonApiEngine\Example\Resource\CertificateWithDetailResource;
 use Ggs\JsonApiEngine\Example\Resource\DomainResource;
 use Ggs\JsonApiEngine\Executor\Write\KeepEntityWriter;
 use Ggs\JsonApiEngine\Executor\Write\EntityRouteParentWriter;
+use Ggs\JsonApiEngine\Executor\Write\WriteForeignKeyException;
 use Ggs\JsonApiEngine\Executor\Write\WriteLinkedKeyWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
@@ -27,7 +28,7 @@ require_once __DIR__ . '/../../../example/db/connection.php';
  * Запись целиком на SQLite базе example/db (каждый тест — в транзакции с откатом): документ → `WriteDocumentParser` →
  * `WritePlanner` → `WriterBuilder` → строки в базе. PATCH (обе таблицы модели, замена to-one, частичное изменение и
  * полная замена to-many, отсутствующая строка необязательной таблицы), POST (дерево, вложенный маршрут), DELETE
- * (каскад базы), 404 при выполнении.
+ * (каскад базы), 404 при выполнении, нарушение внешнего ключа базы (404 и 409).
  *
  * Сертификат 1 в базе примера: номинал 1000, детали, доставка EMAIL, домены 1–3; домен 4 — другого сертификата.
  */
@@ -324,6 +325,79 @@ final class WriteExecutionTest extends TestCase
 
         $this->expectException(WriteNotFoundException::class);
         $this->execute(resource: CertificateWithDetailResource::class, roots: [$root]);
+    }
+
+    public function testUpdateToMissingForeignKeyTargetIsNotFound(): void
+    {
+        try {
+            $this->patch(data: ['relationships' => ['provider' => ['data' => ['type' => 'provider', 'id' => '999999']]]]);
+            self::fail('a missing provider must be rejected');
+        } catch (WriteForeignKeyException $exception) {
+            self::assertSame(
+                [
+                    'status' => '404',
+                    'title' => 'Related resource not found',
+                    'detail' => 'a related resource does not exist',
+                    'meta' => ['type' => 'certificate', 'id' => '1'],
+                ],
+                $exception->toError(),
+            );
+            self::assertInstanceOf(\PDOException::class, $exception->getPrevious());
+        }
+    }
+
+    public function testInsertWithMissingForeignKeyTargetIsNotFound(): void
+    {
+        $roots = new WriteDocumentParser()->insert(resource: CertificateWithDetailResource::class, document: [
+            'data' => [
+                'type' => 'certificate',
+                'lid' => 'c1',
+                'attributes' => ['code' => 'W-2', 'nominal' => '10.00', 'buyer_email' => 'b@t.test'],
+                'relationships' => ['provider' => ['data' => ['type' => 'provider', 'id' => '999999']]],
+            ],
+        ]);
+
+        try {
+            $this->execute(resource: CertificateWithDetailResource::class, roots: $roots);
+            self::fail('a missing provider must be rejected');
+        } catch (WriteForeignKeyException $exception) {
+            self::assertSame('404', $exception->status);
+            self::assertSame(['type' => 'certificate', 'lid' => 'c1'], $exception->toError()['meta']);
+        }
+    }
+
+    public function testDeleteOfReferencedResourceIsConflict(): void
+    {
+        // Таблица, которая ссылается на сертификат без каскада (DDL в SQLite откатывается вместе с транзакцией теста)
+        $this->pdo->exec('create table certificate_audit (certificate_id integer not null references certificates(id))');
+        $this->pdo->exec('insert into certificate_audit (certificate_id) values (1)');
+        $root = new WriteDocumentParser()->delete(resource: CertificateWithDetailResource::class, id: '1');
+
+        try {
+            $this->execute(resource: CertificateWithDetailResource::class, roots: [$root]);
+            self::fail('a referenced certificate must not be deleted');
+        } catch (WriteForeignKeyException $exception) {
+            self::assertSame(
+                [
+                    'status' => '409',
+                    'title' => 'Conflict',
+                    'detail' => 'the resource is still referenced by another resource',
+                    'meta' => ['type' => 'certificate', 'id' => '1'],
+                ],
+                $exception->toError(),
+            );
+        }
+    }
+
+    public function testOtherDatabaseErrorsStayAsTheyAre(): void
+    {
+        // Уникальность — не внешний ключ: исключение PDO как есть
+        $this->expectException(\PDOException::class);
+        $this->patch(
+            data: ['relationships' => ['domains' => ['data' => [['type' => 'domain', 'id' => '2', 'meta' => ['op' => 'update']]]]]],
+            // имя домена 1
+            included: [['type' => 'domain', 'id' => '2', 'attributes' => ['domain_name' => 'green1.net']]],
+        );
     }
 
     /**

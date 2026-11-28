@@ -9,11 +9,12 @@ namespace Ggs\JsonApiEngine\Parser;
  * `Parser\Write\WriteDocumentParser`, до первого запроса в базу; дальше дерево операций считается корректным, и
  * несоответствия — `LogicException`. Превращается в ошибку JSON:API с указателем на место в документе.
  *
- * Статусы: 400 — форма документа (неизвестный атрибут или связь, `null` у атрибута без `nullable`, лишний или дважды
+ * Статусы: 400 — форма документа (документ не объект — указатель `""` на корень; неизвестный атрибут или связь, `null` у атрибута без `nullable`, лишний или дважды
  * использованный ресурс `included`…); 403 — метод записи ресурсу не разрешён (`Resource::METHODS`:
  * `INSERT`, `UPDATE`, `DELETE`) или прислан клиентский `id`; 409 — `type` или `id` корня не совпали с маршрутом.
  *
- * Ошибки выполнения (ресурса нет, ребёнок чужой) — `Executor\Write\WriteNotFoundException`: у операций указателя нет.
+ * Ошибки выполнения (ресурса нет, ребёнок чужой) — `Executor\Write\WriteNotFoundException`, нарушение внешнего
+ * ключа базы — `Executor\Write\WriteForeignKeyException`: у операций указателя нет.
  */
 final class InvalidDocumentException extends \RuntimeException
 {

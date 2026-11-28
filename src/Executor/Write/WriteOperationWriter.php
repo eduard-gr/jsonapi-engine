@@ -30,6 +30,10 @@ use LogicException;
  * `Resource\InvalidAttributeException` — развилка превращает его в `WriteInvalidAttributeException` (400) с типом и
  * именем ресурса (`id` или `lid`): ресурс знает только атрибут, а место — единственное, где известна и операция,
  * и то, что ветвь пишет именно её ресурс (детей пишет `WriteJoinWriter` выше).
+ *
+ * Внешний ключ: запрос ветви нарушил внешний ключ базы (`WriteForeignKeyException` от `StatementRunner` или
+ * `InsertEntityWriter`: 404 — цели ссылки нет, 409 — на удаляемый ресурс ещё ссылаются) — развилка по той же причине
+ * бросает его заново с типом и именем ресурса операции.
  */
 final readonly class WriteOperationWriter implements PushExecutorInterface
 {
@@ -50,22 +54,41 @@ final readonly class WriteOperationWriter implements PushExecutorInterface
         try {
             return $this->getKeys(operation: $operation, link: $link);
         } catch (InvalidAttributeException $exception) {
-            // Значение не принял deserialize(), insert() или update() ресурса: ресурс знает только атрибут, какой это ресурс документа —
-            // известно здесь
-            // Строку из операции строят только вставка и изменение
-            $identity = [];
-            if ($operation instanceof InsertOperation || $operation instanceof UpdateOperation) {
-                $identity = $operation->identity?->toMeta() ?? [];
-            }
-
+            // Значение не принял deserialize(), insert() или update() ресурса: ресурс знает только атрибут, какой это
+            // ресурс документа — известно здесь
             throw new WriteInvalidAttributeException(
                 type: $operation->resource::getType(),
-                identity: $identity,
+                identity: self::getIdentityMeta(operation: $operation),
                 attribute: $exception->attribute,
                 detail: $exception->getMessage(),
                 previous: $exception,
             );
+        } catch (WriteForeignKeyException $exception) {
+            // Запрос ветви нарушил внешний ключ: запрос знает только таблицу, ресурс документа известен здесь
+            throw $exception->withResource(
+                type: $operation->resource::getType(),
+                identity: self::getIdentityMeta(operation: $operation),
+            );
         }
+    }
+
+    /**
+     * Имя ресурса операции для `meta` ошибки: `id` существующего, `lid` нового; у корня POST без `lid` — пусто.
+     *
+     * @return array<string, string>
+     */
+    private static function getIdentityMeta(WriteOperation $operation): array
+    {
+        if (
+            $operation instanceof InsertOperation
+            || $operation instanceof UpdateOperation
+            || $operation instanceof KeepOperation
+            || $operation instanceof DeleteOperation
+        ) {
+            return $operation->identity?->toMeta() ?? [];
+        }
+
+        return [];
     }
 
     /**
