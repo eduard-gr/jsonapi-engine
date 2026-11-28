@@ -18,6 +18,7 @@ use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
 use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
 use Ggs\JsonApiEngine\Plan\Write\EntityManualReplaceNode;
+use Ggs\JsonApiEngine\Plan\Write\EntityRouteParentNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
@@ -27,7 +28,9 @@ use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingDomainResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingWithoutDeleteResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDomainedCertificateResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfNotedCertificateResource;
+use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfRoutedCertificateResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfUpdatingWithoutPatchResource;
+use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfWritingDomainResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfWritingNoteResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\WritableNotesSource;
 use LogicException;
@@ -43,6 +46,7 @@ require_once __DIR__ . '/../../../example/db/connection.php';
  * `WriterBuilder` отображает их в исполнителей с объектом ресурса из контейнера; пустые ключи метода — 404; дети
  * под обычным родителем получают колонку связи; полная замена связи на ресурс с `DeleteInterface` — узел
  * `EntityManualReplaceNode`: неназванных детей удаляет метод ресурса, по одному (над чужим источником — отказ);
+ * вложенный маршрут — колонка связи с id родителя доходит до методов, а без родителя метод не вызывается;
  * интерфейс без своего бита в `METHODS` — ошибка `Resource::validate()`.
  * Вставка методом ресурса — `ManualInsertTest`.
  */
@@ -225,12 +229,92 @@ final class ManualWriteTest extends TestCase
         new WritePlanner()->plan(resource: SelfNotedCertificateResource::class, roots: $roots);
     }
 
+    public function testNestedRouteGivesTheLinkToTheMethods(): void
+    {
+        // Родителя из маршрута проверяет движок и пишет запрос в error_log()
+        $this->expectErrorLog();
+        $domain = new SelfWritingDomainResource();
+        $parser = new WriteDocumentParser();
+
+        // POST /certificates/1/domains
+        $roots = $parser->insert(
+            resource: SelfWritingDomainResource::class,
+            document: ['data' => ['type' => 'domain', 'attributes' => ['domain_name' => 'new.example.org']]],
+        );
+        $plan = self::getRoutePlan(roots: $roots);
+        self::assertInstanceOf(EntityRouteParentNode::class, $plan->route);
+        self::assertInstanceOf(WriteOperationNode::class, $plan->input);
+        self::assertInstanceOf(ManualInsertResourceNode::class, $plan->input->add);
+        self::assertSame(
+            [[DomainsEntity::ID => SelfWritingDomainResource::NEW_ID]],
+            self::getRouteWriter(domain: $domain, plan: $plan, roots: $roots, route_id: 1)->execute(),
+        );
+
+        // PATCH /certificates/1/domains/5
+        $roots = [$parser->update(
+            resource: SelfWritingDomainResource::class,
+            id: '5',
+            document: ['data' => ['type' => 'domain', 'id' => '5', 'attributes' => ['domain_name' => 'renamed.example.org']]],
+        )];
+        $plan = self::getRoutePlan(roots: $roots);
+        self::assertInstanceOf(WriteOperationNode::class, $plan->input);
+        self::assertInstanceOf(ManualUpdateResourceNode::class, $plan->input->update);
+        self::assertSame(
+            [[DomainsEntity::ID => 5]],
+            self::getRouteWriter(domain: $domain, plan: $plan, roots: $roots, route_id: 1)->execute(),
+        );
+
+        // DELETE /certificates/1/domains/5
+        $roots = [$parser->delete(resource: SelfWritingDomainResource::class, id: '5')];
+        $plan = self::getRoutePlan(roots: $roots);
+        self::assertInstanceOf(WriteOperationNode::class, $plan->input);
+        self::assertInstanceOf(ManualDeleteResourceNode::class, $plan->input->remove);
+        self::assertSame(
+            [[DomainsEntity::ID => 5]],
+            self::getRouteWriter(domain: $domain, plan: $plan, roots: $roots, route_id: 1)->execute(),
+        );
+
+        // Каждый метод получил колонку связи с id родителя из маршрута
+        $link = [DomainsEntity::CERTIFICATE_ID => 1];
+        self::assertSame(
+            [
+                ['method' => 'insert', 'link' => $link],
+                ['method' => 'update', 'link' => $link],
+                ['method' => 'delete', 'link' => $link],
+            ],
+            $domain->calls,
+        );
+    }
+
+    public function testMissingRouteParentIsNotFoundBeforeTheMethod(): void
+    {
+        $this->expectErrorLog();
+        $domain = new SelfWritingDomainResource();
+        $roots = [new WriteDocumentParser()->delete(resource: SelfWritingDomainResource::class, id: '5')];
+        $writer = self::getRouteWriter(
+            domain: $domain,
+            plan: self::getRoutePlan(roots: $roots),
+            roots: $roots,
+            route_id: 999_999,
+        );
+
+        try {
+            $writer->execute();
+            self::fail('a missing route parent must be a 404');
+        } catch (WriteNotFoundException) {
+            // Сертификата нет: до метода ресурса дело не дошло
+            self::assertSame([], $domain->calls);
+        }
+    }
+
     public function testFixturesAreValid(): void
     {
         SelfWritingNoteResource::validate();
         SelfNotedCertificateResource::validate();
         SelfDeletingDomainResource::validate();
         SelfDomainedCertificateResource::validate();
+        SelfWritingDomainResource::validate();
+        SelfRoutedCertificateResource::validate();
         $this->addToAssertionCount(1);
     }
 
@@ -298,6 +382,39 @@ final class ManualWriteTest extends TestCase
                 'included' => $included,
             ],
         );
+    }
+
+    /**
+     * План вложенного маршрута `/certificates/{id}/domains…`.
+     *
+     * @param list<WriteOperation> $roots
+     */
+    private static function getRoutePlan(array $roots): WriteRootNode
+    {
+        return new WritePlanner()->plan(
+            resource: SelfWritingDomainResource::class,
+            roots: $roots,
+            parent: SelfRoutedCertificateResource::class,
+            relationship: SelfRoutedCertificateResource::DOMAINS,
+        );
+    }
+
+    /**
+     * @param list<WriteOperation> $roots
+     */
+    private static function getRouteWriter(
+        SelfWritingDomainResource $domain,
+        WriteRootNode $plan,
+        array $roots,
+        int $route_id,
+    ): WriteRootWriter {
+        return new WriterBuilder(
+            pdo: getPDO(),
+            lock: false,
+            container: new ArrayContainer(
+                services: [$domain],
+            ),
+        )->getRoot(plan: $plan, data: $roots, route_id: $route_id);
     }
 
     /**
