@@ -7,8 +7,11 @@ namespace Ggs\JsonApiEngine\Parser\Write;
 use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\ResourceNotFoundException;
 use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\Resource\DeserializeInterface;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 
 /**
  * Один парсер для POST, PATCH и DELETE: документ → дерево операций (`WriteOperation`). POST — частный случай PATCH:
@@ -36,6 +39,7 @@ use Ggs\JsonApiEngine\Resource\OneToOne;
  *    (`POST /certificates/1/domains`) — не дело парсера: родитель — `EntityRouteParentNode` плана, id — у исполнителя
  *    (`EntityRouteParentWriter`);
  *  - `update()` — PATCH: `data` — один ресурс, `type` и `id` совпадают с маршрутом (иначе 409); `UpdateOperation`;
+ *    id маршрута не из цифр — `ResourceNotFoundException`;
  *  - `delete()` — DELETE: документа нет, корень — `DeleteOperation`, у ресурса разрешён метод `DELETE` (иначе 403); ответ `204`,
  *    ресурса нет — 404 при выполнении (`WriteNotFoundException`), id не из цифр — `ResourceNotFoundException`.
  *
@@ -52,18 +56,19 @@ use Ggs\JsonApiEngine\Resource\OneToOne;
  * Правило области запроса: создаются только корень и его потомки по владению; связи по внешнему ключу — только на
  * существующие ресурсы (`{type, id}`). Перенос существующего ребёнка к другому родителю не поддерживается.
  *
- * Не проверяет: типы значений атрибутов (в том числе массив вместо скаляра — см. `StatementRunner`); атрибут без
+ * Строгость, которая защищает данные (враждебные запросы 2026-11-28):
+ *  - id корня PATCH, как и DELETE, — строка цифр, иначе `ResourceNotFoundException` (404): дальше id становится
+ *    целым, и `" 1"`, `"1.0"`, `"1 OR 1=1"` без проверки адресовали бы ресурс 1;
+ *  - пометка элемента связи (`getMarker()`): `meta` — объект, `op` — `add`, `update` или `remove`; кривая пометка
+ *    (`meta` строкой, `op: null`) — 400, а не «пометки нет»: иначе список молча стал бы полной заменой;
+ *  - значение атрибута — скаляр или `null` (400), если его раскладывает по колонкам движок. Составное значение
+ *    (список, объект) принимается только у ресурса со своим кодом для этой операции: `DeserializeInterface`, а при
+ *    вставке и изменении — `InsertInterface` и `UpdateInterface` соответственно.
+ *
+ * Не проверяет: типы скалярных значений атрибутов (строка в числовой колонке — ошибка базы); атрибут без
  * `required`, которому база значения не даст (NOT NULL без значения по умолчанию — ошибка базы); существование цели
  * связи по внешнему ключу (ошибка внешнего ключа базы) и то, что цель «своя» (ресурс можно связать с целью другого
- * владельца — это правило приложения).
- *
- * Молчаливые допущения (найдены враждебными запросами 2026-11-28, не исправлены):
- *  - id корня PATCH не проверяется на «строку цифр», в отличие от DELETE и id в связях: сравнивается с id документа
- *    как строка, а дальше приводится к целому — `" 1"`, `"1.0"`, `"1 OR 1=1"` адресуют ресурс 1 (SQL при этом не
- *    страдает: значение уходит параметром);
- *  - пометка элемента to-many читается как `meta.op`: `meta` не объект или `op: null` — это «пометки нет», и список
- *    без пометок становится полной заменой (неназванные дети удаляются);
- *  - `lid` не обязан быть строкой (число приводится к строке).
+ * владельца — это правило приложения); размер документа; что `lid` — строка (число приводится к строке).
  *
  * Парсер хранит индекс `included` текущего документа: один вызов — один документ, для следующего документа можно
  * вызвать снова (индекс сбрасывается).
@@ -184,14 +189,24 @@ final class WriteDocumentParser
     }
 
     /**
-     * PATCH: `data` — один существующий ресурс точки входа; `type` и `id` совпадают с маршрутом (409).
+     * PATCH: `data` — один существующий ресурс точки входа; `type` и `id` совпадают с маршрутом (409). id маршрута не
+     * из цифр — `ResourceNotFoundException` (такого ресурса быть не может), как у `delete()`.
      *
      * @param class-string<Resource> $resource ресурс точки входа (`PATCH /certificates/{id}` → CertificateResource)
      * @param string                 $id       id из маршрута
      * @throws InvalidDocumentException
+     * @throws ResourceNotFoundException
      */
     public function update(array $document, string $resource, string $id): UpdateOperation
     {
+        // id из маршрута дальше становится целым: без проверки `" 1"`, `"1.0"` и `"1 OR 1=1"` адресовали бы ресурс 1
+        if (!ctype_digit($id)) {
+            throw new ResourceNotFoundException(
+                type: $resource::getType(),
+                parameter: 'id',
+                value: $id,
+            );
+        }
         $data = $document['data'] ?? null;
         if (!is_array($data) || $data === [] || array_is_list($data)) {
             throw new InvalidDocumentException(
@@ -395,6 +410,9 @@ final class WriteDocumentParser
 
         /** @var array<string, mixed> $attributes */
         $attributes = $item['attributes'] ?? [];
+        // Значения атрибутов разбирает сам ресурс: `deserialize()` или своя запись этой операции
+        $own_values = is_a($class, DeserializeInterface::class, true)
+            || is_a($class, $owner_is_new ? InsertInterface::class : UpdateInterface::class, true);
         foreach (array_keys($attributes) as $name) {
             if (!isset($class::ATTRIBUTES[$name])) {
                 throw new InvalidDocumentException(
@@ -409,6 +427,15 @@ final class WriteDocumentParser
                     status: '400',
                     pointer: "{$pointer}/attributes/{$name}",
                     detail: "attribute {$name} is read-only",
+                );
+            }
+            // Значение раскладывает по колонкам движок — оно обязано быть скаляром: массив дошёл бы до базы строкой
+            // `Array`. Составное значение принимает только ресурс со своим кодом для этой операции
+            if (!is_scalar($attributes[$name]) && $attributes[$name] !== null && !$own_values) {
+                throw new InvalidDocumentException(
+                    status: '400',
+                    pointer: "{$pointer}/attributes/{$name}",
+                    detail: "attribute {$name} must be a string, a number, a boolean or null",
                 );
             }
             if ($attributes[$name] === null && !($class::ATTRIBUTES[$name]['nullable'] ?? false)) {
@@ -607,7 +634,17 @@ final class WriteDocumentParser
                 detail: 'expected a list of resource identifiers',
             );
         }
-        $marked = array_filter($identifiers, static fn(mixed $identifier): bool => isset($identifier['meta']['op']));
+        // Пометки разбираются до решения «полная замена или частичное изменение»: кривая пометка — ошибка, а не
+        // «пометки нет» (иначе список молча стал бы полной заменой и удалил неназванных детей)
+        $markers = array_map(
+            static fn(mixed $identifier, int $position): ?string => self::getMarker(
+                identifier: $identifier,
+                pointer: "{$pointer}/data/{$position}",
+            ),
+            $identifiers,
+            array_keys($identifiers),
+        );
+        $marked = array_filter($markers, static fn(?string $marker): bool => $marker !== null);
         if ($marked === [] && !$parent_is_new) {
             self::deletable(
                 target: $target,
@@ -637,14 +674,7 @@ final class WriteDocumentParser
                 );
             }
             $seen[$key] = true;
-            $marker = $identifier['meta']['op'] ?? null;
-            if ($marker !== null && !in_array($marker, ['add', 'update', 'remove'], true)) {
-                throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: "{$identifier_pointer}/meta/op",
-                    detail: 'op must be add, update or remove',
-                );
-            }
+            $marker = $markers[$position];
             $included = $this->included[$key] ?? null;
 
             // Новый ребёнок: только с ресурсом в included
@@ -807,7 +837,7 @@ final class WriteDocumentParser
                 detail: "type must be {$target::getType()}",
             );
         }
-        if (isset($identifier['meta']['op'])) {
+        if (self::getMarker(identifier: $identifier, pointer: $identifier_pointer) !== null) {
             throw new InvalidDocumentException(
                 status: '400',
                 pointer: "{$identifier_pointer}/meta/op",
@@ -899,6 +929,41 @@ final class WriteDocumentParser
     /**
      * "type:id:<id>" или "type:lid:<lid>"; ровно одно из `id`/`lid`.
      */
+    /**
+     * Пометка операции у идентификатора элемента связи: `meta.op` — `add`, `update` или `remove`; члена `meta` нет
+     * или в нём нет `op` — null (пометки нет). Всё остальное — 400: `meta` не объект, `op` — не одно из трёх значений
+     * (в том числе `null`). Строгость здесь защищает данные: список to-many без пометок — полная замена.
+     *
+     * @return 'add'|'update'|'remove'|null
+     * @throws InvalidDocumentException
+     */
+    private static function getMarker(mixed $identifier, string $pointer): ?string
+    {
+        if (!is_array($identifier) || !array_key_exists('meta', $identifier)) {
+            return null;
+        }
+        $meta = $identifier['meta'];
+        if (!is_array($meta) || ($meta !== [] && array_is_list($meta))) {
+            throw new InvalidDocumentException(
+                status: '400',
+                pointer: "{$pointer}/meta",
+                detail: 'meta must be an object',
+            );
+        }
+        if (!array_key_exists('op', $meta)) {
+            return null;
+        }
+        if (!in_array($meta['op'], ['add', 'update', 'remove'], true)) {
+            throw new InvalidDocumentException(
+                status: '400',
+                pointer: "{$pointer}/meta/op",
+                detail: 'op must be add, update or remove',
+            );
+        }
+
+        return $meta['op'];
+    }
+
     private static function getIdentity(mixed $item, string $pointer): string
     {
         if (!is_array($item) || !is_string($item['type'] ?? null) || isset($item['id']) === isset($item['lid'])) {
