@@ -19,10 +19,13 @@ use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingWithoutDeleteResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfNotedCertificateResource;
+use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfUpdatingWithoutPatchResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfWritingNoteResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\WritableNotesSource;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../../example/db/connection.php';
@@ -31,7 +34,8 @@ require_once __DIR__ . '/../../../example/db/connection.php';
  * Изменение и удаление методом ресурса (`Resource\UpdateInterface`, `Resource\DeleteInterface`) через весь конвейер:
  * `WritePlanner` ставит в ветви `update` и `remove` листы `ManualUpdateResourceNode` и `ManualDeleteResourceNode`,
  * `WriterBuilder` отображает их в исполнителей с объектом ресурса из контейнера; пустые ключи метода — 404; дети
- * под обычным родителем получают колонку связи; полная замена связи на ресурс с `DeleteInterface` не планируется.
+ * под обычным родителем получают колонку связи; полная замена связи на ресурс с `DeleteInterface` не планируется;
+ * интерфейс без своего бита в `METHODS` — ошибка `Resource::validate()`.
  * Вставка методом ресурса — `ManualInsertTest`.
  */
 final class ManualWriteTest extends TestCase
@@ -151,6 +155,36 @@ final class ManualWriteTest extends TestCase
         SelfWritingNoteResource::validate();
         SelfNotedCertificateResource::validate();
         $this->addToAssertionCount(1);
+    }
+
+    /**
+     * Интерфейс своей записи без разрешённого метода: метод ресурса есть, а парсер до него не допустит.
+     *
+     * @param class-string<Resource> $resource
+     */
+    #[DataProvider('getResourcesWithoutMethodBit')]
+    public function testInterfaceRequiresItsMethodBit(string $resource, string $message): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage($message);
+        $resource::validate();
+    }
+
+    /**
+     * @return array<string, array{class-string<Resource>, string}>
+     */
+    public static function getResourcesWithoutMethodBit(): array
+    {
+        return [
+            'UpdateInterface without PATCH' => [
+                SelfUpdatingWithoutPatchResource::class,
+                'UpdateInterface requires PATCH in METHODS',
+            ],
+            'DeleteInterface without DELETE' => [
+                SelfDeletingWithoutDeleteResource::class,
+                'DeleteInterface requires DELETE in METHODS',
+            ],
+        ];
     }
 
     private static function getUpdate(string $id): WriteOperation
