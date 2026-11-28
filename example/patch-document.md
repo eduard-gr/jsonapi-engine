@@ -698,7 +698,7 @@ delete from domains where id = :key_id and certificate_id = :link_certificate_id
 ```json
 {"errors": [{"status": "404",
              "title": "Resource not found",
-             "detail": "domain 4 not found under {\"certificate_id\":1}",
+             "detail": "domain 4 not found",
              "meta": {"type": "domain", "id": "4"}}]}
 ```
 

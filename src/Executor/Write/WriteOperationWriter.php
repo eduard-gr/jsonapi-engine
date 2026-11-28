@@ -23,7 +23,8 @@ use LogicException;
  *
  * Поток: операция + `$link` → исполнитель ветви → ключи наверх (их берёт `WriteJoinWriter` для детей). Пустые ключи у
  * изменения, поиска и удаления — ресурса нет или он принадлежит другому родителю: `WriteNotFoundException` (404) с
- * типом и `id` ресурса.
+ * типом и `id` ресурса. Под каким родителем его искали (`$link`: колонки связи и их значения), ошибка не говорит —
+ * имена колонок базы клиенту не отдаются.
  *
  * Ошибка значения: `deserialize()` ресурса (`Resource\DeserializeInterface`) или его метод своей записи — `insert()`,
  * `update()` (`Resource\InsertInterface`, `Resource\UpdateInterface`; узлы `Manual…ResourceWriter`) — бросил
@@ -121,8 +122,8 @@ final readonly class WriteOperationWriter implements PushExecutorInterface
             throw new WriteNotFoundException(
                 type: $type,
                 id: $operation->identity->id,
-                detail: "{$type} {$operation->identity->id} not found"
-                    . ($link === [] ? '' : ' under ' . (string) json_encode($link)),
+                // без колонок связи родителя: имена колонок базы и id родителя — не для клиента
+                detail: "{$type} {$operation->identity->id} not found",
             );
         }
 
