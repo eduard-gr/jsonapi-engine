@@ -69,12 +69,9 @@ use Ggs\JsonApiEngine\Plan\Select\ForeignDataScanNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\DeletableInterface;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
 use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
-use Ggs\JsonApiEngine\Resource\UpdatableInterface;
 use LogicException;
 use PDO;
 use Psr\Container\ContainerInterface;
@@ -103,8 +100,8 @@ require __DIR__ . '/db/connection.php';
  * колонках модели, не в атрибутах: перевод «атрибут → колонка» делает движок. `$arguments` — аргументы маршрута как
  * есть (`/certificates/3/notes` → `['certificate_id' => 3]`); что с ними делать, решает источник.
  *
- * Возможности ресурса (`InsertableInterface`, `UpdatableInterface`, `DeletableInterface`) и источника объявляются отдельно и должны совпадать:
- * ресурс `InsertableInterface` над источником без `InsertForeignDataInterface` — ошибка описания (`LogicException` при сборке дерева).
+ * Методы ресурса (`METHODS`: `POST`, `PATCH`, `DELETE`) и возможности источника объявляются отдельно и должны совпадать:
+ * ресурс с `POST` над источником без `InsertForeignDataInterface` — ошибка описания (`LogicException` при сборке дерева).
  * Запрос клиента к ресурсу без возможности парсер отклоняет как раньше (403).
  */
 
@@ -447,9 +444,11 @@ final class VendorsSource extends MemoryForeignDataSource
 /**
  * `note`: ресурс над источником `NotesSource`. Создаётся, изменяется и удаляется — все операции уходят в источник.
  */
-final class NoteResource extends Resource implements InsertableInterface, UpdatableInterface, DeletableInterface
+final class NoteResource extends Resource
 {
     public const string TYPE = 'note';
+
+    public const int METHODS = self::POST | self::PATCH | self::DELETE;
     public const string ID = 'id';
     public const string TEXT = 'text';
     public const string PINNED = 'pinned';
@@ -546,9 +545,11 @@ final class VendorResource extends Resource
  * `certificate` прототипа: таблица `certificates` со связями на источники — `vendor` (N:1, внешний ключ), `rating`
  * (обратная 1:1), `notes` (1:N) — и на таблицу `domains` (1:N).
  */
-final class CertificateCardResource extends Resource implements InsertableInterface
+final class CertificateCardResource extends Resource
 {
     public const string TYPE = 'certificate';
+
+    public const int METHODS = self::POST;
     public const string ID = 'id';
     public const string CODE = 'code';
     public const string NOMINAL = 'nominal';
@@ -927,7 +928,7 @@ write(
     source: NotesSource::class,
 );
 
-// 10. POST /ratings: источник оценок только для чтения (один SelectForeignDataInterface), ресурс rating не InsertableInterface — парсер
+// 10. POST /ratings: источник оценок только для чтения (один SelectForeignDataInterface), у ресурса rating нет POST в METHODS — парсер
 //     отклоняет документ до плана и до источника
 echo "\n######## 10. POST /ratings (read-only source)\n\n";
 try {

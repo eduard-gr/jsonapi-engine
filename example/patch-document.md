@@ -142,8 +142,8 @@ flowchart LR
 
 ### 3.3. Обход корня
 
-Корень существует, поэтому его операция — `UpdateOperation`. Проверяется, что ресурс можно изменять (маркер
-`UpdatableInterface`, иначе 403), затем атрибуты и связи.
+Корень существует, поэтому его операция — `UpdateOperation`. Проверяется, что ресурс можно изменять (`PATCH` в
+`Resource::METHODS`, иначе 403), затем атрибуты и связи.
 
 **Атрибуты.** Каждый должен быть известен, не быть первичным ключом и не быть только для чтения; `null` допустим только
 у атрибута с `nullable`. `recipient_name: null` проходит (`nullable`), `buyer_email: null` дал бы 400.
@@ -158,8 +158,8 @@ flowchart LR
 | `null` | удалить текущую | |
 
 Ссылка `delivery:lid:del1` найдена в индексе и помечена использованной. Замена удаляет текущую доставку, поэтому
-проверяется `DeletableInterface` у `DeliveryResource`; новый ресурс разбирается рекурсивно в `InsertOperation` (проверяется
-`InsertableInterface`). Связь получает `replace: true`.
+проверяется `DELETE` в `METHODS` у `DeliveryResource`; новый ресурс разбирается рекурсивно в `InsertOperation` (проверяется
+`POST`). Связь получает `replace: true`.
 
 **Связь `domains`** — один ко многим, владение. Сначала парсер смотрит, есть ли в списке хоть одна пометка `meta.op`.
 Есть (у домена 2), значит изменение частичное: `replace: false`. Без пометок это была бы полная замена списка.
@@ -167,9 +167,9 @@ flowchart LR
 
 | элемент | в `included` | операция | проверка возможности |
 |---|---|---|---|
-| `{domain, id 3}` | да, `/included/0` | `UpdateOperation` | `UpdatableInterface` |
-| `{domain, id 2, meta.op remove}` | нет | `DeleteOperation` | `DeletableInterface` |
-| `{domain, lid d1}` | да, `/included/1` | `InsertOperation` | `InsertableInterface` |
+| `{domain, id 3}` | да, `/included/0` | `UpdateOperation` | `PATCH` |
+| `{domain, id 2, meta.op remove}` | нет | `DeleteOperation` | `DELETE` |
+| `{domain, lid d1}` | да, `/included/1` | `InsertOperation` | `POST` |
 
 (Элемент `{id}` без ресурса в `included` и без пометки получил бы `KeepOperation`: ничего не менять, только
 проверить, что ребёнок принадлежит родителю.)
@@ -637,7 +637,7 @@ select id from domains where id = :key_id and certificate_id = :link_certificate
 План отличается в двух местах. Под узлом связи `domains` появляется `EntityReplaceNode (domains)` — он и выполняет
 `DELETE`. У места `domains` одна ветвь — `keep` (`KeepEntityNode` → `KeepEntityWriter`): домены только ищутся,
 по одному `SELECT` главной таблицы, поддерева таблиц изменения у ветви нет. Парсер заранее требует
-`DeletableInterface` у `DomainResource`, даже если удалять в итоге нечего.
+`DELETE` в `METHODS` у `DomainResource`, даже если удалять в итоге нечего.
 
 ### 7.2. Значения не изменились
 
@@ -718,7 +718,7 @@ delete from domains where id = :key_id and certificate_id = :link_certificate_id
 | когда | статус | примеры |
 |---|---|---|
 | разбор, до первого запроса | 400 | неизвестный атрибут или связь; `null` у атрибута без `nullable`; лишний или дважды использованный ресурс в `included` |
-| разбор | 403 | у ресурса нет маркера `InsertableInterface` / `UpdatableInterface` / `DeletableInterface` для запрошенной операции; `id` у корня POST (клиентские id не поддерживаются) |
+| разбор | 403 | в `METHODS` ресурса нет метода (`POST` / `PATCH` / `DELETE`) для запрошенной операции; `id` у корня POST (клиентские id не поддерживаются) |
 | разбор | 409 | `data.type` или `data.id` не совпали с маршрутом |
 | разбор | 404 | `DELETE` с id не из цифр: такого ресурса быть не может (`Parser\ResourceNotFoundException`) |
 | выполнение | 404 | ресурса нет; ребёнок принадлежит другому родителю; родителя из вложенного маршрута нет |
@@ -753,6 +753,6 @@ delete from domains where id = :key_id and certificate_id = :link_certificate_id
 | выполнение | `Executor\Write`, `Insert`, `Update`, `Delete` | одноимённые `…Writer` | см. таблицу в разделе 5 |
 | выполнение | `Executor\Write` | `ResourceDeserializer`, `StatementRunner` | строка ресурса из данных операции; выполнение запроса pg_builder с логом |
 | ошибки | `Parser`, `Executor\Write` | `InvalidDocumentException`, `WriteNotFoundException` | 400/403/409 разбора с указателем; 404 выполнения с ресурсом в `meta` |
-| возможности | `Resource` | `InsertableInterface`, `UpdatableInterface`, `DeletableInterface` | маркеры на классе ресурса, проверяет парсер |
+| методы записи | `Resource` | `METHODS` (`POST`, `PATCH`, `DELETE`), `isMethodAllowed()` | битовая маска на классе ресурса, проверяет парсер |
 
 POST и DELETE идут по тому же конвейеру: POST — корни `InsertOperation`, DELETE — корень `DeleteOperation`.

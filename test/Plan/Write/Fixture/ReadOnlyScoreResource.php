@@ -5,16 +5,17 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
 use Ggs\JsonApiEngine\Test\Model\Fixture\Source\RatingsSource;
 
 /**
- * Ошибка описания для ForeignDataWriteTest: ресурс объявлен `InsertableInterface`, а его чужой источник
+ * Ошибка описания для ForeignDataWriteTest: ресурс разрешает `POST` (`METHODS`), а его чужой источник
  * (`RatingsSource`) вставку не реализует. Планировщик записи обязан отказать при построении плана.
  */
-final class ReadOnlyScoreResource extends Resource implements InsertableInterface
+final class ReadOnlyScoreResource extends Resource
 {
     public const string TYPE = 'score';
+
+    public const int METHODS = self::POST;
     public const string ID = 'id';
     public const string SCORE = 'score';
 

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Plan\Insert;
 
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
 
 /**
  * Узел плана вставки: граница уровней — ресурс и поддерево таблиц его модели (`input`). Исполнитель —
@@ -14,12 +13,12 @@ use Ggs\JsonApiEngine\Resource\InsertableInterface;
  * У ресурса над чужим источником (`Model\ForeignDataSource`) вход — `InsertForeignDataNode`: строка уходит в метод
  * `insert()` источника (`Executor\Insert\InsertForeignDataWriter`).
  *
- * Неизменяемый, без состояния. Ресурс — `InsertableInterface` (проверяет планировщик).
+ * Неизменяемый, без состояния. У ресурса разрешён метод `POST` (проверяет планировщик).
  */
 final readonly class InsertResourceNode
 {
     /**
-     * @param class-string<Resource&InsertableInterface> $resource
+     * @param class-string<Resource> $resource
      */
     public function __construct(
         public string $resource,

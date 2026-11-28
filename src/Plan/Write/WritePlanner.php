@@ -24,7 +24,6 @@ use Ggs\JsonApiEngine\Plan\Update\UpdateForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdatePlanner;
 use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
 use LogicException;
 
 /**
@@ -74,7 +73,7 @@ use LogicException;
  * вставка, изменение, поиск и удаление в одной связи — один узел места с четырьмя ветвями. План зависит от формы документа,
  * поэтому строится на каждый запрос, но значений (id, атрибутов) в нём нет: один план годится для любого запроса той
  * же формы. Циклов нет: дерево операций — дерево (это гарантирует парсер). Вход проверен парсером; несоответствие
- * (ресурс не `InsertableInterface` в ветви `add`, неизвестная связь) — LogicException.
+ * (ресурс без `POST` в `METHODS` в ветви `add`, неизвестная связь) — LogicException.
  */
 final class WritePlanner
 {
@@ -358,12 +357,12 @@ final class WritePlanner
 
     /**
      * @param class-string<Resource> $resource
-     * @return class-string<Resource&InsertableInterface>
+     * @return class-string<Resource>
      */
     private static function getInsertable(string $resource): string
     {
-        if (!is_a($resource, InsertableInterface::class, true)) {
-            throw new LogicException("{$resource} is not InsertableInterface");
+        if (!$resource::isMethodAllowed(Resource::POST)) {
+            throw new LogicException("{$resource} does not allow POST");
         }
 
         return $resource;

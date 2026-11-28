@@ -394,7 +394,7 @@ try {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// 6. DELETE /certificates/1 — тела нет: WriteDocumentParser::delete() проверяет DeletableInterface и даёт корень remove; план и
+// 6. DELETE /certificates/1 — тела нет: WriteDocumentParser::delete() проверяет DELETE в METHODS и даёт корень remove; план и
 //    исполнители те же. Удаляется строка certificates, остальное — каскад базы: детали, доставка, домены, их логи и
 //    конфиги (у domain_configs ресурса нет — движок о ней не знает). Ответ — 204 No Content
 

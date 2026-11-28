@@ -7,19 +7,18 @@ namespace Ggs\JsonApiEngine\Example\Resource;
 use Ggs\JsonApiEngine\Example\Entity\CertificateDeliveryMetaEntity;
 use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\DeletableInterface;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
-use Ggs\JsonApiEngine\Resource\UpdatableInterface;
 
 /**
  * `delivery`: таблица `certificate_delivery_meta`, идентификатор — её первичный ключ `certificate_id`.
  *
- * Можно создавать (`InsertableInterface`): вставку см. `Executor\Insert\InsertResourceWriter`; изменять и удалять
- * (`UpdatableInterface`, `DeletableInterface`).
+ * Можно создавать (`METHODS`: `POST`): вставку см. `Executor\Insert\InsertResourceWriter`; изменять и удалять
+ * (`PATCH`, `DELETE`).
  */
-final class DeliveryResource extends Resource implements InsertableInterface, UpdatableInterface, DeletableInterface
+final class DeliveryResource extends Resource
 {
     public const string TYPE = 'delivery';
+
+    public const int METHODS = self::POST | self::PATCH | self::DELETE;
 
     public const string ID = 'id';
     public const string DELIVERY_CHANNEL = 'delivery_channel';

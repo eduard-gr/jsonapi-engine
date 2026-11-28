@@ -9,7 +9,6 @@ use Ggs\JsonApiEngine\Model\Join;
 use Ggs\JsonApiEngine\Model\LeftJoin;
 use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
 use LogicException;
 
 /**
@@ -33,7 +32,7 @@ use LogicException;
  * `certificate_details`) сущности не описывают: колонка-первичный ключ не несёт `references`, поэтому связь, таблицы
  * которой ссылаются на таблицы другой связи, объявляется в `getRelationships()` позже.
  *
- * Ресурс не `InsertableInterface` — `LogicException`.
+ * Ресурс без `POST` в `METHODS` — `LogicException`.
  */
 final class InsertPlanner
 {
@@ -109,12 +108,12 @@ final class InsertPlanner
 
     /**
      * @param class-string<Resource> $resource
-     * @return class-string<Resource&InsertableInterface>
+     * @return class-string<Resource>
      */
     private static function getInsertable(string $resource): string
     {
-        if (!is_a($resource, InsertableInterface::class, true)) {
-            throw new LogicException("{$resource} is not InsertableInterface");
+        if (!$resource::isMethodAllowed(Resource::POST)) {
+            throw new LogicException("{$resource} does not allow POST");
         }
 
         return $resource;

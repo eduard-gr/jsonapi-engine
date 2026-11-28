@@ -31,7 +31,7 @@ PHP-библиотека, реализующая JSON API.
 | Чужие источники данных (не таблица: файл, сервис) — чтение и запись | `Model\ForeignDataSource`, `Model\…ForeignDataInterface`, `Plan\Select\ForeignDataScanNode`, `Executor\…\…ForeignData…` | готово; нет полной замены детей, связи 1-1 у ресурса внутри общей строки, транзакции |
 | Постоянная колонка сущности (`FIXED`): несколько видов записей в одной таблице | `Model\DatabaseEntitySource`, `Model\ModelTree` | готово |
 | Точка входа библиотеки, транзакция, пагинация | — | нет; весь путь собирает контроллер примера `example/Controller/CertificatesController` |
-| Запись (`POST`, `PATCH`, `DELETE`): документ → дерево операций → план → дерево исполнителей | `Parser\Write\`, `Plan\Write\` (+ `Plan\Insert\`, `Update\`, `Delete\`), `Executor\Write\` (+ `Executor\Insert\`, `Update\`, `Delete\`), `Resource\InsertableInterface`/`UpdatableInterface`/`DeletableInterface` | парсер, планировщик и исполнители готовы; нет ответа и контроллера, целей внешних ключей, многих-ко-многим |
+| Запись (`POST`, `PATCH`, `DELETE`): документ → дерево операций → план → дерево исполнителей | `Parser\Write\`, `Plan\Write\` (+ `Plan\Insert\`, `Update\`, `Delete\`), `Executor\Write\` (+ `Executor\Insert\`, `Update\`, `Delete\`), `Resource::METHODS` | парсер, планировщик и исполнители готовы; нет ответа и контроллера, целей внешних ключей, многих-ко-многим |
 
 Проверено на SQLite и PDO (`example/db`): документ по плану для запроса примера совпадает с эталоном `test/Fixture/document.json`. Целевая СУБД — PostgreSQL; против неё пока ничего не проверяется.
 
@@ -906,7 +906,7 @@ $pdo->commit();                                    // WriteNotFoundException (40
 
 Ответ: `POST` одного ресурса — `201 Created` + `Location` + `{data: {type, id}}`, списка — `201` без `Location`, `data` — идентификаторы в порядке запроса; `PATCH` и `DELETE` — `204 No Content`. Документ после записи не перечитывается: свежие данные клиент берёт через `GET`. Ответ, контроллер и транзакция — забота вызывающего.
 
-**Что можно делать — решает ресурс.** Маркерные интерфейсы `Resource\InsertableInterface`, `Resource\UpdatableInterface`, `Resource\DeletableInterface` (чтение — свойство любого ресурса). Парсер проверяет их до первого запроса, без маркера — 403: вставка — `InsertableInterface`; изменение (корень `PATCH`, даже если меняются только связи; ребёнок `{id}` + ресурс в `included`) — `UpdatableInterface`; удаление, полная замена to-many и замена to-one — `DeletableInterface` цели, по форме документа. Сослаться на существующую запись `{type, id}` можно без маркеров (`provider` у сертификата). У сущностей таких флагов нет; запрет писать колонку — `mode` READ атрибута. Ограничения точки входа или роли — будущая схема.
+**Что можно делать — решает ресурс.** Константа ресурса `METHODS` — битовая маска разрешённых клиенту методов записи: `public const int METHODS = self::POST | self::PATCH | self::DELETE;` (без константы ресурс только читается; чтение — свойство любого ресурса). Парсер проверяет её (`Resource::isMethodAllowed()`) до первого запроса, без нужного бита — 403: вставка — `POST` (и корень, и новый ребёнок по `lid` в документе `PATCH`); изменение (корень `PATCH`, даже если меняются только связи; ребёнок `{id}` + ресурс в `included`) — `PATCH`; удаление, полная замена to-many и замена to-one — `DELETE` у цели, по форме документа. Сослаться на существующую запись `{type, id}` можно при любой маске (`provider` у сертификата). Интерфейсы ресурса (`SerializeInterface`, `DeserializeInterface`) значат другое — «ресурс делает это своим кодом» — и разрешений не дают. У сущностей таких флагов нет; запрет писать колонку — `mode` READ атрибута. Ограничения точки входа или роли — будущая схема.
 
 **Входной документ.** Новые связанные ресурсы передаются в `included` (нестандартный sideposting) и названы `lid` (JSON:API 1.1); `data` у `POST` может быть списком (несколько корней). Операция над элементом связи to-many — в `meta.op` идентификатора:
 
@@ -1312,8 +1312,10 @@ public function serialize(array $tuple, array $fields): ResourceRecord
 
 ```php
 // ресурс с составным атрибутом price = {amount, currency} из колонок nominal и currency
-final class PricedCertificateResource extends Resource implements UpdatableInterface, SerializeInterface, DeserializeInterface
+final class PricedCertificateResource extends Resource implements SerializeInterface, DeserializeInterface
 {
+    public const int METHODS = self::PATCH;
+
     public const array ATTRIBUTES = [
         …
         self::PRICE => ['columns' => [CertificatesEntity::NOMINAL, CertificatesEntity::CURRENCY]],
@@ -1340,7 +1342,7 @@ final class PricedCertificateResource extends Resource implements UpdatableInter
 - **Не проверяется:** метод, который не положил в строку присланный атрибут, молча его теряет.
 - **Плохое значение от клиента** метод отклоняет исключением `Resource\InvalidAttributeException(attribute, detail)`: форму значения парсер не проверяет. Развилка места (`WriteOperationWriter`) превращает его в `WriteInvalidAttributeException` — 400 с `meta: {type, id | lid, attribute}`. Любое другое исключение метода дойдёт до клиента как 500.
 - **Общий класс такой ресурс не принимает:** `ResourceDeserializer` для ресурса с интерфейсом — `LogicException` в конструкторе, как и `ManualResourceDeserializer` для ресурса без него.
-- **Разрешений интерфейс не даёт:** можно ли ресурс создавать и менять, по-прежнему говорят `InsertableInterface` и `UpdatableInterface`.
+- **Разрешений интерфейс не даёт:** можно ли ресурс создавать и менять, говорит маска `METHODS` (`POST`, `PATCH`).
 
 Ручные деревья (`example/document.php`, `DocumentTreeTest`) ставят те же узлы (`ManualSerializeReader` — для сертификата): их SQL написан руками (`QUERY1`–`QUERY4` в `example/db/connection.php`), а где в строке лежат колонки ресурса, говорят записи колонок там же (`QUERY1_CERTIFICATE`, `QUERY2_DOMAIN`, …) — то, что по плану даёт `EntityScanNode::columns`.
 
@@ -1472,10 +1474,10 @@ php example/db/seed.php [количество сертификатов]  # пе�
 | `test/Executor/Select/AscendingKeyReaderTest.php` | `AscendingKeyReader`: упорядоченный поток проходит без изменений (с `null`), строгий порядок отвергает повтор ключа, нестрогий — убывание; неупорядоченный `outer` слияния — исключение. |
 | `test/Parser/Write/WriteDocumentParserTest.php` | Парсер записи: дерево операций для `POST`, `PATCH` и `DELETE` (классы операций, порядок детей, признак замены), ошибки клиента со статусом и указателем. |
 | `test/Plan/Write/WritePlannerTest.php` | Планировщик записи: ветви места только для встреченных операций, связи в порядке объявления, узел замены под узлом связи и без него, объединение по корням, родитель вложенного маршрута. |
-| `test/Plan/Insert/InsertPlannerTest.php`, `test/Plan/Update/UpdatePlannerTest.php` | Поддеревья таблиц вставки и изменения по модели: одна таблица, модель из двух таблиц, ресурс без `InsertableInterface`. |
+| `test/Plan/Insert/InsertPlannerTest.php`, `test/Plan/Update/UpdatePlannerTest.php` | Поддеревья таблиц вставки и изменения по модели: одна таблица, модель из двух таблиц, ресурс без `POST` в `METHODS`. |
 | `test/Executor/Write/WriteExecutionTest.php` | Запись целиком на SQLite примера (транзакция с откатом): `PATCH` обеих таблиц модели и связей, неизменённые значения, отсутствующая строка необязательной таблицы, полная замена и замена пустым, чужой ребёнок — 404, `POST` дерева, вложенный маршрут, `DELETE` с каскадом базы. |
 | `test/Executor/Write/ResourceDeserializerTest.php` | Десериализация: строка из данных операции по описанию ресурса и методом `deserialize()` ресурса (`DeserializeInterface`), выбор между ними в `WriterBuilder`, запись составного атрибута через весь конвейер, правила `validate()` для составного атрибута и метода без интерфейса. |
-| `test/Executor/Insert/InsertWriterTest.php` | Исполнители вставки на SQLite примера: дерево руками совпадает с деревом по плану, ключ владельца у связанных ресурсов, модель из двух таблиц и пропуск пустой LEFT-стороны, ресурс без `InsertableInterface`, чужая операция. |
+| `test/Executor/Insert/InsertWriterTest.php` | Исполнители вставки на SQLite примера: дерево руками совпадает с деревом по плану, ключ владельца у связанных ресурсов, модель из двух таблиц и пропуск пустой LEFT-стороны, ресурс без `POST` в `METHODS`, чужая операция. |
 | `test/Executor/Insert/OptionalParentTest.php` | Необязательная сторона модели — родитель (`LeftJoin(vouchers, vendors, [vendor_id, id])`, своя схема в SQLite в памяти): план оборачивает `vendors` в `InsertOptionalEntityNode` и ставит её родителем; с атрибутами продавца он вставляется первым и его ключ уходит в `vendor_id`, без них пропускается и `vendor_id` остаётся NULL. |
 | `test/Parser/QueryParserTest.php` | Парсер запроса: оператор `in` отклоняется (400), набор полей по умолчанию без атрибутов `OPTIONAL`, такой атрибут отдаётся по имени в `fields` и без запроса не попадает в SQL. |
 | `test/Plan/Select/ForeignDataPlanTest.php` | Чужой источник в плане чтения: отдельный лист `ForeignDataScanNode`, связь 1-1 вне общей строки (`HashOneJoinNode`), слияние по ориентации чтения, цепочка предков обрывается; документ через `ReaderBuilder` с аргументами маршрута, ребёнок без родителя пропускается. |

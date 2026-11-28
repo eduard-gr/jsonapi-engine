@@ -15,7 +15,6 @@ use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 
 /**
@@ -24,11 +23,13 @@ use Ggs\JsonApiEngine\Resource\SerializeInterface;
  *
  * Свой `serialize()` (ручная сериализация, интерфейс `SerializeInterface`) — ради формата `nominal`.
  *
- * Можно создавать (`InsertableInterface`): вставку см. `Executor\Insert\InsertResourceWriter`.
+ * Можно создавать (`METHODS`: `POST`): вставку см. `Executor\Insert\InsertResourceWriter`.
  */
-final class CertificateResource extends Resource implements InsertableInterface, SerializeInterface
+final class CertificateResource extends Resource implements SerializeInterface
 {
     public const string TYPE = 'certificate';
+
+    public const int METHODS = self::POST;
 
     public const string ID = 'id';
     public const string CODE = 'code';

@@ -7,14 +7,15 @@ namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Resource;
 use Ggs\JsonApiEngine\Resource\OneToMany;
-use Ggs\JsonApiEngine\Resource\UpdatableInterface;
 
 /**
  * Сертификат из таблицы примера с детьми в чужом источнике: `notes` (1:N) — `WritableNoteResource`.
  */
-final class NotedCertificateResource extends Resource implements UpdatableInterface
+final class NotedCertificateResource extends Resource
 {
     public const string TYPE = 'certificate';
+
+    public const int METHODS = self::PATCH;
     public const string ID = 'id';
     public const string CODE = 'code';
     public const string NOTES = 'notes';

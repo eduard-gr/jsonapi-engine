@@ -38,7 +38,7 @@ require_once __DIR__ . '/../../../example/db/connection.php';
 /**
  * Исполнители вставки на SQLite базе example/db (каждый тест — в транзакции с откатом): дерево, собранное руками,
  * совпадает с деревом по плану и даёт связанным ресурсам ключ владельца; модель из двух таблиц разворачивается в
- * InsertEntityJoinWriter, пустая LEFT-сторона пропускается; ресурс без InsertableInterface и чужая операция не принимаются.
+ * InsertEntityJoinWriter, пустая LEFT-сторона пропускается; ресурс без POST в METHODS и чужая операция не принимаются.
  */
 final class InsertWriterTest extends TestCase
 {

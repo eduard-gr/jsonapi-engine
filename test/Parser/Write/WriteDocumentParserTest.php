@@ -241,7 +241,7 @@ final class WriteDocumentParserTest extends TestCase
             'PATCH: data is a list' => [
                 'update', $certificate, ['data' => [['type' => 'certificate', 'id' => '1']]], '400', '/data',
             ],
-            'PATCH: resource is not UpdatableInterface' => [
+            'PATCH: resource does not allow PATCH' => [
                 'update', ProviderResource::class, ['data' => ['type' => 'provider', 'id' => '1']], '403', '/data',
             ],
             'unknown attribute' => [
@@ -327,7 +327,7 @@ final class WriteDocumentParserTest extends TestCase
             'POST: type differs from the route' => [
                 'insert', $certificate, ['data' => ['type' => 'domain']], '409', '/data/type',
             ],
-            'POST: resource is not InsertableInterface' => [
+            'POST: resource does not allow POST' => [
                 'insert', ProviderResource::class, ['data' => ['type' => 'provider']], '403', '/data',
             ],
             'POST: existing child of a new resource' => [

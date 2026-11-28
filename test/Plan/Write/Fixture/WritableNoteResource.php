@@ -5,16 +5,15 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\DeletableInterface;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
-use Ggs\JsonApiEngine\Resource\UpdatableInterface;
 
 /**
  * `note` над чужим источником `WritableNotesSource`: вставка, изменение и удаление.
  */
-final class WritableNoteResource extends Resource implements InsertableInterface, UpdatableInterface, DeletableInterface
+final class WritableNoteResource extends Resource
 {
     public const string TYPE = 'note';
+
+    public const int METHODS = self::POST | self::PATCH | self::DELETE;
     public const string ID = 'id';
     public const string TEXT = 'text';
 

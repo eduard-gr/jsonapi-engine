@@ -58,12 +58,9 @@ use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\DeletableInterface;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
-use Ggs\JsonApiEngine\Resource\UpdatableInterface;
 use LogicException;
 use PDO;
 use Psr\Container\ContainerInterface;
@@ -185,13 +182,10 @@ final class UserPackageOverviewEntity extends DatabaseEntitySource
  *    значением по умолчанию. Атрибутов в документе нет — колонка не трогается.
  * Фильтровать и сортировать по ключам JSON нельзя: это не колонки.
  */
-abstract class UserComponentResource extends Resource implements
-    InsertableInterface,
-    UpdatableInterface,
-    DeletableInterface,
-    SerializeInterface,
-    DeserializeInterface
+abstract class UserComponentResource extends Resource implements SerializeInterface, DeserializeInterface
 {
+    public const int METHODS = self::POST | self::PATCH | self::DELETE;
+
     /** @var array<string, mixed> значения атрибутов, которых нет в JSON; наследник переопределяет */
     protected const array DEFAULTS = [];
 
@@ -319,9 +313,11 @@ final class UserPackageOverviewResource extends UserComponentResource
  * `user-profile`: таблица `user_profiles` и три компонента по владению (1:1, каждый — своя сущность общей таблицы).
  * Порядок объявления связей — порядок записи компонентов.
  */
-final class UserProfileResource extends Resource implements InsertableInterface, UpdatableInterface, DeletableInterface
+final class UserProfileResource extends Resource
 {
     public const string TYPE = 'user-profile';
+
+    public const int METHODS = self::POST | self::PATCH | self::DELETE;
     public const string ID = 'id';
     public const string LOGIN = 'login';
     public const string FIRST_NAME = 'first_name';

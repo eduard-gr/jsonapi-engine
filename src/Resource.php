@@ -16,7 +16,9 @@ use Ggs\JsonApiEngine\Resource\Relationship;
 /**
  * Базовый класс описания ресурса JSON:API: тип, атрибуты, связи, модель данных и сериализация.
  *
- * Наследник объявляет константы `TYPE`, `ATTRIBUTES` и имён, `getRelationships()` и `getModel()`. Ресурс из строки запроса
+ * Наследник объявляет константы `TYPE`, `ATTRIBUTES` и имён, `getRelationships()` и `getModel()`, а если ресурс
+ * можно менять — `METHODS` (маска разрешённых клиенту методов записи `POST`, `PATCH`, `DELETE`, см.
+ * `isMethodAllowed()`). Ресурс из строки запроса
  * собирает `Executor\Select\SerializeReader` по этому описанию.
  *
  * Описание статическое (константы и статические методы): парсер, планировщик и план ссылаются на ресурс по `::class`
@@ -54,6 +56,24 @@ abstract class Resource implements MetadataInterface
 
     /** @var array<string, array<string, mixed>> атрибуты ресурса; наследник переопределяет */
     public const array ATTRIBUTES = [];
+
+    /** Ресурс можно создавать: корень `POST` и новый ресурс `included` (`lid`) в документе `POST` или `PATCH` */
+    public const int POST = 1;
+
+    /** Ресурс можно изменять: корень `PATCH` и ребёнок `{id}` с ресурсом в `included` */
+    public const int PATCH = 2;
+
+    /** Ресурс можно удалять: корень `DELETE` и удаление документом `PATCH` (`meta.op: remove`, замена связи) */
+    public const int DELETE = 4;
+
+    /**
+     * Методы записи, разрешённые клиенту, — битовая маска `POST`, `PATCH`, `DELETE`
+     * (`public const int METHODS = self::POST | self::PATCH;`); наследник переопределяет. Без константы ресурс только
+     * читается. Проверка — `isMethodAllowed()`.
+     */
+    public const int METHODS = 0;
+
+    private const int KNOWN_METHODS = self::POST | self::PATCH | self::DELETE;
 
     private const array ATTRIBUTE_KEYS = ['column', 'columns', 'type', 'constraint', 'nullable', 'mode', 'filter', 'sort'];
 
@@ -341,6 +361,31 @@ abstract class Resource implements MetadataInterface
     }
 
     /**
+     * Разрешён ли клиенту метод записи `$method` (`self::POST`, `self::PATCH` или `self::DELETE`): бит в `METHODS`.
+     *
+     * Без бита `POST` ресурс создать нельзя — ни корнем документа, ни новым ребёнком по `lid`; без `PATCH` — изменить
+     * (корень PATCH, даже если меняются только его связи, и ребёнок `{id}` + ресурс в `included`; изменение связи по
+     * внешнему ключу — изменение владельца, цель не трогается); без `DELETE` — удалить (корень `DELETE /…/{id}` и
+     * цель связи по владению, когда документ PATCH может удалить её ресурсы: `meta.op: remove`, полная замена
+     * to-many, замена to-one через `lid` или `null` — по форме документа, а не по данным). Отказ —
+     * `Parser\Write\WriteDocumentParser`, 403 до первого запроса в базу; планировщики и `InsertResourceWriter`
+     * бросают `LogicException`.
+     *
+     * Сослаться на существующую запись `{type, id}` и назвать ребёнка `{id}` без ресурса в `included`
+     * (`KeepOperation`) можно при любой маске. Читать можно любой ресурс. Потомков удаляемого ресурса удаляет база
+     * (`ON DELETE CASCADE`), их маска не проверяется.
+     *
+     * Маска говорит, что клиенту разрешено в принципе; права пользователя и ограничения точки входа — дело будущей
+     * схемы ограничений (она только сужает). У сущностей таких флагов нет: запрет писать отдельную колонку — `mode`
+     * READ атрибута. Как ресурс пишется — своим кодом или движком, — маска не определяет: это объявляют интерфейсы
+     * (`Resource\DeserializeInterface`).
+     */
+    public static function isMethodAllowed(int $method): bool
+    {
+        return (static::METHODS & $method) !== 0;
+    }
+
+    /**
      * Проверяет константы класса ресурса. Вызывается в тестах, а не в запросах.
      *
      * @throws \LogicException со списком всех найденных ошибок
@@ -352,6 +397,10 @@ abstract class Resource implements MetadataInterface
 
         if (static::TYPE === '') {
             $errors[] = 'TYPE must be a non-empty string';
+        }
+
+        if (static::METHODS < 0 || (static::METHODS & ~self::KNOWN_METHODS) !== 0) {
+            $errors[] = 'METHODS must be a mask of POST, PATCH and DELETE';
         }
 
         $primary = [];

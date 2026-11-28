@@ -6,14 +6,15 @@ namespace Ggs\JsonApiEngine\Test\FixedColumn\Fixture;
 
 use Ggs\JsonApiEngine\Resource;
 use Ggs\JsonApiEngine\Resource\OneToOne;
-use Ggs\JsonApiEngine\Resource\UpdatableInterface;
 
 /**
  * Профиль с двумя компонентами из одной таблицы (связи 1-1): `map` и `tracking` читаются тем же запросом, что профиль.
  */
-final class ProfileResource extends Resource implements UpdatableInterface
+final class ProfileResource extends Resource
 {
     public const string TYPE = 'profile';
+
+    public const int METHODS = self::PATCH;
     public const string ID = 'id';
     public const string LOGIN = 'login';
     public const string MAP = 'map';

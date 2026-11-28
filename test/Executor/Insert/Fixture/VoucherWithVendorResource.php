@@ -6,7 +6,6 @@ namespace Ggs\JsonApiEngine\Test\Executor\Insert\Fixture;
 
 use Ggs\JsonApiEngine\Model\LeftJoin;
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
 
 /**
  * Ресурс для OptionalParentTest, где необязательная сторона модели — родитель: `LeftJoin(vouchers, vendors,
@@ -14,9 +13,11 @@ use Ggs\JsonApiEngine\Resource\InsertableInterface;
  * обёрнута в `InsertOptionalEntityNode`) вставляется первой, а её ключ уходит ваучеру колонкой связи. Без атрибутов
  * продавца `vendors` пропускается, и `vendor_id` остаётся NULL.
  */
-final class VoucherWithVendorResource extends Resource implements InsertableInterface
+final class VoucherWithVendorResource extends Resource
 {
     public const string TYPE = 'voucher';
+
+    public const int METHODS = self::POST;
 
     public const string ID = 'id';
     public const string CODE = 'code';

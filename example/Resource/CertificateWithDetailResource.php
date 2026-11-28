@@ -8,9 +8,6 @@ use Ggs\JsonApiEngine\Example\Entity\CertificateDetailsEntity;
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Model\LeftJoin;
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\DeletableInterface;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
-use Ggs\JsonApiEngine\Resource\UpdatableInterface;
 
 /**
  * `certificate` из двух таблиц: `LeftJoin(certificates, certificate_details, [id, certificate_id])`; атрибуты деталей
@@ -22,12 +19,14 @@ use Ggs\JsonApiEngine\Resource\UpdatableInterface;
  * (планировщиком или руками), строка деталей не вставляется, если ни одной её колонки не прислали. В деревьях
  * SELECT примера не используется.
  *
- * Можно создавать (`InsertableInterface`), изменять и удалять (`UpdatableInterface`, `DeletableInterface`): сценарии записи —
+ * Можно создавать, изменять и удалять (`METHODS`: `POST`, `PATCH`, `DELETE`): сценарии записи —
  * example/patch-document.php.
  */
-final class CertificateWithDetailResource extends Resource implements InsertableInterface, UpdatableInterface, DeletableInterface
+final class CertificateWithDetailResource extends Resource
 {
     public const string TYPE = CertificateResource::TYPE;
+
+    public const int METHODS = self::POST | self::PATCH | self::DELETE;
 
     public const string ID = 'id';
     public const string CODE = 'code';

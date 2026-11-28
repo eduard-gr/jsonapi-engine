@@ -8,19 +8,18 @@ use Ggs\JsonApiEngine\Example\Entity\DomainLogsEntity;
 use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\DeletableInterface;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
-use Ggs\JsonApiEngine\Resource\UpdatableInterface;
 
 /**
  * `domain`: таблица `domains` (QUERY2). Связь `logs` (1:N).
  *
- * Можно создавать (`InsertableInterface`): вставку см. `Executor\Insert\InsertResourceWriter`; изменять и удалять
- * (`UpdatableInterface`, `DeletableInterface`).
+ * Можно создавать (`METHODS`: `POST`): вставку см. `Executor\Insert\InsertResourceWriter`; изменять и удалять
+ * (`PATCH`, `DELETE`).
  */
-final class DomainResource extends Resource implements InsertableInterface, UpdatableInterface, DeletableInterface
+final class DomainResource extends Resource
 {
     public const string TYPE = 'domain';
+
+    public const int METHODS = self::POST | self::PATCH | self::DELETE;
 
     public const string ID = 'id';
     public const string DOMAIN_NAME = 'domain_name';

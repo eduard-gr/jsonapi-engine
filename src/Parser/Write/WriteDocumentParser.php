@@ -7,11 +7,8 @@ namespace Ggs\JsonApiEngine\Parser\Write;
 use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\ResourceNotFoundException;
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\DeletableInterface;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
-use Ggs\JsonApiEngine\Resource\UpdatableInterface;
 
 /**
  * Один парсер для POST, PATCH и DELETE: документ → дерево операций (`WriteOperation`). POST — частный случай PATCH:
@@ -32,22 +29,22 @@ use Ggs\JsonApiEngine\Resource\UpdatableInterface;
  * `meta.op` дальше разбора не идут; место в документе (JSON Pointer) разбор знает сам и в дерево не кладёт.
  *
  * Три входа, общее ядро (`included`, `lid`, атрибуты, связи):
- *  - `insert()` — POST: `data` — ресурс или список ресурсов, каждый — новый корень (`InsertOperation`, `InsertableInterface`,
- *    иначе 403): `type` — ресурс точки входа (иначе 409), `id` нет (клиентский id не поддерживается — 403), `lid` не
+ *  - `insert()` — POST: `data` — ресурс или список ресурсов, каждый — новый корень (`InsertOperation`, метод `POST` в
+ *    `Resource::METHODS`, иначе 403): `type` — ресурс точки входа (иначе 409), `id` нет (клиентский id не поддерживается — 403), `lid` не
  *    обязателен; возвращает список корней. Ответ: один ресурс — `201` + `Location` + `{data: {type, id}}`; список —
  *    `201` без `Location`, `data` — идентификаторы в порядке запроса. Вложенный маршрут
  *    (`POST /certificates/1/domains`) — не дело парсера: родитель — `EntityRouteParentNode` плана, id — у исполнителя
  *    (`EntityRouteParentWriter`);
  *  - `update()` — PATCH: `data` — один ресурс, `type` и `id` совпадают с маршрутом (иначе 409); `UpdateOperation`;
- *  - `delete()` — DELETE: документа нет, корень — `DeleteOperation`, ресурс `DeletableInterface` (иначе 403); ответ `204`,
+ *  - `delete()` — DELETE: документа нет, корень — `DeleteOperation`, у ресурса разрешён метод `DELETE` (иначе 403); ответ `204`,
  *    ресурса нет — 404 при выполнении (`WriteNotFoundException`), id не из цифр — `ResourceNotFoundException`.
  *
  * Проверяет весь документ до первого запроса: форма `attributes`/`relationships` (объекты), атрибут известен,
  * не первичный ключ, не `mode` READ, `null` только у `nullable`; связь известна и у неё есть `data`; по внешнему
  * ключу — `{type, id}` нужного типа или null; по владению — to-many (список) и to-one (ресурс или null); тип и
- * `meta.op` элементов; возможности ресурсов (403): вставка — `InsertableInterface`, изменение (корень PATCH, ребёнок `{id}` +
- * included; изменение связи по внешнему ключу — изменение владельца) — `UpdatableInterface`, удаление, полная замена to-many
- * и замена to-one (`lid`, `null`) — `DeletableInterface` цели (по форме документа); у нового ресурса — только новые дети;
+ * `meta.op` элементов; методы ресурсов (`Resource::METHODS`, 403): вставка — `POST`, изменение (корень PATCH, ребёнок `{id}` +
+ * included; изменение связи по внешнему ключу — изменение владельца) — `PATCH`, удаление, полная замена to-many
+ * и замена to-one (`lid`, `null`) — `DELETE` у цели (по форме документа); у нового ресурса — только новые дети;
  * повторы; каждый ресурс `included` использован ровно один раз (дерево, циклов нет). Ошибки —
  * `InvalidDocumentException` 400/403/409 с JSON Pointer.
  *
@@ -140,10 +137,10 @@ final class WriteDocumentParser
     }
 
     /**
-     * DELETE `/certificates/{id}`: тела нет (документ JSON:API у DELETE не передаётся) — только проверка возможности и
-     * корень `DeleteOperation`. Ресурс не `DeletableInterface` — 403 без указателя (документа нет); id не из цифр —
+     * DELETE `/certificates/{id}`: тела нет (документ JSON:API у DELETE не передаётся) — только проверка метода и
+     * корень `DeleteOperation`. У ресурса нет `DELETE` в `METHODS` — 403 без указателя (документа нет); id не из цифр —
      * `ResourceNotFoundException` (такого ресурса быть не может). Что удаляется вместе с ресурсом, решает база
-     * (каскад, см. `DeleteEntityWriter`); `DeletableInterface` потомков не проверяется.
+     * (каскад, см. `DeleteEntityWriter`); `METHODS` потомков не проверяется.
      *
      * @param class-string<Resource> $resource ресурс точки входа
      * @param string                 $id       id из маршрута
@@ -159,7 +156,7 @@ final class WriteDocumentParser
                 value: $id,
             );
         }
-        if (!is_a($resource, DeletableInterface::class, true)) {
+        if (!$resource::isMethodAllowed(Resource::DELETE)) {
             throw new InvalidDocumentException(
                 status: '403',
                 pointer: null,
@@ -288,15 +285,15 @@ final class WriteDocumentParser
     }
 
     /**
-     * Новый ресурс места `$class` (корень POST или ресурс `included` с `lid`) → `InsertOperation`. Ресурс не
-     * `InsertableInterface` — 403.
+     * Новый ресурс места `$class` (корень POST или ресурс `included` с `lid`) → `InsertOperation`. У ресурса нет
+     * `POST` в `METHODS` — 403.
      *
      * @param class-string<Resource> $class
      */
     private function getInsertOperation(array $item, string $class, string $pointer): InsertOperation
     {
         self::type(item: $item, class: $class, pointer: $pointer);
-        if (!is_a($class, InsertableInterface::class, true)) {
+        if (!$class::isMethodAllowed(Resource::POST)) {
             throw new InvalidDocumentException(
                 status: '403',
                 pointer: $pointer,
@@ -319,15 +316,15 @@ final class WriteDocumentParser
     }
 
     /**
-     * Существующий ресурс места `$class` (корень PATCH или ресурс `included` с `id`) → `UpdateOperation`. Ресурс не
-     * `UpdatableInterface` — 403, даже если меняются только связи.
+     * Существующий ресурс места `$class` (корень PATCH или ресурс `included` с `id`) → `UpdateOperation`. У ресурса нет
+     * `PATCH` в `METHODS` — 403, даже если меняются только связи.
      *
      * @param class-string<Resource> $class
      */
     private function getUpdateOperation(array $item, string $class, string $pointer): UpdateOperation
     {
         self::type(item: $item, class: $class, pointer: $pointer);
-        if (!is_a($class, UpdatableInterface::class, true)) {
+        if (!$class::isMethodAllowed(Resource::PATCH)) {
             throw new InvalidDocumentException(
                 status: '403',
                 pointer: $pointer,
@@ -790,13 +787,13 @@ final class WriteDocumentParser
     }
 
     /**
-     * Документ может удалить ресурсы цели связи — цель обязана быть `DeletableInterface`, иначе 403.
+     * Документ может удалить ресурсы цели связи — у цели должен быть `DELETE` в `METHODS`, иначе 403.
      *
      * @param class-string<Resource> $target
      */
     private static function deletable(string $target, string $pointer, string $detail): void
     {
-        if (!is_a($target, DeletableInterface::class, true)) {
+        if (!$target::isMethodAllowed(Resource::DELETE)) {
             throw new InvalidDocumentException(
                 status: '403',
                 pointer: $pointer,

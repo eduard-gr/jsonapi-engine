@@ -10,7 +10,6 @@ use Ggs\JsonApiEngine\Executor\Write\ResourceDeserializer;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Resource;
-use Ggs\JsonApiEngine\Resource\InsertableInterface;
 use LogicException;
 
 /**
@@ -22,7 +21,7 @@ use LogicException;
  * по колонкам, связи по внешнему ключу — id цели или NULL) → `input->push(строка, link)` → ключи.
  *
  * Связи по владению (`domains`, `delivery`) не трогает: их детей вставляет `WriteJoinWriter`. В строку идут только
- * присланные атрибуты: остальным колонкам значение даёт `DEFAULT` базы. Ресурс без `InsertableInterface` — `LogicException` в
+ * присланные атрибуты: остальным колонкам значение даёт `DEFAULT` базы. Ресурс без `POST` в `METHODS` — `LogicException` в
  * конструкторе.
  *
  * Ресурс — экземпляр из контейнера зависимостей (его даёт `WriterBuilder`; дерево, собранное руками, создаёт сам).
@@ -36,8 +35,8 @@ final readonly class InsertResourceWriter implements PushExecutorInterface
         private ResourceDeserializer $deserializer,
         private EntityWriterInterface $input,
     ) {
-        if (!$resource instanceof InsertableInterface) {
-            throw new LogicException($resource::class . ' is not InsertableInterface');
+        if (!$resource::isMethodAllowed(Resource::POST)) {
+            throw new LogicException($resource::class . ' does not allow POST');
         }
     }
 

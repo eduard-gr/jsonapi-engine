@@ -10,7 +10,6 @@ use Ggs\JsonApiEngine\Resource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
-use Ggs\JsonApiEngine\Resource\UpdatableInterface;
 
 /**
  * Ресурс для ResourceDeserializerTest: сертификат с составным атрибутом `price` из двух колонок таблицы
@@ -18,9 +17,11 @@ use Ggs\JsonApiEngine\Resource\UpdatableInterface;
  * не читается и не пишется, поэтому ресурс реализует оба интерфейса ручной обработки: `SerializeInterface` собирает
  * `price` из строки, `DeserializeInterface` раскладывает его обратно по колонкам.
  */
-final class PricedCertificateResource extends Resource implements UpdatableInterface, SerializeInterface, DeserializeInterface
+final class PricedCertificateResource extends Resource implements SerializeInterface, DeserializeInterface
 {
     public const string TYPE = 'priced-certificate';
+
+    public const int METHODS = self::PATCH;
 
     public const string ID = 'id';
     public const string CODE = 'code';
