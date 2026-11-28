@@ -49,7 +49,8 @@ use Ggs\JsonApiEngine\Resource\Relationship;
  *    `Resource\DeleteInterface` (удаление): `delete(DeleteOperation $operation, array $link): array` — то же для
  *    ветвей `update` и `remove`: узлы `ManualUpdateResourceNode`, `ManualDeleteResourceNode`, исполнители
  *    `ManualUpdateResourceWriter`, `ManualDeleteResourceWriter`; пустые ключи — ресурса нет (404). Требуют `PATCH`
- *    и `DELETE` в `METHODS`. Полную замену связи на ресурс с `DeleteInterface` планировщик не строит.
+ *    и `DELETE` в `METHODS`. При полной замене связи на ресурс с `DeleteInterface` неназванных детей удаляет его
+ *    `delete()`, по одному (`EntityManualReplaceWriter`).
  * Каждый интерфейс выключает общую обработку ресурса целиком (все атрибуты и связи по внешнему ключу — на методе),
  * поэтому реализовывать его «на всякий случай» нельзя. Метод `serialize()`, `deserialize()`, `insert()`, `update()` или
  * `delete()` без своего интерфейса никто не вызовет — `validate()` считает это ошибкой. Отдельных методов на атрибут

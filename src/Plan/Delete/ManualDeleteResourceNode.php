@@ -18,8 +18,8 @@ use Ggs\JsonApiEngine\Resource\DeleteInterface;
  *
  * Ставит `Plan\Write\WritePlanner` — для ресурса, чей класс реализует `DeleteInterface`, вместо `DeleteEntityNode`
  * или `DeleteForeignDataNode`; `Executor\Write\WriterBuilder` отображает узел в исполнителя с объектом ресурса из
- * контейнера зависимостей. Полную замену связи на такой ресурс (`EntityReplaceNode`) планировщик не строит: она
- * удалила бы детей мимо метода.
+ * контейнера зависимостей. Для полной замены связи на такой ресурс планировщик ставит
+ * `Plan\Write\EntityManualReplaceNode` вместо `EntityReplaceNode`: неназванных детей удаляет тот же метод.
  *
  * Неизменяемый, без состояния. Что ресурс реализует `DeleteInterface`, узел не проверяет — это делает планировщик.
  */

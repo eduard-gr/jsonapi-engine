@@ -80,8 +80,9 @@ use LogicException;
  * как обычно: детям нужны ключи, которые вернёт метод. Следствия:
  *  - колонки связи места для ветви со своей записью не проверяются — принадлежность родителю проверяет метод;
  *  - сторож `WriteLinkedKeyNode` ставится и над такими ветвями;
- *  - полная замена связи (`EntityReplaceNode`) не ставится над детьми, чей ресурс реализует `DeleteInterface`:
- *    она удалила бы неназванных детей одним SQL-запросом мимо метода `delete()` — LogicException.
+ *  - полная замена связи над детьми, чей ресурс реализует `DeleteInterface`, — узел `EntityManualReplaceNode`
+ *    вместо `EntityReplaceNode`: неназванных детей исполнитель выбирает запросом и удаляет по одному методом
+ *    `delete()`, а не одним SQL-запросом мимо метода. Ребёнок над чужим источником по-прежнему не планируется.
  *
  * Порядок объявления связей — порядок записи: связь, таблицы которой ссылаются на таблицы другой связи того же
  * владельца, объявляется позже (см. `InsertPlanner`).
@@ -253,19 +254,20 @@ final class WritePlanner
                 $present,
                 static fn(RelationshipOperation $present_relationship): bool => $present_relationship->replace,
             );
-            // Своё удаление проверяется раньше вида источника: причина отказа точнее
-            if ($replaces && is_a($relationship->resource, DeleteInterface::class, true)) {
-                throw new LogicException(
-                    "{$resource}::{$name}: full replacement of children that delete themselves ("
-                        . DeleteInterface::class . ') is not supported',
-                );
-            }
             if ($replaces && ModelTree::of($relationship->resource)->isForeignData()) {
                 throw new LogicException(
                     "{$resource}::{$name}: full replacement of children kept in a foreign data source is not supported",
                 );
             }
-            if ($replaces) {
+            // Ребёнок, который удаляет себя сам: неназванных детей удаляет его метод `delete()`, а не один DELETE
+            if ($replaces && is_a($relationship->resource, DeleteInterface::class, true)) {
+                $node = new EntityManualReplaceNode(
+                    name: $name,
+                    relation: $relation,
+                    child_resource: $relationship->resource,
+                    input: $node,
+                );
+            } elseif ($replaces) {
                 $node = new EntityReplaceNode(
                     name: $name,
                     relation: $relation,

@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Plan\Write;
 
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
+use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
 use Ggs\JsonApiEngine\Executor\Delete\ManualDeleteResourceWriter;
 use Ggs\JsonApiEngine\Executor\Update\ManualUpdateResourceWriter;
+use Ggs\JsonApiEngine\Executor\Write\EntityManualReplaceWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
@@ -15,16 +17,21 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
 use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
+use Ggs\JsonApiEngine\Plan\Write\EntityManualReplaceNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
+use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
 use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingDomainResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingWithoutDeleteResource;
+use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDomainedCertificateResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfNotedCertificateResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfUpdatingWithoutPatchResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfWritingNoteResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\WritableNotesSource;
 use LogicException;
+use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -34,7 +41,8 @@ require_once __DIR__ . '/../../../example/db/connection.php';
  * Изменение и удаление методом ресурса (`Resource\UpdateInterface`, `Resource\DeleteInterface`) через весь конвейер:
  * `WritePlanner` ставит в ветви `update` и `remove` листы `ManualUpdateResourceNode` и `ManualDeleteResourceNode`,
  * `WriterBuilder` отображает их в исполнителей с объектом ресурса из контейнера; пустые ключи метода — 404; дети
- * под обычным родителем получают колонку связи; полная замена связи на ресурс с `DeleteInterface` не планируется;
+ * под обычным родителем получают колонку связи; полная замена связи на ресурс с `DeleteInterface` — узел
+ * `EntityManualReplaceNode`: неназванных детей удаляет метод ресурса, по одному (над чужим источником — отказ);
  * интерфейс без своего бита в `METHODS` — ошибка `Resource::validate()`.
  * Вставка методом ресурса — `ManualInsertTest`.
  */
@@ -141,12 +149,79 @@ final class ManualWriteTest extends TestCase
         }
     }
 
-    public function testFullReplacementOfSelfDeletingChildrenIsRejected(): void
+    public function testFullReplacementDeletesUnnamedChildrenWithTheMethod(): void
     {
+        // Родителя ищет движок, неназванных детей выбирает запрос: оба пишут в error_log()
+        $this->expectErrorLog();
+        $pdo = getPDO();
+        // Домены сертификата 1 — 1, 2, 3, …; назван только первый, третий метод считает уже удалённым
+        $ids = self::getDomainIds(pdo: $pdo);
+        self::assertGreaterThanOrEqual(3, \count($ids));
+        $domain = new SelfDeletingDomainResource(
+            pdo: $pdo,
+            absent: [$ids[2]],
+        );
+        $roots = [self::getDomainsReplacement(domains: [['type' => 'domain', 'id' => (string) $ids[0]]])];
+
+        $plan = new WritePlanner()->plan(resource: SelfDomainedCertificateResource::class, roots: $roots);
+        self::assertInstanceOf(WriteJoinNode::class, $plan->input);
+        self::assertInstanceOf(EntityManualReplaceNode::class, $plan->input->parent);
+
+        $writer = self::getDomainsWriter(pdo: $pdo, domain: $domain, plan: $plan, roots: $roots);
+        self::assertStringContainsString(
+            (string) json_encode(EntityManualReplaceWriter::class),
+            (string) json_encode($writer->explain()),
+        );
+
+        $pdo->beginTransaction();
+        try {
+            $writer->execute();
+            // Метод вызван на каждого неназванного ребёнка, по возрастанию id, с колонкой связи владельца
+            self::assertSame(
+                array_map(
+                    static fn(int $id): array => ['id' => $id, 'link' => [DomainsEntity::CERTIFICATE_ID => 1]],
+                    \array_slice($ids, 1),
+                ),
+                $domain->calls,
+            );
+            // Остались названный домен и тот, который метод не тронул (пустые ключи — не ошибка)
+            self::assertSame([$ids[0], $ids[2]], self::getDomainIds(pdo: $pdo));
+        } finally {
+            $pdo->rollBack();
+        }
+    }
+
+    public function testReplacementByEmptyDeletesAllChildrenWithTheMethod(): void
+    {
+        $this->expectErrorLog();
+        $pdo = getPDO();
+        $ids = self::getDomainIds(pdo: $pdo);
+        $domain = new SelfDeletingDomainResource(
+            pdo: $pdo,
+        );
+        $roots = [self::getDomainsReplacement(domains: [])];
+
+        // Замена пустым: детей нет, узла связи нет — только узел замены
+        $plan = new WritePlanner()->plan(resource: SelfDomainedCertificateResource::class, roots: $roots);
+        self::assertInstanceOf(EntityManualReplaceNode::class, $plan->input);
+
+        $pdo->beginTransaction();
+        try {
+            self::getDomainsWriter(pdo: $pdo, domain: $domain, plan: $plan, roots: $roots)->execute();
+            self::assertSame($ids, array_column($domain->calls, 'id'));
+            self::assertSame([], self::getDomainIds(pdo: $pdo));
+        } finally {
+            $pdo->rollBack();
+        }
+    }
+
+    public function testFullReplacementOfChildrenInForeignDataIsStillRejected(): void
+    {
+        // Неназванных детей находит SQL по таблице: у ребёнка над чужим источником это невозможно и со своим delete()
         $roots = [self::getParentUpdate(notes: [['type' => 'note', 'id' => '1']], included: [])];
 
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('full replacement of children that delete themselves');
+        $this->expectExceptionMessage('full replacement of children kept in a foreign data source');
         new WritePlanner()->plan(resource: SelfNotedCertificateResource::class, roots: $roots);
     }
 
@@ -154,6 +229,8 @@ final class ManualWriteTest extends TestCase
     {
         SelfWritingNoteResource::validate();
         SelfNotedCertificateResource::validate();
+        SelfDeletingDomainResource::validate();
+        SelfDomainedCertificateResource::validate();
         $this->addToAssertionCount(1);
     }
 
@@ -220,6 +297,60 @@ final class ManualWriteTest extends TestCase
                 ],
                 'included' => $included,
             ],
+        );
+    }
+
+    /**
+     * PATCH /certificates/1 с полной заменой связи `domains` (элементы без `meta.op`).
+     *
+     * @param list<array<string, mixed>> $domains
+     */
+    private static function getDomainsReplacement(array $domains): WriteOperation
+    {
+        return new WriteDocumentParser()->update(
+            resource: SelfDomainedCertificateResource::class,
+            id: '1',
+            document: [
+                'data' => [
+                    'type' => 'certificate',
+                    'id' => '1',
+                    'relationships' => ['domains' => ['data' => $domains]],
+                ],
+            ],
+        );
+    }
+
+    /**
+     * @param list<WriteOperation> $roots
+     */
+    private static function getDomainsWriter(
+        PDO $pdo,
+        SelfDeletingDomainResource $domain,
+        WriteRootNode $plan,
+        array $roots,
+    ): WriteRootWriter {
+        return new WriterBuilder(
+            pdo: $pdo,
+            lock: false,
+            container: new ArrayContainer(
+                services: [
+                    $domain,
+                    new SelfDomainedCertificateResource(),
+                ],
+            ),
+        )->getRoot(plan: $plan, data: $roots);
+    }
+
+    /**
+     * id доменов сертификата 1 в базе примера, по возрастанию.
+     *
+     * @return list<int>
+     */
+    private static function getDomainIds(PDO $pdo): array
+    {
+        return array_map(
+            intval(...),
+            $pdo->query('select id from domains where certificate_id = 1 order by id')->fetchAll(PDO::FETCH_COLUMN),
         );
     }
 

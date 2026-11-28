@@ -15,9 +15,12 @@ use Ggs\JsonApiEngine\Resource;
  * `RelationshipOperation::$replace` в дереве операций (как класс операции для ветвей `WriteOperationNode`). У POST
  * его не бывает.
  *
+ * Если ресурс ребёнка удаляет себя сам (`Resource\DeleteInterface`), планировщик ставит наследника
+ * `EntityManualReplaceNode`: место и смысл те же, удаление — методом ресурса.
+ *
  * Неизменяемый, без состояния.
  */
-final readonly class EntityReplaceNode
+readonly class EntityReplaceNode
 {
     /**
      * @param array{0: string, 1: string} $relation       [колонка владельца, колонка ребёнка]

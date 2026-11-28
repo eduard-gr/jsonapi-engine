@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Executor\Write;
 
 use Ggs\JsonApiEngine\Executor\PushExecutorInterface;
+use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
@@ -13,6 +14,7 @@ use Ggs\JsonApiEngine\Resource;
 use LogicException;
 use PDO;
 use sad_spirit\pg_builder\Delete;
+use sad_spirit\pg_builder\Select;
 use sad_spirit\pg_builder\nodes\ColumnReference;
 use sad_spirit\pg_builder\nodes\QualifiedName;
 use sad_spirit\pg_builder\nodes\expressions\InExpression;
@@ -31,19 +33,23 @@ use sad_spirit\pg_builder\nodes\range\UpdateOrDeleteTarget;
  * владельца) — только `input`. Названные дети — операции с `id`: `UpdateOperation` и `KeepOperation`.
  *
  * Собственных детей удалённого ребёнка удаляет `ON DELETE CASCADE` базы.
+ *
+ * Ребёнка, чей ресурс удаляет себя сам (`Resource\DeleteInterface`), одним запросом удалять нельзя — метод
+ * `delete()` остался бы в стороне. Для такой связи план ставит наследника `EntityManualReplaceWriter` (узел
+ * `EntityManualReplaceNode`): условие то же, но неназванные дети выбираются и удаляются методом ресурса.
  */
-final readonly class EntityReplaceWriter implements PushExecutorInterface
+readonly class EntityReplaceWriter implements PushExecutorInterface
 {
     /**
      * @param array{0: string, 1: string} $relation       [колонка владельца, колонка ребёнка]
      * @param class-string<Resource>      $child_resource
      */
     public function __construct(
-        private PDO $pdo,
-        private string $name,
-        private array $relation,
-        private string $child_resource,
-        private PushExecutorInterface $input,
+        protected PDO $pdo,
+        protected string $name,
+        protected array $relation,
+        protected string $child_resource,
+        protected PushExecutorInterface $input,
     ) {}
 
     #[\Override]
@@ -59,7 +65,6 @@ final readonly class EntityReplaceWriter implements PushExecutorInterface
 
         $entity = ModelTree::of($this->child_resource)->getRootEntity()
             ?? throw new LogicException("{$this->child_resource}: invalid model");
-        $primary = $this->child_resource::getPrimaryKeyColumnName();
         if (!isset($entity::COLUMNS[$this->relation[1]])) {
             throw new LogicException("{$entity}: link column {$this->relation[1]} is not in the main table");
         }
@@ -70,20 +75,48 @@ final readonly class EntityReplaceWriter implements PushExecutorInterface
             }
         }
 
+        $this->remove(entity: $entity, parent_key: (int) $parent_key, listed: $listed);
+
+        return $keys;
+    }
+
+    /**
+     * Удаляет неназванных детей владельца: один `DELETE` по главной таблице ребёнка. Наследник
+     * `EntityManualReplaceWriter` удаляет их по одному методом ресурса.
+     *
+     * @param class-string<DatabaseEntitySource> $entity главная таблица ребёнка
+     * @param list<int>                          $listed id названных детей
+     */
+    protected function remove(string $entity, int $parent_key, array $listed): void
+    {
         $delete = new Delete(new UpdateOrDeleteTarget(new QualifiedName($entity::TABLE)));
-        $delete->where->and(new OperatorExpression(
+        $parameters = $this->addConditions(statement: $delete, entity: $entity, parent_key: $parent_key, listed: $listed);
+        StatementRunner::run(pdo: $this->pdo, statement: $delete, parameters: $parameters);
+    }
+
+    /**
+     * Условие «неназванные дети владельца» в `WHERE` запроса: `<relation[1]> = :parent_key`, постоянные колонки
+     * сущности (`FIXED`) и `<pk> NOT IN (названные)`.
+     *
+     * @param class-string<DatabaseEntitySource> $entity
+     * @param list<int>                          $listed
+     * @return array<string, mixed> параметры запроса
+     */
+    protected function addConditions(Delete|Select $statement, string $entity, int $parent_key, array $listed): array
+    {
+        $statement->where->and(new OperatorExpression(
             '=',
             new ColumnReference($entity::getColumn($this->relation[1])),
             new NamedParameter('parent_key'),
         ));
-        $parameters = ['parent_key' => (int) $parent_key];
+        $parameters = ['parent_key' => $parent_key];
         // Постоянные колонки сущности (`FIXED`): строка другого вида из той же таблицы не удалится
         foreach (ModelTree::getFixedValueExpressions(entity: $entity) as $condition) {
-            $delete->where->and($condition);
+            $statement->where->and($condition);
         }
         if ($listed !== []) {
-            $delete->where->and(new InExpression(
-                new ColumnReference($entity::getColumn($primary)),
+            $statement->where->and(new InExpression(
+                new ColumnReference($entity::getColumn($this->child_resource::getPrimaryKeyColumnName())),
                 new ExpressionList(array_map(
                     static fn(int $position): NamedParameter => new NamedParameter("listed_{$position}"),
                     array_keys($listed),
@@ -94,9 +127,8 @@ final readonly class EntityReplaceWriter implements PushExecutorInterface
                 $parameters["listed_{$position}"] = $id;
             }
         }
-        StatementRunner::run(pdo: $this->pdo, statement: $delete, parameters: $parameters);
 
-        return $keys;
+        return $parameters;
     }
 
     #[\Override]

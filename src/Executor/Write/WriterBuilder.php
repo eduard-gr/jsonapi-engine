@@ -46,6 +46,7 @@ use Ggs\JsonApiEngine\Plan\Write\KeepEntityNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteLinkedKeyNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
+use Ggs\JsonApiEngine\Plan\Write\EntityManualReplaceNode;
 use Ggs\JsonApiEngine\Plan\Write\EntityReplaceNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
 use Ggs\JsonApiEngine\Resource;
@@ -66,7 +67,8 @@ use Psr\Container\ContainerInterface;
  *
  * Узел плана и исполнитель соответствуют по основе имени: `WriteRootNode` → `WriteRootWriter`, `EntityRouteParentNode` →
  * `EntityRouteParentWriter` (с id из маршрута), `WriteJoinNode` → `WriteJoinWriter`, `EntityReplaceNode` →
- * `EntityReplaceWriter`, `WriteOperationNode` → `WriteOperationWriter`; ветви места — `InsertResourceNode` →
+ * `EntityReplaceWriter` (его наследник `EntityManualReplaceNode` → `EntityManualReplaceWriter` с объектом ресурса
+ * ребёнка из контейнера), `WriteOperationNode` → `WriteOperationWriter`; ветви места — `InsertResourceNode` →
  * `InsertResourceWriter`, `ManualInsertResourceNode` → `ManualInsertResourceWriter`, `UpdateResourceNode` →
  * `UpdateResourceWriter`, `ManualUpdateResourceNode` → `ManualUpdateResourceWriter`, `ManualDeleteResourceNode` →
  * `ManualDeleteResourceWriter`, `KeepEntityNode` →
@@ -150,6 +152,21 @@ final readonly class WriterBuilder
                 relation: $plan->relation,
                 parent: $this->build(plan: $plan->parent, arguments: $arguments),
                 child: $this->build(plan: $plan->child, arguments: $arguments),
+            );
+        }
+        // Наследник раньше родителя: `EntityManualReplaceNode` — тоже `EntityReplaceNode`
+        if ($plan instanceof EntityManualReplaceNode) {
+            $resource = $this->getResource(resource: $plan->child_resource);
+            if (!$resource instanceof DeleteInterface) {
+                throw new LogicException("{$plan->child_resource} does not implement " . DeleteInterface::class);
+            }
+
+            return new EntityManualReplaceWriter(
+                pdo: $this->pdo,
+                name: $plan->name,
+                relation: $plan->relation,
+                resource: $resource,
+                input: $this->build(plan: $plan->input, arguments: $arguments),
             );
         }
         if ($plan instanceof EntityReplaceNode) {
