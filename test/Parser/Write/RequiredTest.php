@@ -26,8 +26,6 @@ final class RequiredTest extends TestCase
 
         $roots = $parser->insert(document: self::getPost(), resource: RequiredStationResource::class);
         self::assertCount(1, $roots);
-        // `currency` обязателен, но `nullable`: прислать надо, а `null` допустим
-        self::assertNull($roots[0]->attributes['currency']);
 
         // PATCH: обязательное только при вставке можно не присылать, `status` — нужен
         $update = $parser->update(
@@ -36,6 +34,14 @@ final class RequiredTest extends TestCase
             id: '1',
         );
         self::assertSame(['status' => 'ACTIVE'], $update->attributes);
+
+        // PATCH может обнулить `currency`: он `nullable`, а обязателен только при вставке
+        $update = $parser->update(
+            document: ['data' => ['type' => 'station', 'id' => '1', 'attributes' => ['status' => 'ACTIVE', 'currency' => null]]],
+            resource: RequiredStationResource::class,
+            id: '1',
+        );
+        self::assertNull($update->attributes['currency']);
 
         // PATCH может удалить последнего ребёнка: связь обязательна только при вставке
         $update = $parser->update(
@@ -85,6 +91,8 @@ final class RequiredTest extends TestCase
         unset($without_attributes['data']['attributes']);
         $without_nullable = $post;
         unset($without_nullable['data']['attributes']['currency']);
+        $null_nullable = $post;
+        $null_nullable['data']['attributes']['currency'] = null;
         $without_reference = $post;
         unset($without_reference['data']['relationships']['provider']);
         $null_reference = $post;
@@ -109,6 +117,9 @@ final class RequiredTest extends TestCase
             ],
             'POST: required nullable attribute is missing' => [
                 'insert', $without_nullable, '/data/attributes', 'attribute currency of station is required',
+            ],
+            'POST: required nullable attribute is null' => [
+                'insert', $null_nullable, '/data/attributes/currency', 'attribute currency of station is required and can not be null',
             ],
             'POST: foreign key relationship is missing' => [
                 'insert', $without_reference, '/data/relationships', 'relationship provider of station is required',
@@ -182,7 +193,7 @@ final class RequiredTest extends TestCase
         return [
             'data' => [
                 'type' => 'station',
-                'attributes' => ['code' => 'ST-1', 'status' => 'ACTIVE', 'currency' => null],
+                'attributes' => ['code' => 'ST-1', 'status' => 'ACTIVE', 'currency' => 'EUR'],
                 'relationships' => [
                     'provider' => ['data' => ['type' => 'provider', 'id' => '1']],
                     'pumps' => ['data' => [['type' => 'pump', 'lid' => 'p1']]],

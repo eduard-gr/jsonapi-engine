@@ -481,7 +481,9 @@ final class WriteDocumentParser
      * `Resource::UPDATE` — изменяется): маска `required` атрибута (`Resource::ATTRIBUTES`) и связи
      * (`Resource\Relationship::$required`).
      *
-     * Атрибут должен быть в документе; можно ли прислать `null`, решает его `nullable` (проверено выше). Связь должна
+     * Атрибут должен быть в документе. У нового ресурса (`INSERT`) это должно быть значение: `null` отклоняется, даже
+     * если атрибут `nullable`; у изменяемого (`UPDATE`) можно ли прислать `null`, решает `nullable` (проверено выше) —
+     * так атрибут, обязательный при вставке, потом можно обнулить. Связь должна
      * быть прислана непустой: по внешнему ключу — не `null`; по владению — хотя бы один ребёнок, который останется
      * после запроса (удаляемые `meta.op: remove` не в счёт). Проверка по форме документа, без запросов в базу;
      * указатель ошибки — на ближайший существующий член документа.
@@ -502,11 +504,22 @@ final class WriteDocumentParser
         array $relationships,
     ): void {
         foreach ($class::ATTRIBUTES as $name => $attribute) {
-            if ((($attribute['required'] ?? 0) & $method) !== 0 && !array_key_exists($name, $attributes)) {
+            if ((($attribute['required'] ?? 0) & $method) === 0) {
+                continue;
+            }
+            if (!array_key_exists($name, $attributes)) {
                 throw new InvalidDocumentException(
                     status: '400',
                     pointer: isset($item['attributes']) ? "{$pointer}/attributes" : $pointer,
                     detail: "attribute {$name} of {$class::getType()} is required",
+                );
+            }
+            // У нового ресурса обязательный атрибут — это значение: `null` не годится, даже если атрибут `nullable`
+            if ($method === Resource::INSERT && $attributes[$name] === null) {
+                throw new InvalidDocumentException(
+                    status: '400',
+                    pointer: "{$pointer}/attributes/{$name}",
+                    detail: "attribute {$name} of {$class::getType()} is required and can not be null",
                 );
             }
         }
