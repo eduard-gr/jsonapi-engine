@@ -30,6 +30,16 @@ use Ggs\JsonApiEngine\Resource;
  *    `certificate.domains`: `[id, certificate_id]` → `certificates.id = domains.certificate_id`.
  *    Ресурс читается отдельным SQL-запросом: `HashNestJoinReader` или `MergeNestJoinReader`.
  *
+ * Обязательность (`required`) — маска операций записи владельца, в которых связь должна быть прислана непустой:
+ * `Resource::INSERT` — у каждого нового владельца (корень POST и новый ресурс по `lid`), `Resource::UPDATE` — в
+ * каждом изменении владельца (корень PATCH и ребёнок `{id}` с ресурсом в `included`):
+ * `new OneToMany(resource: …, relation: …, required: Resource::INSERT)`. Непустая — связь «к одному» не `null`,
+ * у связи «ко многим» после запроса остаётся хотя бы один названный ребёнок (элементы с `meta.op: remove` не в
+ * счёт). Проверяет `Parser\Write\WriteDocumentParser` по форме документа, до первого запроса (400); после создания
+ * владельца правило с одним `INSERT` не действует — детей можно удалить. Обязательной бывает только связь, которую
+ * пишут через владельца: по внешнему ключу или по владению (`OneToMany`/`OneToOne` от его первичного ключа). То же
+ * у атрибута — ключ `required` в `Resource::ATTRIBUTES`.
+ *
  * Связь сама ничего не выполняет: план строят руками (`example/document.php`), планировщика пока нет.
  *
  * В дереве запроса вид связи — строка `one-to-one`, `many-to-one` или `one-to-many`
@@ -42,10 +52,13 @@ abstract readonly class Relationship
     /**
      * @param class-string<Resource> $resource ресурс на другой стороне связи
      * @param list<string>           $relation [колонка владельца, колонка ресурса resource]
+     * @param int                    $required когда клиент обязан прислать связь непустой: маска `Resource::INSERT`
+     *                                         и `Resource::UPDATE`; `0` — никогда (см. выше)
      */
     public function __construct(
         public string $resource,
         public array $relation,
+        public int $required = 0,
     ) {
     }
 

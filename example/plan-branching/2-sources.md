@@ -82,7 +82,7 @@ if (!ForeignDataPlanner::isForeignData(resource: $plan->resource)) {
 - **Часть работы планировщика делает сборщик.** `getForeignDataScanReader()` (`:1171`) при сборке дерева переводит
   фильтры и сортировку клиента из атрибутов в колонки и считает список колонок. Для сущности это делает
   `EntityScanNodeDraft::withSelect()` в плане.
-- **Ошибка описания всплывает поздно.** Ресурс разрешает `POST` (`METHODS`), а его источник не реализует
+- **Ошибка описания всплывает поздно.** Ресурс разрешает `INSERT` (`METHODS`), а его источник не реализует
   `InsertForeignDataInterface`, — это выясняется при сборке дерева записи (`getForeignDataSource()`), а не при
   планировании.
 - **Нужны два параллельных сборщика.** `ForeignDataReaderBuilder` и `ForeignDataWriterBuilder` оборачивают

@@ -227,7 +227,7 @@ final class DomainResource extends Resource implements InsertInterface, UpdateIn
 {
     public const string TYPE = 'domain';
 
-    public const int METHODS = self::POST | self::PATCH | self::DELETE;
+    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
 
     public const string ID = 'id';
     public const string DOMAIN_NAME = 'domain_name';
@@ -314,7 +314,7 @@ final class DirectDomainResource extends Resource
 {
     public const string TYPE = 'domain';
 
-    public const int METHODS = self::POST | self::PATCH | self::DELETE;
+    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
 
     public const string ID = 'id';
     public const string DOMAIN_NAME = 'domain_name';

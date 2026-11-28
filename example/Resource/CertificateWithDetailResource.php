@@ -19,14 +19,14 @@ use Ggs\JsonApiEngine\Resource;
  * (планировщиком или руками), строка деталей не вставляется, если ни одной её колонки не прислали. В деревьях
  * SELECT примера не используется.
  *
- * Можно создавать, изменять и удалять (`METHODS`: `POST`, `PATCH`, `DELETE`): сценарии записи —
+ * Можно создавать, изменять и удалять (`METHODS`: `INSERT`, `UPDATE`, `DELETE`): сценарии записи —
  * example/patch-document.php.
  */
 final class CertificateWithDetailResource extends Resource
 {
     public const string TYPE = CertificateResource::TYPE;
 
-    public const int METHODS = self::POST | self::PATCH | self::DELETE;
+    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
 
     public const string ID = 'id';
     public const string CODE = 'code';

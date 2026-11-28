@@ -13,7 +13,7 @@ final class MapResource extends Resource
 {
     public const string TYPE = 'map';
 
-    public const int METHODS = self::POST | self::PATCH | self::DELETE;
+    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
     public const string ID = 'id';
     public const string DATA = 'data';
     public const string KIND = 'kind';

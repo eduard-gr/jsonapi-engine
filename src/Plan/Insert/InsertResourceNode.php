@@ -13,7 +13,7 @@ use Ggs\JsonApiEngine\Resource;
  * У ресурса над чужим источником (`Model\ForeignDataSource`) вход — `InsertForeignDataNode`: строка уходит в метод
  * `insert()` источника (`Executor\Insert\InsertForeignDataWriter`).
  *
- * Неизменяемый, без состояния. У ресурса разрешён метод `POST` (проверяет планировщик).
+ * Неизменяемый, без состояния. У ресурса разрешён метод `INSERT` (проверяет планировщик).
  */
 final readonly class InsertResourceNode
 {

@@ -19,7 +19,7 @@ use Ggs\JsonApiEngine\Resource\InsertInterface;
  * Ставит `Plan\Write\WritePlanner` — для ресурса, чей класс реализует `InsertInterface`, вместо `InsertResourceNode`;
  * `Executor\Write\WriterBuilder` отображает узел в исполнителя с объектом ресурса из контейнера зависимостей.
  *
- * Неизменяемый, без состояния. Что ресурс реализует `InsertInterface` и разрешает `POST` (`Resource::METHODS`), узел
+ * Неизменяемый, без состояния. Что ресурс реализует `InsertInterface` и разрешает `INSERT` (`Resource::METHODS`), узел
  * не проверяет — это делает планировщик.
  */
 final readonly class ManualInsertResourceNode

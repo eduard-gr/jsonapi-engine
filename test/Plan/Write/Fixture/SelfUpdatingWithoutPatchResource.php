@@ -9,14 +9,14 @@ use Ggs\JsonApiEngine\Resource;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
 
 /**
- * Ошибка описания для ManualWriteTest: ресурс реализует `UpdateInterface`, но `PATCH` в `METHODS` не разрешает —
+ * Ошибка описания для ManualWriteTest: ресурс реализует `UpdateInterface`, но `UPDATE` в `METHODS` не разрешает —
  * метод есть, а вызвать его нельзя. `Resource::validate()` обязан это заметить.
  */
 final class SelfUpdatingWithoutPatchResource extends Resource implements UpdateInterface
 {
     public const string TYPE = 'note';
 
-    public const int METHODS = self::POST | self::DELETE;
+    public const int METHODS = self::INSERT | self::DELETE;
 
     public const string ID = 'id';
     public const string TEXT = 'text';

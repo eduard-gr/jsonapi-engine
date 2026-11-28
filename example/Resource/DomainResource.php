@@ -12,14 +12,14 @@ use Ggs\JsonApiEngine\Resource;
 /**
  * `domain`: таблица `domains` (QUERY2). Связь `logs` (1:N).
  *
- * Можно создавать (`METHODS`: `POST`): вставку см. `Executor\Insert\InsertResourceWriter`; изменять и удалять
- * (`PATCH`, `DELETE`).
+ * Можно создавать (`METHODS`: `INSERT`): вставку см. `Executor\Insert\InsertResourceWriter`; изменять и удалять
+ * (`UPDATE`, `DELETE`).
  */
 final class DomainResource extends Resource
 {
     public const string TYPE = 'domain';
 
-    public const int METHODS = self::POST | self::PATCH | self::DELETE;
+    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
 
     public const string ID = 'id';
     public const string DOMAIN_NAME = 'domain_name';

@@ -10,13 +10,13 @@ use Ggs\JsonApiEngine\Resource;
 /**
  * `detail`: таблица `certificate_details`, идентификатор — её первичный ключ `certificate_id`.
  *
- * Можно создавать (`METHODS`: `POST`): вставку см. `Executor\Insert\InsertResourceWriter`.
+ * Можно создавать (`METHODS`: `INSERT`): вставку см. `Executor\Insert\InsertResourceWriter`.
  */
 final class DetailResource extends Resource
 {
     public const string TYPE = 'detail';
 
-    public const int METHODS = self::POST;
+    public const int METHODS = self::INSERT;
 
     public const string ID = 'id';
     public const string BUYER_EMAIL = 'buyer_email';

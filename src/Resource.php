@@ -13,6 +13,7 @@ use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\Resource\ManyToOne;
+use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\Relationship;
 
@@ -20,9 +21,20 @@ use Ggs\JsonApiEngine\Resource\Relationship;
  * Базовый класс описания ресурса JSON:API: тип, атрибуты, связи, модель данных и сериализация.
  *
  * Наследник объявляет константы `TYPE`, `ATTRIBUTES` и имён, `getRelationships()` и `getModel()`, а если ресурс
- * можно менять — `METHODS` (маска разрешённых клиенту методов записи `POST`, `PATCH`, `DELETE`, см.
+ * можно менять — `METHODS` (маска разрешённых клиенту методов записи `INSERT`, `UPDATE`, `DELETE`, см.
  * `isMethodAllowed()`). Ресурс из строки запроса
  * собирает `Executor\Select\SerializeReader` по этому описанию.
+ *
+ * Обязательность — ключ атрибута `required`: маска операций записи, в которых клиент обязан прислать атрибут
+ * (`'required' => self::INSERT` — у каждого нового ресурса, `self::INSERT | self::UPDATE` — ещё и в каждом
+ * изменении; без ключа атрибут необязательный). Биты те же, что у `METHODS`: «разрешено» и «обязательно»
+ * записываются одним словарём. Требуется присутствие в документе; можно ли прислать `null`, решает `nullable`.
+ * То же у связи — параметр `required` (`Resource\Relationship`): связь должна быть прислана непустой. Проверяет
+ * `Parser\Write\WriteDocumentParser` по форме документа, до первого запроса (400); правило действует по операции
+ * самого ресурса — и для корня, и для ресурса из `included`. Что объект остаётся полным после создания, оно не
+ * гарантирует: обязательное только при `INSERT` потом можно обнулить (`nullable`) или удалить (детей связи).
+ * `validate()`: маска — только `INSERT` и `UPDATE` и только разрешённые в `METHODS`; атрибут с `WRITE`, не
+ * `PRIMARY`; связь — та, что пишется через ресурс.
  *
  * Описание статическое (константы и статические методы): парсер, планировщик и план ссылаются на ресурс по `::class`
  * и объект не создают. Экземпляр нужен исполнителям, которые работают с данными: его создаёт контейнер зависимостей
@@ -44,11 +56,11 @@ use Ggs\JsonApiEngine\Resource\Relationship;
  *  - `Resource\InsertInterface` (вставка): `insert(InsertOperation $operation, array $link): array` — ресурс сам
  *    создаёт свою модель и возвращает ключи; движок строку не строит и INSERT не выполняет. `WritePlanner`
  *    ставит для такого ресурса узел `ManualInsertResourceNode`, `WriterBuilder` — `ManualInsertResourceWriter`
- *    вместо `InsertResourceWriter` с его таблицами. Требует `POST` в `METHODS`;
+ *    вместо `InsertResourceWriter` с его таблицами. Требует `INSERT` в `METHODS`;
  *  - `Resource\UpdateInterface` (изменение): `update(UpdateOperation $operation, array $link): array` и
  *    `Resource\DeleteInterface` (удаление): `delete(DeleteOperation $operation, array $link): array` — то же для
  *    ветвей `update` и `remove`: узлы `ManualUpdateResourceNode`, `ManualDeleteResourceNode`, исполнители
- *    `ManualUpdateResourceWriter`, `ManualDeleteResourceWriter`; пустые ключи — ресурса нет (404). Требуют `PATCH`
+ *    `ManualUpdateResourceWriter`, `ManualDeleteResourceWriter`; пустые ключи — ресурса нет (404). Требуют `UPDATE`
  *    и `DELETE` в `METHODS`. При полной замене связи на ресурс с `DeleteInterface` неназванных детей удаляет его
  *    `delete()`, по одному (`EntityManualReplaceWriter`).
  * Каждый интерфейс выключает общую обработку ресурса целиком (все атрибуты и связи по внешнему ключу — на методе),
@@ -71,24 +83,29 @@ abstract class Resource implements MetadataInterface
     public const array ATTRIBUTES = [];
 
     /** Ресурс можно создавать: корень `POST` и новый ресурс `included` (`lid`) в документе `POST` или `PATCH` */
-    public const int POST = 1;
+    public const int INSERT = 1;
 
     /** Ресурс можно изменять: корень `PATCH` и ребёнок `{id}` с ресурсом в `included` */
-    public const int PATCH = 2;
+    public const int UPDATE = 2;
 
     /** Ресурс можно удалять: корень `DELETE` и удаление документом `PATCH` (`meta.op: remove`, замена связи) */
     public const int DELETE = 4;
 
     /**
-     * Методы записи, разрешённые клиенту, — битовая маска `POST`, `PATCH`, `DELETE`
-     * (`public const int METHODS = self::POST | self::PATCH;`); наследник переопределяет. Без константы ресурс только
+     * Методы записи, разрешённые клиенту, — битовая маска `INSERT`, `UPDATE`, `DELETE`
+     * (`public const int METHODS = self::INSERT | self::UPDATE;`); наследник переопределяет. Без константы ресурс только
      * читается. Проверка — `isMethodAllowed()`.
      */
     public const int METHODS = 0;
 
-    private const int KNOWN_METHODS = self::POST | self::PATCH | self::DELETE;
+    private const int KNOWN_METHODS = self::INSERT | self::UPDATE | self::DELETE;
 
-    private const array ATTRIBUTE_KEYS = ['column', 'columns', 'type', 'constraint', 'nullable', 'mode', 'filter', 'sort'];
+    /** Операции, в которых атрибут или связь бывают обязательными (`required`): у DELETE документа нет */
+    private const int REQUIRED_METHODS = self::INSERT | self::UPDATE;
+
+    private const array ATTRIBUTE_KEYS = [
+        'column', 'columns', 'type', 'constraint', 'nullable', 'mode', 'required', 'filter', 'sort',
+    ];
 
     /** @var array<class-string, array<string, Relationship>> класс → имя связи → связь */
     private static array $relationship_maps = [];
@@ -374,9 +391,9 @@ abstract class Resource implements MetadataInterface
     }
 
     /**
-     * Разрешён ли клиенту метод записи `$method` (`self::POST`, `self::PATCH` или `self::DELETE`): бит в `METHODS`.
+     * Разрешён ли клиенту метод записи `$method` (`self::INSERT`, `self::UPDATE` или `self::DELETE`): бит в `METHODS`.
      *
-     * Без бита `POST` ресурс создать нельзя — ни корнем документа, ни новым ребёнком по `lid`; без `PATCH` — изменить
+     * Без бита `INSERT` ресурс создать нельзя — ни корнем документа, ни новым ребёнком по `lid`; без `UPDATE` — изменить
      * (корень PATCH, даже если меняются только его связи, и ребёнок `{id}` + ресурс в `included`; изменение связи по
      * внешнему ключу — изменение владельца, цель не трогается); без `DELETE` — удалить (корень `DELETE /…/{id}` и
      * цель связи по владению, когда документ PATCH может удалить её ресурсы: `meta.op: remove`, полная замена
@@ -465,6 +482,16 @@ abstract class Resource implements MetadataInterface
             if (isset($attribute['nullable']) && !\is_bool($attribute['nullable'])) {
                 $errors[] = "{$location}: nullable must be bool";
             }
+            // Обязательный атрибут клиент должен прислать: без WRITE парсер его не примет, а id клиент не присылает
+            if (\array_key_exists('required', $attribute)) {
+                array_push($errors, ...self::getRequiredErrors($location, $attribute['required']));
+                if (($mode & self::WRITE) === 0) {
+                    $errors[] = "{$location}: a required attribute must have WRITE";
+                }
+                if (($attribute['constraint'] ?? null) === self::PRIMARY) {
+                    $errors[] = "{$location}: PRIMARY attribute can not be required";
+                }
+            }
             array_push($errors, ...self::getSearchErrors($location, $attribute['filter'] ?? null, $attribute['sort'] ?? null, $composite));
 
             $constraint = $attribute['constraint'] ?? null;
@@ -513,8 +540,8 @@ abstract class Resource implements MetadataInterface
         }
         // Своя запись без разрешённого метода: метод ресурса есть, а парсер до него не допустит
         $required = [
-            InsertInterface::class => [self::POST, 'POST'],
-            UpdateInterface::class => [self::PATCH, 'PATCH'],
+            InsertInterface::class => [self::INSERT, 'INSERT'],
+            UpdateInterface::class => [self::UPDATE, 'UPDATE'],
             DeleteInterface::class => [self::DELETE, 'DELETE'],
         ];
         foreach ($required as $interface => [$method, $name]) {
@@ -539,6 +566,24 @@ abstract class Resource implements MetadataInterface
         if ($errors !== []) {
             throw new \LogicException(static::class . ":\n- " . implode("\n- ", $errors));
         }
+    }
+
+    /**
+     * Проверяет маску `required` атрибута или связи: непустая, только `INSERT` и `UPDATE`, и только те операции,
+     * которые ресурсу разрешены (`METHODS`) — иначе правило никогда не сработает.
+     *
+     * @return list<string>
+     */
+    private static function getRequiredErrors(string $location, mixed $required): array
+    {
+        if (!\is_int($required) || $required <= 0 || ($required & ~self::REQUIRED_METHODS) !== 0) {
+            return ["{$location}: required must be a mask of INSERT and UPDATE"];
+        }
+        if (($required & ~static::METHODS) !== 0) {
+            return ["{$location}: required names a method that METHODS does not allow"];
+        }
+
+        return [];
     }
 
     /**
@@ -605,6 +650,13 @@ abstract class Resource implements MetadataInterface
                 continue;
             }
             [$own_column, $target_column] = $relation;
+            if ($relationship->required !== 0) {
+                array_push($errors, ...self::getRequiredErrors($location, $relationship->required));
+                // Обязательной бывает только связь, которую клиент пишет через этот ресурс
+                if (!self::isWritableRelationship($relationship)) {
+                    $errors[] = "{$location}: only a foreign key relationship or an owned OneToMany/OneToOne can be required";
+                }
+            }
             // ключи связей сравнивает PHP: только у int порядок и равенство те же, что в PostgreSQL
             $own_column_type = self::getColumnType(static::class, $own_column, $location, $errors);
             if ($own_column_type !== null && $own_column_type !== self::INT) {
@@ -628,6 +680,26 @@ abstract class Resource implements MetadataInterface
         }
 
         return $names;
+    }
+
+    /**
+     * Связь пишется через этот ресурс: по внешнему ключу в его строке или по владению — `OneToMany`/`OneToOne` от
+     * его первичного ключа (то же условие, что у `Parser\Write\WriteDocumentParser`).
+     */
+    private static function isWritableRelationship(Relationship $relationship): bool
+    {
+        try {
+            $primary = static::getPrimaryKeyColumnName();
+        } catch (\LogicException) {
+            // первичного ключа нет: об этом validate() сообщает отдельно
+            return true;
+        }
+        if (($relationship instanceof OneToOne || $relationship instanceof ManyToOne) && self::isForeignKey($relationship)) {
+            return true;
+        }
+
+        return ($relationship instanceof OneToMany || $relationship instanceof OneToOne)
+            && $relationship->relation[0] === $primary;
     }
 
     /**

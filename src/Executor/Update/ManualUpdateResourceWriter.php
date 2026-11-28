@@ -24,7 +24,7 @@ use LogicException;
  * Строку из операции узел не строит и `deserialize()` ресурса не вызывает. `Resource\InvalidAttributeException` из
  * метода не перехватывает: в ошибку 400 её превращает `WriteOperationWriter` над ним.
  *
- * Ресурс — экземпляр (из контейнера зависимостей или созданный руками). Ресурс без `PATCH` в `METHODS` —
+ * Ресурс — экземпляр (из контейнера зависимостей или созданный руками). Ресурс без `UPDATE` в `METHODS` —
  * `LogicException` в конструкторе.
  *
  * Узел плана — `Plan\Update\ManualUpdateResourceNode`: его ставит `Plan\Write\WritePlanner` для ресурса с
@@ -36,8 +36,8 @@ final readonly class ManualUpdateResourceWriter implements PushExecutorInterface
     public function __construct(
         private Resource&UpdateInterface $resource,
     ) {
-        if (!$resource::isMethodAllowed(Resource::PATCH)) {
-            throw new LogicException($resource::class . ' does not allow PATCH');
+        if (!$resource::isMethodAllowed(Resource::UPDATE)) {
+            throw new LogicException($resource::class . ' does not allow UPDATE');
         }
     }
 

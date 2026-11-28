@@ -24,7 +24,7 @@ final class SelfWritingNoteResource extends Resource implements InsertInterface,
 {
     public const string TYPE = 'note';
 
-    public const int METHODS = self::POST | self::PATCH | self::DELETE;
+    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
 
     public const string ID = 'id';
     public const string TEXT = 'text';

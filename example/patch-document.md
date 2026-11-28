@@ -718,7 +718,8 @@ delete from domains where id = :key_id and certificate_id = :link_certificate_id
 | когда | статус | примеры |
 |---|---|---|
 | разбор, до первого запроса | 400 | неизвестный атрибут или связь; `null` у атрибута без `nullable`; лишний или дважды использованный ресурс в `included` |
-| разбор | 403 | в `METHODS` ресурса нет метода (`POST` / `PATCH` / `DELETE`) для запрошенной операции; `id` у корня POST (клиентские id не поддерживаются) |
+| разбор | 400 | не прислан обязательный атрибут или связь ресурса для его операции (`required` — маска `Resource::INSERT`/`UPDATE`), либо обязательная связь пуста; указатель — на `attributes`/`relationships` ресурса |
+| разбор | 403 | в `METHODS` ресурса нет метода (`INSERT` / `UPDATE` / `DELETE`) для запрошенной операции; `id` у корня POST (клиентские id не поддерживаются) |
 | разбор | 409 | `data.type` или `data.id` не совпали с маршрутом |
 | разбор | 404 | `DELETE` с id не из цифр: такого ресурса быть не может (`Parser\ResourceNotFoundException`) |
 | выполнение | 404 | ресурса нет; ребёнок принадлежит другому родителю; родителя из вложенного маршрута нет |
@@ -754,6 +755,6 @@ delete from domains where id = :key_id and certificate_id = :link_certificate_id
 | выполнение | `Executor\Write`, `Insert`, `Update`, `Delete` | одноимённые `…Writer` | см. таблицу в разделе 5 |
 | выполнение | `Executor\Write` | `ResourceDeserializer`, `StatementRunner` | строка ресурса из данных операции; выполнение запроса pg_builder с логом |
 | ошибки | `Parser`, `Executor\Write` | `InvalidDocumentException`, `WriteNotFoundException` | 400/403/409 разбора с указателем; 404 выполнения с ресурсом в `meta` |
-| методы записи | `Resource` | `METHODS` (`POST`, `PATCH`, `DELETE`), `isMethodAllowed()` | битовая маска на классе ресурса, проверяет парсер |
+| методы записи | `Resource` | `METHODS` (`INSERT`, `UPDATE`, `DELETE`), `isMethodAllowed()` | битовая маска на классе ресурса, проверяет парсер |
 
 POST и DELETE идут по тому же конвейеру: POST — корни `InsertOperation`, DELETE — корень `DeleteOperation`.

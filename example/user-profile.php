@@ -184,7 +184,7 @@ final class UserPackageOverviewEntity extends DatabaseEntitySource
  */
 abstract class UserComponentResource extends Resource implements SerializeInterface, DeserializeInterface
 {
-    public const int METHODS = self::POST | self::PATCH | self::DELETE;
+    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
 
     /** @var array<string, mixed> значения атрибутов, которых нет в JSON; наследник переопределяет */
     protected const array DEFAULTS = [];
@@ -317,7 +317,7 @@ final class UserProfileResource extends Resource
 {
     public const string TYPE = 'user-profile';
 
-    public const int METHODS = self::POST | self::PATCH | self::DELETE;
+    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
     public const string ID = 'id';
     public const string LOGIN = 'login';
     public const string FIRST_NAME = 'first_name';

@@ -11,14 +11,14 @@ use Ggs\JsonApiEngine\Resource;
 /**
  * `delivery`: таблица `certificate_delivery_meta`, идентификатор — её первичный ключ `certificate_id`.
  *
- * Можно создавать (`METHODS`: `POST`): вставку см. `Executor\Insert\InsertResourceWriter`; изменять и удалять
- * (`PATCH`, `DELETE`).
+ * Можно создавать (`METHODS`: `INSERT`): вставку см. `Executor\Insert\InsertResourceWriter`; изменять и удалять
+ * (`UPDATE`, `DELETE`).
  */
 final class DeliveryResource extends Resource
 {
     public const string TYPE = 'delivery';
 
-    public const int METHODS = self::POST | self::PATCH | self::DELETE;
+    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
 
     public const string ID = 'id';
     public const string DELIVERY_CHANNEL = 'delivery_channel';

@@ -8,14 +8,14 @@ use Ggs\JsonApiEngine\Resource;
 use Ggs\JsonApiEngine\Test\Model\Fixture\Source\RatingsSource;
 
 /**
- * Ошибка описания для ForeignDataWriteTest: ресурс разрешает `POST` (`METHODS`), а его чужой источник
+ * Ошибка описания для ForeignDataWriteTest: ресурс разрешает `INSERT` (`METHODS`), а его чужой источник
  * (`RatingsSource`) вставку не реализует. Планировщик записи обязан отказать при построении плана.
  */
 final class ReadOnlyScoreResource extends Resource
 {
     public const string TYPE = 'score';
 
-    public const int METHODS = self::POST;
+    public const int METHODS = self::INSERT;
     public const string ID = 'id';
     public const string SCORE = 'score';
 

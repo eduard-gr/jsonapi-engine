@@ -339,7 +339,7 @@ final class ManualWriteTest extends TestCase
         return [
             'UpdateInterface without PATCH' => [
                 SelfUpdatingWithoutPatchResource::class,
-                'UpdateInterface requires PATCH in METHODS',
+                'UpdateInterface requires UPDATE in METHODS',
             ],
             'DeleteInterface without DELETE' => [
                 SelfDeletingWithoutDeleteResource::class,

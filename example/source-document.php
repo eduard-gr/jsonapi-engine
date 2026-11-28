@@ -100,7 +100,7 @@ require __DIR__ . '/db/connection.php';
  * колонках модели, не в атрибутах: перевод «атрибут → колонка» делает движок. `$arguments` — аргументы маршрута как
  * есть (`/certificates/3/notes` → `['certificate_id' => 3]`); что с ними делать, решает источник.
  *
- * Методы ресурса (`METHODS`: `POST`, `PATCH`, `DELETE`) и возможности источника объявляются отдельно и должны совпадать:
+ * Методы ресурса (`METHODS`: `INSERT`, `UPDATE`, `DELETE`) и возможности источника объявляются отдельно и должны совпадать:
  * ресурс с `POST` над источником без `InsertForeignDataInterface` — ошибка описания (`LogicException` при сборке дерева).
  * Запрос клиента к ресурсу без возможности парсер отклоняет как раньше (403).
  */
@@ -448,7 +448,7 @@ final class NoteResource extends Resource
 {
     public const string TYPE = 'note';
 
-    public const int METHODS = self::POST | self::PATCH | self::DELETE;
+    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
     public const string ID = 'id';
     public const string TEXT = 'text';
     public const string PINNED = 'pinned';
@@ -549,7 +549,7 @@ final class CertificateCardResource extends Resource
 {
     public const string TYPE = 'certificate';
 
-    public const int METHODS = self::POST;
+    public const int METHODS = self::INSERT;
     public const string ID = 'id';
     public const string CODE = 'code';
     public const string NOMINAL = 'nominal';

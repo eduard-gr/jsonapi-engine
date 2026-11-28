@@ -25,7 +25,7 @@ use LogicException;
  * `Resource\InvalidAttributeException` из метода узел не перехватывает: в ошибку 400 её превращает
  * `WriteOperationWriter` над ним, как у `deserialize()`.
  *
- * Ресурс — экземпляр (из контейнера зависимостей или созданный руками). Ресурс без `POST` в `METHODS` —
+ * Ресурс — экземпляр (из контейнера зависимостей или созданный руками). Ресурс без `INSERT` в `METHODS` —
  * `LogicException` в конструкторе.
  *
  * Узел плана — `Plan\Insert\ManualInsertResourceNode`: его ставит `Plan\Write\WritePlanner` для ресурса с
@@ -37,8 +37,8 @@ final readonly class ManualInsertResourceWriter implements PushExecutorInterface
     public function __construct(
         private Resource&InsertInterface $resource,
     ) {
-        if (!$resource::isMethodAllowed(Resource::POST)) {
-            throw new LogicException($resource::class . ' does not allow POST');
+        if (!$resource::isMethodAllowed(Resource::INSERT)) {
+            throw new LogicException($resource::class . ' does not allow INSERT');
         }
     }
 

@@ -23,13 +23,13 @@ use Ggs\JsonApiEngine\Resource\SerializeInterface;
  *
  * Свой `serialize()` (ручная сериализация, интерфейс `SerializeInterface`) — ради формата `nominal`.
  *
- * Можно создавать (`METHODS`: `POST`): вставку см. `Executor\Insert\InsertResourceWriter`.
+ * Можно создавать (`METHODS`: `INSERT`): вставку см. `Executor\Insert\InsertResourceWriter`.
  */
 final class CertificateResource extends Resource implements SerializeInterface
 {
     public const string TYPE = 'certificate';
 
-    public const int METHODS = self::POST;
+    public const int METHODS = self::INSERT;
 
     public const string ID = 'id';
     public const string CODE = 'code';

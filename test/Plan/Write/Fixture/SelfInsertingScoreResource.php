@@ -20,7 +20,7 @@ final class SelfInsertingScoreResource extends Resource implements InsertInterfa
 {
     public const string TYPE = 'score';
 
-    public const int METHODS = self::POST;
+    public const int METHODS = self::INSERT;
 
     public const string ID = 'id';
     public const string SCORE = 'score';

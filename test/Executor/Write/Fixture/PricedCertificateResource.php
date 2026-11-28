@@ -21,7 +21,7 @@ final class PricedCertificateResource extends Resource implements SerializeInter
 {
     public const string TYPE = 'priced-certificate';
 
-    public const int METHODS = self::PATCH;
+    public const int METHODS = self::UPDATE;
 
     public const string ID = 'id';
     public const string CODE = 'code';

@@ -16,7 +16,7 @@ final class SelfDeletingWithoutDeleteResource extends Resource implements Delete
 {
     public const string TYPE = 'note';
 
-    public const int METHODS = self::POST | self::PATCH;
+    public const int METHODS = self::INSERT | self::UPDATE;
 
     public const string ID = 'id';
     public const string TEXT = 'text';

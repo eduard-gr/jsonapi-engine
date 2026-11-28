@@ -29,7 +29,7 @@ use Ggs\JsonApiEngine\Resource\OneToOne;
  * `meta.op` дальше разбора не идут; место в документе (JSON Pointer) разбор знает сам и в дерево не кладёт.
  *
  * Три входа, общее ядро (`included`, `lid`, атрибуты, связи):
- *  - `insert()` — POST: `data` — ресурс или список ресурсов, каждый — новый корень (`InsertOperation`, метод `POST` в
+ *  - `insert()` — POST: `data` — ресурс или список ресурсов, каждый — новый корень (`InsertOperation`, метод `INSERT` в
  *    `Resource::METHODS`, иначе 403): `type` — ресурс точки входа (иначе 409), `id` нет (клиентский id не поддерживается — 403), `lid` не
  *    обязателен; возвращает список корней. Ответ: один ресурс — `201` + `Location` + `{data: {type, id}}`; список —
  *    `201` без `Location`, `data` — идентификаторы в порядке запроса. Вложенный маршрут
@@ -42,17 +42,18 @@ use Ggs\JsonApiEngine\Resource\OneToOne;
  * Проверяет весь документ до первого запроса: форма `attributes`/`relationships` (объекты), атрибут известен,
  * не первичный ключ, не `mode` READ, `null` только у `nullable`; связь известна и у неё есть `data`; по внешнему
  * ключу — `{type, id}` нужного типа или null; по владению — to-many (список) и to-one (ресурс или null); тип и
- * `meta.op` элементов; методы ресурсов (`Resource::METHODS`, 403): вставка — `POST`, изменение (корень PATCH, ребёнок `{id}` +
- * included; изменение связи по внешнему ключу — изменение владельца) — `PATCH`, удаление, полная замена to-many
+ * `meta.op` элементов; методы ресурсов (`Resource::METHODS`, 403): вставка — `INSERT`, изменение (корень PATCH, ребёнок `{id}` +
+ * included; изменение связи по внешнему ключу — изменение владельца) — `UPDATE`, удаление, полная замена to-many
  * и замена to-one (`lid`, `null`) — `DELETE` у цели (по форме документа); у нового ресурса — только новые дети;
- * повторы; каждый ресурс `included` использован ровно один раз (дерево, циклов нет). Ошибки —
+ * повторы; каждый ресурс `included` использован ровно один раз (дерево, циклов нет); обязательные атрибуты и связи
+ * каждого ресурса по его операции (`required` — маска `Resource::INSERT`/`UPDATE`, см. `checkRequired()`). Ошибки —
  * `InvalidDocumentException` 400/403/409 с JSON Pointer.
  *
  * Правило области запроса: создаются только корень и его потомки по владению; связи по внешнему ключу — только на
  * существующие ресурсы (`{type, id}`). Перенос существующего ребёнка к другому родителю не поддерживается.
  *
- * Не проверяет: типы значений атрибутов и обязательные атрибуты при вставке (NOT NULL без значения по умолчанию —
- * ошибка базы), существование цели связи по внешнему ключу (ошибка внешнего ключа базы).
+ * Не проверяет: типы значений атрибутов; атрибут без `required`, которому база значения не даст (NOT NULL без
+ * значения по умолчанию — ошибка базы); существование цели связи по внешнему ключу (ошибка внешнего ключа базы).
  *
  * Парсер хранит индекс `included` текущего документа: один вызов — один документ, для следующего документа можно
  * вызвать снова (индекс сбрасывается).
@@ -286,14 +287,14 @@ final class WriteDocumentParser
 
     /**
      * Новый ресурс места `$class` (корень POST или ресурс `included` с `lid`) → `InsertOperation`. У ресурса нет
-     * `POST` в `METHODS` — 403.
+     * `INSERT` в `METHODS` — 403.
      *
      * @param class-string<Resource> $class
      */
     private function getInsertOperation(array $item, string $class, string $pointer): InsertOperation
     {
         self::type(item: $item, class: $class, pointer: $pointer);
-        if (!$class::isMethodAllowed(Resource::POST)) {
+        if (!$class::isMethodAllowed(Resource::INSERT)) {
             throw new InvalidDocumentException(
                 status: '403',
                 pointer: $pointer,
@@ -317,14 +318,14 @@ final class WriteDocumentParser
 
     /**
      * Существующий ресурс места `$class` (корень PATCH или ресурс `included` с `id`) → `UpdateOperation`. У ресурса нет
-     * `PATCH` в `METHODS` — 403, даже если меняются только связи.
+     * `UPDATE` в `METHODS` — 403, даже если меняются только связи.
      *
      * @param class-string<Resource> $class
      */
     private function getUpdateOperation(array $item, string $class, string $pointer): UpdateOperation
     {
         self::type(item: $item, class: $class, pointer: $pointer);
-        if (!$class::isMethodAllowed(Resource::PATCH)) {
+        if (!$class::isMethodAllowed(Resource::UPDATE)) {
             throw new InvalidDocumentException(
                 status: '403',
                 pointer: $pointer,
@@ -462,7 +463,77 @@ final class WriteDocumentParser
             }
         }
 
+        self::checkRequired(
+            item: $item,
+            class: $class,
+            pointer: $pointer,
+            method: $owner_is_new ? Resource::INSERT : Resource::UPDATE,
+            attributes: $attributes,
+            references: $references,
+            relationships: $relationships,
+        );
+
         return ['attributes' => $attributes, 'references' => $references, 'relationships' => $relationships];
+    }
+
+    /**
+     * Обязательные атрибуты и связи ресурса для операции `$method` (`Resource::INSERT` — ресурс вставляется,
+     * `Resource::UPDATE` — изменяется): маска `required` атрибута (`Resource::ATTRIBUTES`) и связи
+     * (`Resource\Relationship::$required`).
+     *
+     * Атрибут должен быть в документе; можно ли прислать `null`, решает его `nullable` (проверено выше). Связь должна
+     * быть прислана непустой: по внешнему ключу — не `null`; по владению — хотя бы один ребёнок, который останется
+     * после запроса (удаляемые `meta.op: remove` не в счёт). Проверка по форме документа, без запросов в базу;
+     * указатель ошибки — на ближайший существующий член документа.
+     *
+     * @param class-string<Resource>                   $class
+     * @param array<string, mixed>                     $attributes
+     * @param array<string, PersistentIdentity|null>   $references
+     * @param array<string, RelationshipOperation>     $relationships
+     * @throws InvalidDocumentException
+     */
+    private static function checkRequired(
+        array $item,
+        string $class,
+        string $pointer,
+        int $method,
+        array $attributes,
+        array $references,
+        array $relationships,
+    ): void {
+        foreach ($class::ATTRIBUTES as $name => $attribute) {
+            if ((($attribute['required'] ?? 0) & $method) !== 0 && !array_key_exists($name, $attributes)) {
+                throw new InvalidDocumentException(
+                    status: '400',
+                    pointer: isset($item['attributes']) ? "{$pointer}/attributes" : $pointer,
+                    detail: "attribute {$name} of {$class::getType()} is required",
+                );
+            }
+        }
+        foreach ($class::getRelationships() as $name => $relationship) {
+            $name = (string) $name;
+            if (($relationship->required & $method) === 0) {
+                continue;
+            }
+            if (!array_key_exists($name, $references) && !isset($relationships[$name])) {
+                throw new InvalidDocumentException(
+                    status: '400',
+                    pointer: isset($item['relationships']) ? "{$pointer}/relationships" : $pointer,
+                    detail: "relationship {$name} of {$class::getType()} is required",
+                );
+            }
+            $remaining = array_filter(
+                ($relationships[$name] ?? null)?->children ?? [],
+                static fn(WriteOperation $child): bool => !$child instanceof DeleteOperation,
+            );
+            if (array_key_exists($name, $references) ? $references[$name] === null : $remaining === []) {
+                throw new InvalidDocumentException(
+                    status: '400',
+                    pointer: "{$pointer}/relationships/{$name}/data",
+                    detail: "relationship {$name} of {$class::getType()} is required and can not be empty",
+                );
+            }
+        }
     }
 
     /**

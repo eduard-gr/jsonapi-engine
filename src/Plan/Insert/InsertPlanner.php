@@ -32,7 +32,7 @@ use LogicException;
  * `certificate_details`) сущности не описывают: колонка-первичный ключ не несёт `references`, поэтому связь, таблицы
  * которой ссылаются на таблицы другой связи, объявляется в `getRelationships()` позже.
  *
- * Ресурс без `POST` в `METHODS` — `LogicException`.
+ * Ресурс без `INSERT` в `METHODS` — `LogicException`.
  */
 final class InsertPlanner
 {
@@ -112,8 +112,8 @@ final class InsertPlanner
      */
     private static function getInsertable(string $resource): string
     {
-        if (!$resource::isMethodAllowed(Resource::POST)) {
-            throw new LogicException("{$resource} does not allow POST");
+        if (!$resource::isMethodAllowed(Resource::INSERT)) {
+            throw new LogicException("{$resource} does not allow INSERT");
         }
 
         return $resource;

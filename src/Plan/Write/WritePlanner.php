@@ -92,7 +92,7 @@ use LogicException;
  * вставка, изменение, поиск и удаление в одной связи — один узел места с четырьмя ветвями. План зависит от формы документа,
  * поэтому строится на каждый запрос, но значений (id, атрибутов) в нём нет: один план годится для любого запроса той
  * же формы. Циклов нет: дерево операций — дерево (это гарантирует парсер). Вход проверен парсером; несоответствие
- * (ресурс без `POST` в `METHODS` в ветви `add`, неизвестная связь) — LogicException.
+ * (ресурс без `INSERT` в `METHODS` в ветви `add`, неизвестная связь) — LogicException.
  */
 final class WritePlanner
 {
@@ -450,8 +450,8 @@ final class WritePlanner
      */
     private static function getInsertable(string $resource): string
     {
-        if (!$resource::isMethodAllowed(Resource::POST)) {
-            throw new LogicException("{$resource} does not allow POST");
+        if (!$resource::isMethodAllowed(Resource::INSERT)) {
+            throw new LogicException("{$resource} does not allow INSERT");
         }
 
         return $resource;

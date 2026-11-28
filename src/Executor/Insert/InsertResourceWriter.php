@@ -21,7 +21,7 @@ use LogicException;
  * по колонкам, связи по внешнему ключу — id цели или NULL) → `input->push(строка, link)` → ключи.
  *
  * Связи по владению (`domains`, `delivery`) не трогает: их детей вставляет `WriteJoinWriter`. В строку идут только
- * присланные атрибуты: остальным колонкам значение даёт `DEFAULT` базы. Ресурс без `POST` в `METHODS` — `LogicException` в
+ * присланные атрибуты: остальным колонкам значение даёт `DEFAULT` базы. Ресурс без `INSERT` в `METHODS` — `LogicException` в
  * конструкторе.
  *
  * Ресурс — экземпляр из контейнера зависимостей (его даёт `WriterBuilder`; дерево, собранное руками, создаёт сам).
@@ -35,8 +35,8 @@ final readonly class InsertResourceWriter implements PushExecutorInterface
         private ResourceDeserializer $deserializer,
         private EntityWriterInterface $input,
     ) {
-        if (!$resource::isMethodAllowed(Resource::POST)) {
-            throw new LogicException($resource::class . ' does not allow POST');
+        if (!$resource::isMethodAllowed(Resource::INSERT)) {
+            throw new LogicException($resource::class . ' does not allow INSERT');
         }
     }
 

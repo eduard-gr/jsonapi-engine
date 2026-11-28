@@ -14,7 +14,7 @@ final class ProfileResource extends Resource
 {
     public const string TYPE = 'profile';
 
-    public const int METHODS = self::PATCH;
+    public const int METHODS = self::UPDATE;
     public const string ID = 'id';
     public const string LOGIN = 'login';
     public const string MAP = 'map';

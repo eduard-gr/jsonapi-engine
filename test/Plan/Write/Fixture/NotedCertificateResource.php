@@ -15,7 +15,7 @@ final class NotedCertificateResource extends Resource
 {
     public const string TYPE = 'certificate';
 
-    public const int METHODS = self::PATCH;
+    public const int METHODS = self::UPDATE;
     public const string ID = 'id';
     public const string CODE = 'code';
     public const string NOTES = 'notes';
