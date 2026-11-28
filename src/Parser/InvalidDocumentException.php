@@ -13,8 +13,8 @@ namespace Ggs\JsonApiEngine\Parser;
  * использованный ресурс `included`…); 403 — метод записи ресурсу не разрешён (`Resource::METHODS`:
  * `INSERT`, `UPDATE`, `DELETE`) или прислан клиентский `id`; 409 — `type` или `id` корня не совпали с маршрутом.
  *
- * Ошибки выполнения (ресурса нет, ребёнок чужой) — `Executor\Write\WriteNotFoundException`, нарушение внешнего
- * ключа базы — `Executor\Write\WriteForeignKeyException`: у операций указателя нет.
+ * Ошибки выполнения (ресурса нет, ребёнок чужой) — `Executor\Write\WriteNotFoundException`, нарушение ограничения
+ * базы (внешний ключ, уникальность, `NOT NULL`) — `Executor\Write\WriteConstraintException`: у операций указателя нет.
  */
 final class InvalidDocumentException extends \RuntimeException
 {

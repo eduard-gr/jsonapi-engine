@@ -779,9 +779,10 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 | разбор | 404 | `PATCH` или `DELETE` с id не в канонической записи (не из цифр, ведущие нули, больше `PHP_INT_MAX`): такого ресурса быть не может (`Parser\ResourceNotFoundException`) |
 | выполнение | 404 | ресурса нет; ребёнок принадлежит другому родителю; родителя из вложенного маршрута нет |
 | выполнение | 400 | значение не принял метод ресурса: `deserialize()`, `insert()` или `update()` (отказ UseCase) |
-| выполнение | 404 | вставка или изменение ссылаются на ресурс, которого нет: нарушение внешнего ключа базы (`Executor\Write\WriteForeignKeyException`) |
-| выполнение | 409 | удаление (в том числе неназванных детей при полной замене) упёрлось в строку, которая ещё ссылается на удаляемую, а каскада нет (то же исключение) |
-| выполнение | 500 | ошибка базы как есть: нарушение `NOT NULL` или уникальности; значение не того типа (строка в числовой колонке) |
+| выполнение | 404 | вставка или изменение ссылаются на ресурс, которого нет: нарушение внешнего ключа базы (`Executor\Write\WriteConstraintException`) |
+| выполнение | 409 | удаление (в том числе неназванных детей при полной замене) упёрлось в строку, которая ещё ссылается на удаляемую, а каскада нет; уникальное значение уже занято другой строкой (то же исключение) |
+| выполнение | 400 | колонка `NOT NULL` без значения по умолчанию осталась без значения: клиент не прислал атрибут, не объявленный `required` (то же исключение) |
+| выполнение | 500 | другая ошибка базы как есть: `CHECK`, значение не того типа (строка в числовой колонке) |
 
 Ошибки разбора — `Parser\InvalidDocumentException` со статусом, они указывают место в документе (`source.pointer`).
 Ошибка 404 при выполнении — `Executor\Write\WriteNotFoundException`, она называет ресурс в `meta` (`{type, id}`), в
@@ -843,7 +844,7 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 | выполнение | `Executor` | `PushExecutorInterface`, `EntityWriterInterface` | контракты уровня ресурсов и уровня таблиц |
 | выполнение | `Executor\Write`, `Insert`, `Update`, `Delete` | одноимённые `…Writer` | см. таблицу в разделе 5 |
 | выполнение | `Executor\Write` | `ResourceDeserializer`, `StatementRunner` | строка ресурса из данных операции; выполнение запроса pg_builder с логом |
-| ошибки | `Parser`, `Executor\Write` | `InvalidDocumentException`, `WriteNotFoundException`, `WriteInvalidAttributeException`, `WriteForeignKeyException` | 400/403/409 разбора с указателем; 404 выполнения с ресурсом в `meta`; 400 выполнения — отказ метода ресурса; 404/409 выполнения — нарушение внешнего ключа базы |
+| ошибки | `Parser`, `Executor\Write` | `InvalidDocumentException`, `WriteNotFoundException`, `WriteInvalidAttributeException`, `WriteConstraintException` | 400/403/409 разбора с указателем; 404 выполнения с ресурсом в `meta`; 400 выполнения — отказ метода ресурса; 404/409/400 выполнения — нарушение ограничения базы (внешний ключ, уникальность, `NOT NULL`) |
 | методы записи | `Resource` | `METHODS` (`INSERT`, `UPDATE`, `DELETE`), `isMethodAllowed()` | битовая маска на классе ресурса, проверяет парсер |
 
 POST и DELETE идут по тому же конвейеру: POST — корни `InsertOperation`, DELETE — корень `DeleteOperation`.

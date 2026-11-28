@@ -6,7 +6,7 @@ namespace Ggs\JsonApiEngine\Executor\Insert;
 
 use Ggs\JsonApiEngine\Executor\EntityWriterInterface;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
-use Ggs\JsonApiEngine\Executor\Write\WriteForeignKeyException;
+use Ggs\JsonApiEngine\Executor\Write\WriteConstraintException;
 use PDO;
 use PDOException;
 use sad_spirit\pg_builder\Insert;
@@ -42,9 +42,9 @@ use sad_spirit\pg_builder\Values;
  * `bindValue()` + `execute()`); для многострочного `INSERT` на PostgreSQL — колонки как объединение по строкам,
  * недостающие значения — `DEFAULT` в `VALUES` (pg_builder `SetToDefault`; SQLite `DEFAULT` в `VALUES` не понимает).
  *
- * Ограничения: первичный ключ — одна целочисленная колонка (`RETURNING` читается как int); нарушение внешнего ключа
- * (цели ссылки нет) — `Executor\Write\WriteForeignKeyException` (404), остальные ошибки базы (`NOT NULL`,
- * уникальность) — исключения PDO как есть; запрос с ошибкой тоже пишется в `error_log()`.
+ * Ограничения: первичный ключ — одна целочисленная колонка (`RETURNING` читается как int); нарушение ограничения
+ * базы — `Executor\Write\WriteConstraintException` (внешний ключ, цели ссылки нет, — 404; уникальность — 409;
+ * `NOT NULL` — 400), остальные ошибки базы — исключения PDO как есть; запрос с ошибкой тоже пишется в `error_log()`.
  */
 final readonly class InsertEntityWriter implements EntityWriterInterface
 {
@@ -86,8 +86,8 @@ final readonly class InsertEntityWriter implements EntityWriterInterface
         } catch (PDOException $exception) {
             error_log("{$sql}\n    " . (string) json_encode($values) . " → {$exception->getMessage()}");
 
-            // Цели внешнего ключа нет: 404, а не ошибка базы как есть
-            throw WriteForeignKeyException::of(exception: $exception, is_delete: false) ?? $exception;
+            // Нарушение ограничения (цели внешнего ключа нет, значение занято, NOT NULL) — ошибка клиента
+            throw WriteConstraintException::of(exception: $exception, is_delete: false) ?? $exception;
         }
         $id = (int) $statement->fetchColumn();
         $statement->closeCursor();

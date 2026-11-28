@@ -11,7 +11,7 @@ use Ggs\JsonApiEngine\Example\Resource\CertificateWithDetailResource;
 use Ggs\JsonApiEngine\Example\Resource\DomainResource;
 use Ggs\JsonApiEngine\Executor\Write\KeepEntityWriter;
 use Ggs\JsonApiEngine\Executor\Write\EntityRouteParentWriter;
-use Ggs\JsonApiEngine\Executor\Write\WriteForeignKeyException;
+use Ggs\JsonApiEngine\Executor\Write\WriteConstraintException;
 use Ggs\JsonApiEngine\Executor\Write\WriteLinkedKeyWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
@@ -28,7 +28,7 @@ require_once __DIR__ . '/../../../example/db/connection.php';
  * Запись целиком на SQLite базе example/db (каждый тест — в транзакции с откатом): документ → `WriteDocumentParser` →
  * `WritePlanner` → `WriterBuilder` → строки в базе. PATCH (обе таблицы модели, замена to-one, частичное изменение и
  * полная замена to-many, отсутствующая строка необязательной таблицы), POST (дерево, вложенный маршрут), DELETE
- * (каскад базы), 404 при выполнении, нарушение внешнего ключа базы (404 и 409).
+ * (каскад базы), 404 при выполнении, нарушение ограничения базы (внешний ключ, уникальность, `NOT NULL`).
  *
  * Сертификат 1 в базе примера: номинал 1000, детали, доставка EMAIL, домены 1–3; домен 4 — другого сертификата.
  */
@@ -332,7 +332,7 @@ final class WriteExecutionTest extends TestCase
         try {
             $this->patch(data: ['relationships' => ['provider' => ['data' => ['type' => 'provider', 'id' => '999999']]]]);
             self::fail('a missing provider must be rejected');
-        } catch (WriteForeignKeyException $exception) {
+        } catch (WriteConstraintException $exception) {
             self::assertSame(
                 [
                     'status' => '404',
@@ -360,7 +360,8 @@ final class WriteExecutionTest extends TestCase
         try {
             $this->execute(resource: CertificateWithDetailResource::class, roots: $roots);
             self::fail('a missing provider must be rejected');
-        } catch (WriteForeignKeyException $exception) {
+        } catch (WriteConstraintException $exception) {
+            self::assertSame(WriteConstraintException::FOREIGN_KEY, $exception->constraint);
             self::assertSame('404', $exception->status);
             self::assertSame(['type' => 'certificate', 'lid' => 'c1'], $exception->toError()['meta']);
         }
@@ -376,7 +377,7 @@ final class WriteExecutionTest extends TestCase
         try {
             $this->execute(resource: CertificateWithDetailResource::class, roots: [$root]);
             self::fail('a referenced certificate must not be deleted');
-        } catch (WriteForeignKeyException $exception) {
+        } catch (WriteConstraintException $exception) {
             self::assertSame(
                 [
                     'status' => '409',
@@ -389,15 +390,63 @@ final class WriteExecutionTest extends TestCase
         }
     }
 
+    public function testTakenUniqueValueIsConflict(): void
+    {
+        try {
+            $this->patch(
+                data: ['relationships' => ['domains' => ['data' => [['type' => 'domain', 'id' => '2', 'meta' => ['op' => 'update']]]]]],
+                // имя домена 1
+                included: [['type' => 'domain', 'id' => '2', 'attributes' => ['domain_name' => 'green1.net']]],
+            );
+            self::fail('a taken domain name must be rejected');
+        } catch (WriteConstraintException $exception) {
+            self::assertSame(WriteConstraintException::UNIQUE, $exception->constraint);
+            self::assertSame(
+                [
+                    'status' => '409',
+                    'title' => 'Conflict',
+                    'detail' => 'a resource with the same unique value already exists',
+                    'meta' => ['type' => 'domain', 'id' => '2'],
+                ],
+                $exception->toError(),
+            );
+        }
+    }
+
+    public function testMissingNotNullValueIsBadRequest(): void
+    {
+        try {
+            // у нового домена нет имени: атрибут не объявлен обязательным, а колонка — NOT NULL без значения по умолчанию
+            $this->patch(
+                data: ['relationships' => ['domains' => ['data' => [['type' => 'domain', 'lid' => 'd1', 'meta' => ['op' => 'add']]]]]],
+                included: [['type' => 'domain', 'lid' => 'd1', 'attributes' => ['is_primary' => false]]],
+            );
+            self::fail('a domain without a name must be rejected');
+        } catch (WriteConstraintException $exception) {
+            self::assertSame(WriteConstraintException::NOT_NULL, $exception->constraint);
+            self::assertSame(
+                [
+                    'status' => '400',
+                    'title' => 'Missing value',
+                    'detail' => 'a value that the resource can not be stored without is missing',
+                    'meta' => ['type' => 'domain', 'lid' => 'd1'],
+                ],
+                $exception->toError(),
+            );
+        }
+    }
+
     public function testOtherDatabaseErrorsStayAsTheyAre(): void
     {
-        // Уникальность — не внешний ключ: исключение PDO как есть
-        $this->expectException(\PDOException::class);
-        $this->patch(
-            data: ['relationships' => ['domains' => ['data' => [['type' => 'domain', 'id' => '2', 'meta' => ['op' => 'update']]]]]],
-            // имя домена 1
-            included: [['type' => 'domain', 'id' => '2', 'attributes' => ['domain_name' => 'green1.net']]],
-        );
+        // Не нарушение ограничения (таблицы нет): исключение PDO как есть
+        try {
+            $this->pdo->exec('select * from no_such_table');
+            self::fail('the query must fail');
+        } catch (\PDOException $exception) {
+            self::assertNull(WriteConstraintException::of(exception: $exception, is_delete: false));
+        }
+        // сам тест запросов движка не выполняет, а `setUp()` ждёт запись в error_log()
+        error_log('no engine statements in this test');
     }
 
     /**

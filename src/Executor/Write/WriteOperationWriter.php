@@ -31,8 +31,8 @@ use LogicException;
  * именем ресурса (`id` или `lid`): ресурс знает только атрибут, а место — единственное, где известна и операция,
  * и то, что ветвь пишет именно её ресурс (детей пишет `WriteJoinWriter` выше).
  *
- * Внешний ключ: запрос ветви нарушил внешний ключ базы (`WriteForeignKeyException` от `StatementRunner` или
- * `InsertEntityWriter`: 404 — цели ссылки нет, 409 — на удаляемый ресурс ещё ссылаются) — развилка по той же причине
+ * Ограничение базы: запрос ветви нарушил внешний ключ, уникальность или `NOT NULL` (`WriteConstraintException` от
+ * `StatementRunner` или `InsertEntityWriter`) — развилка по той же причине
  * бросает его заново с типом и именем ресурса операции.
  */
 final readonly class WriteOperationWriter implements PushExecutorInterface
@@ -63,8 +63,8 @@ final readonly class WriteOperationWriter implements PushExecutorInterface
                 detail: $exception->getMessage(),
                 previous: $exception,
             );
-        } catch (WriteForeignKeyException $exception) {
-            // Запрос ветви нарушил внешний ключ: запрос знает только таблицу, ресурс документа известен здесь
+        } catch (WriteConstraintException $exception) {
+            // Запрос ветви нарушил ограничение базы: запрос знает только таблицу, ресурс документа известен здесь
             throw $exception->withResource(
                 type: $operation->resource::getType(),
                 identity: self::getIdentityMeta(operation: $operation),

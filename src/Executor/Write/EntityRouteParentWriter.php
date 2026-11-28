@@ -32,7 +32,7 @@ use sad_spirit\pg_builder\nodes\range\RelationReference;
  * знает — `lock` выключается параметром.
  *
  * Тем же запросом позже лягут проверки целей связей по внешнему ключу (пока не делаются: несуществующая цель —
- * нарушение внешнего ключа базы, `WriteForeignKeyException`, 404).
+ * нарушение внешнего ключа базы, `WriteConstraintException`, 404).
  */
 final readonly class EntityRouteParentWriter
 {

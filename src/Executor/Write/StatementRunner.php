@@ -24,9 +24,9 @@ use sad_spirit\pg_builder\Statement;
  * ресурса или из дерева, собранного руками. Строка в числовой колонке — ошибка PostgreSQL (SQLite примера запишет
  * её как есть).
  *
- * Нарушение внешнего ключа — `WriteForeignKeyException`: 409 у `DELETE` (на удаляемую строку ещё ссылаются), 404 у
- * остальных запросов (цели ссылки нет). Остальные ошибки базы (`NOT NULL`, уникальность, тип значения) — исключения
- * PDO как есть. TODO: `prepare()` на каждый вызов,
+ * Нарушение ограничения базы — `WriteConstraintException`: внешний ключ — 409 у `DELETE` (на удаляемую строку ещё
+ * ссылаются) и 404 у остальных запросов (цели ссылки нет), уникальность — 409, `NOT NULL` — 400. Остальные ошибки
+ * базы (`CHECK`, тип значения) — исключения PDO как есть. TODO: `prepare()` на каждый вызов,
  * кеша подготовленных запросов нет.
  */
 final class StatementRunner
@@ -34,7 +34,7 @@ final class StatementRunner
     /**
      * @param array<string, mixed> $parameters имя параметра без двоеточия → значение
      * @return list<array<string, mixed>> строки результата (у DELETE/UPDATE без RETURNING — пусто)
-     * @throws WriteForeignKeyException
+     * @throws WriteConstraintException
      * @throws PDOException
      */
     public static function run(PDO $pdo, Statement $statement, array $parameters): array
@@ -63,7 +63,7 @@ final class StatementRunner
         } catch (PDOException $exception) {
             error_log("{$sql}\n    " . (string) json_encode($parameters) . " → {$exception->getMessage()}");
 
-            throw WriteForeignKeyException::of(exception: $exception, is_delete: $statement instanceof Delete)
+            throw WriteConstraintException::of(exception: $exception, is_delete: $statement instanceof Delete)
                 ?? $exception;
         }
         /** @var list<array<string, mixed>> $rows */
