@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Executor\Write;
 
 use Ggs\JsonApiEngine\Model\ModelTree;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 use LogicException;
 
 /**
  * Ручная десериализация: строку ресурса из данных операции собирает метод `deserialize()` самого ресурса. Наследник
- * `ResourceDeserializer`: тот раскладывает атрибуты по описанию (`ATTRIBUTES`), этот отдаёт данные ресурсу.
+ * `ResourceDeserializer`: тот раскладывает атрибуты по описанию (`getAttributes()`), этот отдаёт данные ресурсу.
  * Зеркало `Executor\Select\ManualSerializeReader`.
  *
  * Поток: присланные атрибуты и связи по внешнему ключу + контекст операции (вставка или изменение, id ресурса,
@@ -24,7 +24,7 @@ use LogicException;
  * Ресурс без интерфейса — LogicException в конструкторе.
  *
  * Общая раскладка для такого ресурса не выполняется вовсе: все присланные атрибуты и связи по внешнему ключу —
- * на методе, в том числе обычные. Так записывается составной атрибут (`columns`).
+ * на методе, в том числе обычные. Так записывается составной атрибут (список колонок в `column`).
  *
  * Проверка результата: каждая колонка строки должна быть колонкой модели ресурса, иначе LogicException — писатели
  * таблиц берут из строки только свои колонки, и лишняя пропала бы молча.
@@ -42,7 +42,7 @@ final readonly class ManualResourceDeserializer extends ResourceDeserializer
     /**
      * @throws LogicException если ресурс не реализует `DeserializeInterface`
      */
-    public function __construct(Resource $resource)
+    public function __construct(AbstractResource $resource)
     {
         if (!$resource instanceof DeserializeInterface) {
             throw new LogicException(

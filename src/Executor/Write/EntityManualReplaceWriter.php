@@ -7,7 +7,7 @@ namespace Ggs\JsonApiEngine\Executor\Write;
 use Ggs\JsonApiEngine\Executor\PushExecutorInterface;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
 use LogicException;
 use PDO;
@@ -36,22 +36,22 @@ use sad_spirit\pg_builder\nodes\range\RelationReference;
  *
  * Ограничения: неназванных детей находит SQL, поэтому главная таблица ребёнка — сущность (`DatabaseEntitySource`) с
  * колонкой связи; ребёнка над чужим источником план не допускает. Запросов — один `SELECT` и по вызову метода на
- * ребёнка. Ресурс без `DELETE` в `METHODS` — `LogicException` в конструкторе.
+ * ребёнка. Ресурс без `DELETE` в `getMethods()` — `LogicException` в конструкторе.
  */
 final readonly class EntityManualReplaceWriter extends EntityReplaceWriter
 {
     /**
      * @param array{0: string, 1: string} $relation [колонка владельца, колонка ребёнка]
-     * @param Resource&DeleteInterface    $resource ресурс ребёнка: экземпляр из контейнера зависимостей
+     * @param AbstractResource&DeleteInterface    $resource ресурс ребёнка: экземпляр из контейнера зависимостей
      */
     public function __construct(
         PDO $pdo,
         string $name,
         array $relation,
-        private Resource&DeleteInterface $resource,
+        private AbstractResource&DeleteInterface $resource,
         PushExecutorInterface $input,
     ) {
-        if (!$resource::isMethodAllowed(Resource::DELETE)) {
+        if (!$resource::isMethodAllowed(AbstractResource::DELETE)) {
             throw new LogicException($resource::class . ' does not allow DELETE');
         }
         parent::__construct(

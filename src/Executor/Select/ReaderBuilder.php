@@ -18,7 +18,7 @@ use Ggs\JsonApiEngine\Plan\Select\EntityScanNodeDraft;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use Ggs\JsonApiEngine\Plan\Select\ForeignDataScanNode;
 use Ggs\JsonApiEngine\Plan\Select\HashOneJoinNode;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 use LogicException;
 use PDO;
@@ -321,10 +321,10 @@ final readonly class ReaderBuilder
     /**
      * Объект ресурса из контейнера зависимостей.
      *
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @throws LogicException если контейнер отдал не этот ресурс
      */
-    private function getResource(string $resource): Resource
+    private function getResource(string $resource): AbstractResource
     {
         $object = $this->container->get($resource);
         if (!$object instanceof $resource) {

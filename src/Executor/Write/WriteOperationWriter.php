@@ -10,7 +10,7 @@ use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 use LogicException;
 
@@ -39,7 +39,7 @@ use LogicException;
 final readonly class WriteOperationWriter implements PushExecutorInterface
 {
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     public function __construct(
         private string $resource,

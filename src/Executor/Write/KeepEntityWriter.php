@@ -9,7 +9,7 @@ use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use LogicException;
 use PDO;
 use sad_spirit\pg_builder\Select;
@@ -45,7 +45,7 @@ use sad_spirit\pg_builder\nodes\range\RelationReference;
 final readonly class KeepEntityWriter implements PushExecutorInterface
 {
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     public function __construct(
         private PDO $pdo,

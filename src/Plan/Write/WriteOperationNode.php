@@ -11,7 +11,7 @@ use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
 use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Узел плана записи: место дерева операций — ресурс и ветви по операциям, которые встретились у ресурсов этого места.
@@ -40,7 +40,7 @@ use Ggs\JsonApiEngine\Resource;
 final readonly class WriteOperationNode
 {
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     public function __construct(
         public string $resource,

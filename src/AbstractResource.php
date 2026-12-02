@@ -6,7 +6,6 @@ namespace Ggs\JsonApiEngine;
 
 use Ggs\JsonApiEngine\Model\MetadataInterface;
 use Ggs\JsonApiEngine\Model\ModelTree;
-use Ggs\JsonApiEngine\Model\NamedConstants;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
@@ -16,28 +15,40 @@ use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\Relationship;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * Базовый класс описания ресурса JSON:API: тип, атрибуты, связи, модель данных и сериализация.
  *
- * Наследник объявляет константы `TYPE`, `ATTRIBUTES` и имён, `getRelationships()` и `getModel()`, а если ресурс
- * можно менять — `METHODS` (маска разрешённых клиенту методов записи `INSERT`, `UPDATE`, `DELETE`, см.
- * `isMethodAllowed()`). Ресурс из строки запроса
- * собирает `Executor\Select\SerializeReader` по этому описанию.
+ * Наследник описывает ресурс так:
+ *  - атрибуты — PHP-атрибутами над классом, по строке на атрибут: `#[ResourceAttribute('code', column: …)]`
+ *    (`Resource\ResourceAttribute`; первым идёт имя в API). `type`, `nullable` и `PRIMARY` берутся из колонки
+ *    сущности, в строке — только то, чего сущность не знает. Читает и дополняет их `getAttributes()`;
+ *  - тип и разрешённые методы записи — статическими методами `getType()` и `getMethods()`: оба абстрактные, их
+ *    объявляет каждый ресурс; `getMethods()` — маска `INSERT`, `UPDATE`, `DELETE` (см. `isMethodAllowed()`), у
+ *    ресурса «только чтение» — `return 0;`;
+ *  - связи и модель данных — статическими методами `getRelationships()` и `getModel()`.
+ * Имя атрибута и связи записано один раз (первый аргумент `#[ResourceAttribute]`, ключ `getRelationships()`),
+ * констант имён нет. Ресурс, чьё описание атрибутов собирается кодом (берёт атрибуты другого ресурса), вместо строк
+ * над классом переопределяет `getAttributes()` и возвращает массив `имя => new ResourceAttribute(…)`. Ресурс из
+ * строки запроса собирает `Executor\Select\SerializeReader` по этому описанию.
  *
- * Обязательность — ключ атрибута `required`: маска операций записи, в которых клиент обязан прислать атрибут
- * (`'required' => self::INSERT` — у каждого нового ресурса, `self::INSERT | self::UPDATE` — ещё и в каждом
- * изменении; без ключа атрибут необязательный). Биты те же, что у `METHODS`: «разрешено» и «обязательно»
+ * Движок читает описания атрибутов через `getAttribute()`/`getAttributeMap()`: карта класса собирается один раз за
+ * процесс.
+ *
+ * Обязательность — параметр атрибута `required`: маска операций записи, в которых клиент обязан прислать атрибут
+ * (`required: self::INSERT` — у каждого нового ресурса, `self::INSERT | self::UPDATE` — ещё и в каждом
+ * изменении; без параметра атрибут необязательный). Биты те же, что у `getMethods()`: «разрешено» и «обязательно»
  * записываются одним словарём. Требуется присутствие в документе; у нового ресурса (`INSERT`) — значение, не
  * `null`, даже при `nullable`; в изменении (`UPDATE`) `null` разрешает `nullable`.
  * То же у связи — параметр `required` (`Resource\Relationship`): связь должна быть прислана непустой. Проверяет
  * `Parser\Write\WriteDocumentParser` по форме документа, до первого запроса (400); правило действует по операции
  * самого ресурса — и для корня, и для ресурса из `included`. Что объект остаётся полным после создания, оно не
  * гарантирует: обязательное только при `INSERT` потом можно обнулить (`nullable`) или удалить (детей связи).
- * `validate()`: маска — только `INSERT` и `UPDATE` и только разрешённые в `METHODS`; атрибут с `WRITE`, не
+ * `validate()`: маска — только `INSERT` и `UPDATE` и только разрешённые в `getMethods()`; атрибут с `WRITE`, не
  * `PRIMARY`; связь — та, что пишется через ресурс.
  *
- * Описание статическое (константы и статические методы): парсер, планировщик и план ссылаются на ресурс по `::class`
+ * Описание статическое (PHP-атрибуты класса и статические методы): парсер, планировщик и план ссылаются на ресурс по `::class`
  * и объект не создают. Экземпляр нужен исполнителям, которые работают с данными: его создаёт контейнер зависимостей
  * приложения (PSR-11) вместе с зависимостями конструктора ресурса, а берут `ReaderBuilder` (для
  * `SerializeReader`) и `WriterBuilder` (для `InsertResourceWriter`/`UpdateResourceWriter`) по имени класса —
@@ -57,31 +68,24 @@ use Ggs\JsonApiEngine\Resource\Relationship;
  *  - `Resource\InsertInterface` (вставка): `insert(InsertOperation $operation, array $link): array` — ресурс сам
  *    создаёт свою модель и возвращает ключи; движок строку не строит и INSERT не выполняет. `WritePlanner`
  *    ставит для такого ресурса узел `ManualInsertResourceNode`, `WriterBuilder` — `ManualInsertResourceWriter`
- *    вместо `InsertResourceWriter` с его таблицами. Требует `INSERT` в `METHODS`;
+ *    вместо `InsertResourceWriter` с его таблицами. Требует `INSERT` в `getMethods()`;
  *  - `Resource\UpdateInterface` (изменение): `update(UpdateOperation $operation, array $link): array` и
  *    `Resource\DeleteInterface` (удаление): `delete(DeleteOperation $operation, array $link): array` — то же для
  *    ветвей `update` и `remove`: узлы `ManualUpdateResourceNode`, `ManualDeleteResourceNode`, исполнители
  *    `ManualUpdateResourceWriter`, `ManualDeleteResourceWriter`; пустые ключи — ресурса нет (404). Требуют `UPDATE`
- *    и `DELETE` в `METHODS`. При полной замене связи на ресурс с `DeleteInterface` неназванных детей удаляет его
+ *    и `DELETE` в `getMethods()`. При полной замене связи на ресурс с `DeleteInterface` неназванных детей удаляет его
  *    `delete()`, по одному (`EntityManualReplaceWriter`).
  * Каждый интерфейс выключает общую обработку ресурса целиком (все атрибуты и связи по внешнему ключу — на методе),
  * поэтому реализовывать его «на всякий случай» нельзя. Метод `serialize()`, `deserialize()`, `insert()`, `update()` или
  * `delete()` без своего интерфейса никто не вызовет — `validate()` считает это ошибкой. Отдельных методов на атрибут
  * (`serialize<Атрибут>()`, `deserialize<Атрибут>()`) нет — они убраны.
  *
- * Составной атрибут (`columns`) по описанию не обрабатывается: чтобы его читать, ресурс обязан реализовать
- * `SerializeInterface`; чтобы писать — `DeserializeInterface`, иначе атрибут объявляется `'mode' => self::READ` (парсер
+ * Составной атрибут (`column` — список колонок) по описанию не обрабатывается: чтобы его читать, ресурс обязан реализовать
+ * `SerializeInterface`; чтобы писать — `DeserializeInterface`, иначе атрибут объявляется `mode: self::READ` (парсер
  * записи такой атрибут отклоняет). Оба правила проверяет `validate()`.
  */
-abstract class Resource implements MetadataInterface
+abstract class AbstractResource implements MetadataInterface
 {
-    use NamedConstants;
-
-    /** JSON:API type; наследник переопределяет */
-    public const string TYPE = '';
-
-    /** @var array<string, array<string, mixed>> атрибуты ресурса; наследник переопределяет */
-    public const array ATTRIBUTES = [];
 
     /** Ресурс можно создавать: корень `POST` и новый ресурс `included` (`lid`) в документе `POST` или `PATCH` */
     public const int INSERT = 1;
@@ -92,28 +96,128 @@ abstract class Resource implements MetadataInterface
     /** Ресурс можно удалять: корень `DELETE` и удаление документом `PATCH` (`meta.op: remove`, замена связи) */
     public const int DELETE = 4;
 
-    /**
-     * Методы записи, разрешённые клиенту, — битовая маска `INSERT`, `UPDATE`, `DELETE`
-     * (`public const int METHODS = self::INSERT | self::UPDATE;`); наследник переопределяет. Без константы ресурс только
-     * читается. Проверка — `isMethodAllowed()`.
-     */
-    public const int METHODS = 0;
-
     private const int KNOWN_METHODS = self::INSERT | self::UPDATE | self::DELETE;
 
     /** Операции, в которых атрибут или связь бывают обязательными (`required`): у DELETE документа нет */
     private const int REQUIRED_METHODS = self::INSERT | self::UPDATE;
 
-    private const array ATTRIBUTE_KEYS = [
-        'column', 'columns', 'type', 'constraint', 'nullable', 'mode', 'required', 'filter', 'sort',
-    ];
-
     /** @var array<class-string, array<string, Relationship>> класс → имя связи → связь */
     private static array $relationship_maps = [];
 
+    /** @var array<class-string, array<string, ResourceAttribute>> класс → имя атрибута → описание */
+    private static array $attribute_maps = [];
+
     /**
-     * Связи ресурса: имя связи в API (константа ресурса, `self::DOMAINS`) → связь. Метод, а не константа: PHP не
-     * разрешает `new` в константах. Вызывается один раз на класс за процесс (`getRelationship()` кеширует карту).
+     * JSON:API type ресурса. Метод абстрактный: его объявляет каждый ресурс. Пустая строка — ошибка `validate()`.
+     */
+    abstract public static function getType(): string;
+
+    /**
+     * Методы записи, разрешённые клиенту, — битовая маска `INSERT`, `UPDATE`, `DELETE`
+     * (`return self::INSERT | self::UPDATE;`). Метод абстрактный: его объявляет каждый ресурс, ресурс «только
+     * чтение» — явно, `return 0;`.
+     * Проверка — `isMethodAllowed()`.
+     */
+    abstract public static function getMethods(): int;
+
+
+    /**
+     * Атрибуты ресурса: имя в API (строка, `'code'`; константы имени у атрибута нет) → описание
+     * `Resource\ResourceAttribute`. Вызывается один раз на класс за процесс (`getAttribute()` и `getAttributeMap()`
+     * хранят карту), поэтому результат не должен зависеть от состояния.
+     *
+     * По умолчанию атрибуты читаются из PHP-атрибутов `#[ResourceAttribute('имя', …)]` над классом ресурса
+     * (Reflection), в порядке записи, и дополняются из колонки сущности — ресурс пишет только то, чего сущность не
+     * знает (имя в API, колонку, `required`, `filter`, `sort`, `mode`). У атрибута над одной колонкой: `type` — тип
+     * колонки, если свой не задан; `nullable` — как у колонки, если свой не задан (`nullable: false` запрещает
+     * клиенту `null` и там, где в колонке NULL бывает); `constraint` — `PRIMARY`, если колонка — первичный ключ
+     * модели. Составной атрибут, атрибут ресурса без модели и атрибут, чьей колонки в модели нет, остаются как
+     * записаны (последнее — ошибка, её называет `validate()`).
+     *
+     * PHP-атрибуты класса PHP не наследует: у наследника ресурса без своих `#[ResourceAttribute]` берутся атрибуты
+     * ближайшего предка, у которого они есть; свои строки заменяют список предка целиком, не дополняют его.
+     *
+     * Наследник может переопределить метод и вернуть массив сам (описание, которое собирается кодом) — тогда
+     * описания берутся как записаны, из сущности ничего не дополняется, PHP-атрибуты над классом не читаются.
+     *
+     * @return array<string, ResourceAttribute>
+     * @throws \LogicException если у PHP-атрибута нет имени или имя повторяется
+     */
+    public static function getAttributes(): array
+    {
+        $class = new \ReflectionClass(static::class);
+        $reflections = $class->getAttributes(ResourceAttribute::class);
+        while ($reflections === [] && ($class = $class->getParentClass()) !== false) {
+            $reflections = $class->getAttributes(ResourceAttribute::class);
+        }
+        $model = $reflections !== [] && self::hasModel() ? ModelTree::build(static::class) : null;
+        // первичный ключ модели; у источника с ошибкой описания его может не быть — это назовёт validate()
+        $primary = null;
+        $source = $model?->getRootDataSource();
+        foreach ($source === null ? [] : $source::getColumns() as $column => $description) {
+            if (($description['constraint'] ?? null) === self::PRIMARY) {
+                $primary = $column;
+                break;
+            }
+        }
+        $attributes = [];
+        foreach ($reflections as $reflection) {
+            $attribute = $reflection->newInstance();
+            $name = $attribute->name
+                ?? throw new \LogicException(static::class . ': #[ResourceAttribute] requires the attribute name');
+            if (isset($attributes[$name])) {
+                throw new \LogicException(static::class . ": attribute {$name} is declared twice");
+            }
+            $column = $attribute->column ?? $name;
+            $description = $attribute->isComposite() ? null : $model?->getColumnDescription($column);
+            if ($description === null) {
+                $attributes[$name] = $attribute;
+                continue;
+            }
+            $constraint = $attribute->constraint;
+            if ($column === $primary && ($description['constraint'] ?? null) === self::PRIMARY) {
+                $constraint = self::PRIMARY;
+            }
+            $attributes[$name] = new ResourceAttribute(
+                name: $name,
+                column: $attribute->column,
+                type: $attribute->type ?? $description['type'] ?? null,
+                constraint: $constraint,
+                nullable: $attribute->nullable ?? ($description['nullable'] ?? false) === true,
+                mode: $attribute->mode,
+                required: $attribute->required,
+                filter: $attribute->filter,
+                sort: $attribute->sort,
+            );
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * Описание атрибута с этим именем или null, если его нет (в том числе у связи по внешнему ключу: она не атрибут).
+     */
+    public static function getAttribute(string $name): ?ResourceAttribute
+    {
+        return static::getAttributeMap()[$name] ?? null;
+    }
+
+    /**
+     * Карта атрибутов класса, собранная один раз за процесс: `getAttributes()` создаёт объекты при каждом вызове.
+     *
+     * @return array<string, ResourceAttribute>
+     */
+    public static function getAttributeMap(): array
+    {
+        return self::$attribute_maps[static::class] ??= static::getAttributes();
+    }
+
+    /**
+     * Связи ресурса: имя связи в API (строка, `'domains'`; константы имени у связи нет) → связь. Вызывается один раз на
+     * класс за процесс (`getRelationship()` кеширует карту).
+     *
+     * По умолчанию связей нет; наследник переопределяет метод и возвращает массив. PHP-атрибутами над классом
+     * связи не описываются (в отличие от атрибутов, см. `getAttributes()`).
      *
      * @return array<string, Relationship>
      */
@@ -173,11 +277,6 @@ abstract class Resource implements MetadataInterface
         return $result;
     }
 
-    public static function getType(): string
-    {
-        return static::TYPE;
-    }
-
     /**
      * Колонка первичного ключа.
      */
@@ -185,7 +284,7 @@ abstract class Resource implements MetadataInterface
     {
         $name = static::getPrimaryAttribute();
 
-        return static::ATTRIBUTES[$name]['column'] ?? $name;
+        return static::getAttribute($name)?->column ?? $name;
     }
 
     /**
@@ -193,8 +292,8 @@ abstract class Resource implements MetadataInterface
      */
     public static function getPrimaryAttribute(): string
     {
-        foreach (static::ATTRIBUTES as $name => $attribute) {
-            if (($attribute['constraint'] ?? null) === self::PRIMARY) {
+        foreach (static::getAttributeMap() as $name => $attribute) {
+            if ($attribute->constraint === self::PRIMARY) {
                 return $name;
             }
         }
@@ -205,18 +304,18 @@ abstract class Resource implements MetadataInterface
     /**
      * Есть ли атрибут или связь по внешнему ключу ресурса с этим именем.
      *
-     * Здесь и ниже «атрибут» — то, что можно назвать в `fields`: атрибут из `ATTRIBUTES` или связь по внешнему
+     * Здесь и ниже «атрибут» — то, что можно назвать в `fields`: атрибут из `getAttributes()` или связь по внешнему
      * ключу ресурса (`getForeignRelationship()`), её колонка — колонка внешнего ключа, `type` — тип первичного ключа
      * цели.
      */
     public static function hasAttribute(string $name): bool
     {
-        return isset(static::ATTRIBUTES[$name]) || static::getForeignRelationship($name) !== null;
+        return static::getAttribute($name) !== null || static::getForeignRelationship($name) !== null;
     }
 
     /**
      * Что клиент получает, когда не прислал `fields` для ресурса: публичные атрибуты (`getPublicAttributes()`) без
-     * тех, что объявлены `'mode' => … | self::OPTIONAL` — такие отдаются только по запросу. Связи по внешнему
+     * тех, что объявлены `mode: … | self::OPTIONAL` — такие отдаются только по запросу. Связи по внешнему
      * ключу входят всегда: режима у связи нет. Назвать в `fields` клиент может любой публичный атрибут.
      *
      * @return list<string>
@@ -225,7 +324,7 @@ abstract class Resource implements MetadataInterface
     {
         return array_values(array_filter(
             static::getPublicAttributes(),
-            static fn(string $name): bool => ((static::ATTRIBUTES[$name]['mode'] ?? self::READ_WRITE) & self::OPTIONAL) === 0,
+            static fn(string $name): bool => ((static::getAttribute($name)?->mode ?? self::READ_WRITE) & self::OPTIONAL) === 0,
         ));
     }
 
@@ -238,8 +337,8 @@ abstract class Resource implements MetadataInterface
     public static function getPublicAttributes(): array
     {
         $names = [];
-        foreach (static::ATTRIBUTES as $name => $attribute) {
-            if (($attribute['constraint'] ?? null) !== self::PRIMARY) {
+        foreach (static::getAttributeMap() as $name => $attribute) {
+            if ($attribute->constraint !== self::PRIMARY) {
                 $names[] = $name;
             }
         }
@@ -257,12 +356,12 @@ abstract class Resource implements MetadataInterface
      */
     public static function getAttributeColumns(string $name): array
     {
-        if (!isset(static::ATTRIBUTES[$name])) {
+        $attribute = static::getAttribute($name);
+        if ($attribute === null) {
             return [self::getForeign($name)->relation[0]];
         }
-        $attribute = static::ATTRIBUTES[$name];
 
-        return $attribute['columns'] ?? [$attribute['column'] ?? $name];
+        return $attribute->getColumns($name);
     }
 
     /**
@@ -270,13 +369,14 @@ abstract class Resource implements MetadataInterface
      */
     public static function getAttributeType(string $name): ?string
     {
-        if (!isset(static::ATTRIBUTES[$name])) {
+        $attribute = static::getAttribute($name);
+        if ($attribute === null) {
             $resource = self::getForeign($name)->resource;
 
             return $resource::getAttributeType($resource::getPrimaryAttribute());
         }
 
-        return static::ATTRIBUTES[$name]['type'] ?? null;
+        return $attribute->type;
     }
 
     /**
@@ -284,8 +384,8 @@ abstract class Resource implements MetadataInterface
      */
     public static function getColumnAttribute(string $column): ?string
     {
-        foreach (static::ATTRIBUTES as $name => $attribute) {
-            if (!isset($attribute['columns']) && ($attribute['column'] ?? $name) === $column) {
+        foreach (static::getAttributeMap() as $name => $attribute) {
+            if (!$attribute->isComposite() && ($attribute->column ?? $name) === $column) {
                 return $name;
             }
         }
@@ -303,7 +403,7 @@ abstract class Resource implements MetadataInterface
      */
     public static function getFilterColumn(string $name): string
     {
-        if (isset(static::ATTRIBUTES[$name]['columns'])) {
+        if (static::getAttribute($name)?->isComposite() ?? false) {
             throw new \LogicException(static::class . ": composite attribute {$name} can not be filtered");
         }
 
@@ -320,7 +420,7 @@ abstract class Resource implements MetadataInterface
      */
     public static function getFilterOperators(string $name): array
     {
-        return static::ATTRIBUTES[$name]['filter'] ?? [];
+        return static::getAttribute($name)?->filter ?? [];
     }
 
     /**
@@ -328,7 +428,7 @@ abstract class Resource implements MetadataInterface
      */
     public static function isSortable(string $name): bool
     {
-        return static::ATTRIBUTES[$name]['sort'] ?? false;
+        return static::getAttribute($name)?->sort ?? false;
     }
 
     /**
@@ -392,7 +492,7 @@ abstract class Resource implements MetadataInterface
     }
 
     /**
-     * Разрешён ли клиенту метод записи `$method` (`self::INSERT`, `self::UPDATE` или `self::DELETE`): бит в `METHODS`.
+     * Разрешён ли клиенту метод записи `$method` (`self::INSERT`, `self::UPDATE` или `self::DELETE`): бит в `getMethods()`.
      *
      * Без бита `INSERT` ресурс создать нельзя — ни корнем документа, ни новым ребёнком по `lid`; без `UPDATE` — изменить
      * (корень PATCH, даже если меняются только его связи, и ребёнок `{id}` + ресурс в `included`; изменение связи по
@@ -414,11 +514,11 @@ abstract class Resource implements MetadataInterface
      */
     public static function isMethodAllowed(int $method): bool
     {
-        return (static::METHODS & $method) !== 0;
+        return (static::getMethods() & $method) !== 0;
     }
 
     /**
-     * Проверяет константы класса ресурса. Вызывается в тестах, а не в запросах.
+     * Проверяет описание класса ресурса. Вызывается в тестах, а не в запросах.
      *
      * @throws \LogicException со списком всех найденных ошибок
      */
@@ -427,75 +527,68 @@ abstract class Resource implements MetadataInterface
         $errors = [];
         $class = new \ReflectionClass(static::class);
 
-        if (static::TYPE === '') {
-            $errors[] = 'TYPE must be a non-empty string';
+        if (static::getType() === '') {
+            $errors[] = 'getType() must return a non-empty string';
         }
 
-        if (static::METHODS < 0 || (static::METHODS & ~self::KNOWN_METHODS) !== 0) {
-            $errors[] = 'METHODS must be a mask of POST, PATCH and DELETE';
+        if (static::getMethods() < 0 || (static::getMethods() & ~self::KNOWN_METHODS) !== 0) {
+            $errors[] = 'getMethods() must return a mask of INSERT, UPDATE and DELETE';
         }
 
         $primary = [];
-        foreach (static::ATTRIBUTES as $name => $attribute) {
+        // описание пишет человек: проверяется и то, что обещает тип возврата
+        /** @var array<array-key, mixed> $attributes */
+        $attributes = static::getAttributes();
+        foreach ($attributes as $name => $attribute) {
             $location = "attribute {$name}";
-            if (!\is_array($attribute)) {
-                $errors[] = "{$location}: description must be an array";
+            if (!$attribute instanceof ResourceAttribute) {
+                $errors[] = "{$location}: expected " . ResourceAttribute::class . ', got ' . get_debug_type($attribute);
                 continue;
             }
-            foreach (array_diff(array_keys($attribute), self::ATTRIBUTE_KEYS) as $key) {
-                $errors[] = "{$location}: unknown key {$key}";
+            if ($attribute->name !== null && $attribute->name !== $name) {
+                $errors[] = "{$location}: name {$attribute->name} does not match the key";
             }
-            $composite = isset($attribute['columns']);
-            if ($composite && isset($attribute['column'])) {
-                $errors[] = "{$location}: column and columns are exclusive";
+            $composite = $attribute->isComposite();
+            if ($composite && array_filter($attribute->columns, static fn(mixed $column): bool => !\is_string($column)) !== []) {
+                $errors[] = "{$location}: column must be a column name or a list of column names";
             }
-            if ($composite && (!\is_array($attribute['columns']) || $attribute['columns'] === []
-                    || !array_is_list($attribute['columns']))) {
-                $errors[] = "{$location}: columns must be a non-empty list";
-            }
-            if (isset($attribute['column']) && !\is_string($attribute['column'])) {
-                $errors[] = "{$location}: column must be a string";
-            }
-            if (!isset($attribute['type']) && !$composite) {
+            if ($attribute->type === null && !$composite) {
                 $errors[] = "{$location}: type is required";
             }
-            if (isset($attribute['type']) && !\in_array($attribute['type'], self::TYPES, true)) {
-                $errors[] = "{$location}: unknown type {$attribute['type']}";
+            if ($attribute->type !== null && !\in_array($attribute->type, self::TYPES, true)) {
+                $errors[] = "{$location}: unknown type {$attribute->type}";
             }
             // Режим атрибута — маска READ, WRITE и OPTIONAL; FIXED бывает только у колонки сущности. Атрибут без
             // READ (только запись) пока не поддержан: его всё равно отдали бы клиенту
-            $mode = $attribute['mode'] ?? self::READ_WRITE;
-            if (!\is_int($mode) || $mode <= 0 || ($mode & ~self::ATTRIBUTE_MODES) !== 0) {
+            $mode = $attribute->mode;
+            if ($mode <= 0 || ($mode & ~self::ATTRIBUTE_MODES) !== 0) {
                 $errors[] = "{$location}: mode must be a mask of READ, WRITE and OPTIONAL";
                 $mode = self::READ_WRITE;
             } elseif (($mode & self::READ) === 0) {
                 $errors[] = "{$location}: an attribute without READ is not supported yet";
             }
             // id отдаётся всегда: первичный ключ не бывает «только по запросу»
-            if (($mode & self::OPTIONAL) !== 0 && ($attribute['constraint'] ?? null) === self::PRIMARY) {
+            if (($mode & self::OPTIONAL) !== 0 && $attribute->constraint === self::PRIMARY) {
                 $errors[] = "{$location}: PRIMARY attribute can not be OPTIONAL";
             }
             // Постоянную колонку сущности (FIXED) пишет движок, клиент её не меняет
-            if (($mode & self::WRITE) !== 0 && isset($attribute['column']) && \is_string($attribute['column'])
-                    && (self::getModelTree()?->isFixedColumn($attribute['column']) ?? false)) {
-                $errors[] = "{$location}: column {$attribute['column']} is FIXED, declare 'mode' => self::READ";
-            }
-            if (isset($attribute['nullable']) && !\is_bool($attribute['nullable'])) {
-                $errors[] = "{$location}: nullable must be bool";
+            if (($mode & self::WRITE) !== 0 && $attribute->column !== null
+                    && (self::getModelTree()?->isFixedColumn($attribute->column) ?? false)) {
+                $errors[] = "{$location}: column {$attribute->column} is FIXED, declare mode: self::READ";
             }
             // Обязательный атрибут клиент должен прислать: без WRITE парсер его не примет, а id клиент не присылает
-            if (\array_key_exists('required', $attribute)) {
-                array_push($errors, ...self::getRequiredErrors($location, $attribute['required']));
+            if ($attribute->required !== 0) {
+                array_push($errors, ...self::getRequiredErrors($location, $attribute->required));
                 if (($mode & self::WRITE) === 0) {
                     $errors[] = "{$location}: a required attribute must have WRITE";
                 }
-                if (($attribute['constraint'] ?? null) === self::PRIMARY) {
+                if ($attribute->constraint === self::PRIMARY) {
                     $errors[] = "{$location}: PRIMARY attribute can not be required";
                 }
             }
-            array_push($errors, ...self::getSearchErrors($location, $attribute['filter'] ?? null, $attribute['sort'] ?? null, $composite));
+            array_push($errors, ...self::getSearchErrors($location, $attribute->filter, $attribute->sort, $composite));
 
-            $constraint = $attribute['constraint'] ?? null;
+            $constraint = $attribute->constraint;
             // JSON:API: type и id — члены идентификатора ресурса, атрибут или связь так называться не могут
             if ($name === 'type' || ($name === 'id' && $constraint !== self::PRIMARY)) {
                 $errors[] = "{$location}: name {$name} is reserved by JSON:API";
@@ -517,7 +610,7 @@ abstract class Resource implements MetadataInterface
             }
             if ($composite && ($mode & self::WRITE) !== 0
                     && !$class->implementsInterface(DeserializeInterface::class)) {
-                $errors[] = "{$location}: composite attribute can not be written, declare 'mode' => self::READ or "
+                $errors[] = "{$location}: composite attribute can not be written, declare mode: self::READ or "
                     . 'implement ' . DeserializeInterface::class;
             }
         }
@@ -547,18 +640,11 @@ abstract class Resource implements MetadataInterface
         ];
         foreach ($required as $interface => [$method, $name]) {
             if ($class->implementsInterface($interface) && !static::isMethodAllowed($method)) {
-                $errors[] = "{$interface} requires {$name} in METHODS";
+                $errors[] = "{$interface} requires {$name} in getMethods()";
             }
         }
 
-        $relationships = self::validateRelationships($errors);
-
-        // строковые константы самого класса, кроме TYPE, — имена атрибутов и связей
-        array_push($errors, ...self::getNamedConstantErrors(
-            array_fill_keys(array_keys(static::ATTRIBUTES), 'attribute') + array_fill_keys($relationships, 'relationship'),
-            ['TYPE'],
-            'ATTRIBUTES or getRelationships()',
-        ));
+        self::validateRelationships($errors);
 
         if (self::hasModel()) {
             array_push($errors, ...self::validateModel());
@@ -571,7 +657,7 @@ abstract class Resource implements MetadataInterface
 
     /**
      * Проверяет маску `required` атрибута или связи: непустая, только `INSERT` и `UPDATE`, и только те операции,
-     * которые ресурсу разрешены (`METHODS`) — иначе правило никогда не сработает.
+     * которые ресурсу разрешены (`getMethods()`) — иначе правило никогда не сработает.
      *
      * @return list<string>
      */
@@ -580,8 +666,8 @@ abstract class Resource implements MetadataInterface
         if (!\is_int($required) || $required <= 0 || ($required & ~self::REQUIRED_METHODS) !== 0) {
             return ["{$location}: required must be a mask of INSERT and UPDATE"];
         }
-        if (($required & ~static::METHODS) !== 0) {
-            return ["{$location}: required names a method that METHODS does not allow"];
+        if (($required & ~static::getMethods()) !== 0) {
+            return ["{$location}: required names a method that getMethods() does not allow"];
         }
 
         return [];
@@ -592,17 +678,14 @@ abstract class Resource implements MetadataInterface
      *
      * @return list<string>
      */
-    private static function getSearchErrors(string $location, mixed $filter, mixed $sort, bool $composite): array
+    private static function getSearchErrors(string $location, array $filter, bool $sort, bool $composite): array
     {
         $errors = [];
-        if ($filter !== null && (!\is_array($filter) || $filter === [] || !array_is_list($filter)
-                || array_filter($filter, fn ($filter_operator) => !$filter_operator instanceof Operator) !== [])) {
-            $errors[] = "{$location}: filter must be a non-empty list of " . Operator::class . ' cases';
+        if (!array_is_list($filter)
+                || array_filter($filter, static fn(mixed $filter_operator): bool => !$filter_operator instanceof Operator) !== []) {
+            $errors[] = "{$location}: filter must be a list of " . Operator::class . ' cases';
         }
-        if ($sort !== null && !\is_bool($sort)) {
-            $errors[] = "{$location}: sort must be bool";
-        }
-        if ($composite && ($filter !== null || $sort !== null)) {
+        if ($composite && ($filter !== [] || $sort)) {
             $errors[] = "{$location}: composite attribute can not be filtered or sorted";
         }
 
@@ -635,7 +718,7 @@ abstract class Resource implements MetadataInterface
             if ($name === '' || $name === 'type' || $name === 'id') {
                 $errors[] = "{$location}: name must be non-empty and not reserved by JSON:API";
             }
-            if (isset(static::ATTRIBUTES[$name])) {
+            if (static::getAttribute($name) !== null) {
                 $errors[] = "{$location}: an attribute has the same name";
             }
             $names[] = $name;
@@ -718,9 +801,9 @@ abstract class Resource implements MetadataInterface
 
             return null;
         }
-        foreach ($resource::ATTRIBUTES as $name => $attribute) {
-            if (!isset($attribute['columns']) && ($attribute['column'] ?? $name) === $column) {
-                return $attribute['type'] ?? null;
+        foreach ($resource::getAttributeMap() as $name => $attribute) {
+            if (!$attribute->isComposite() && ($attribute->column ?? $name) === $column) {
+                return $attribute->type;
             }
         }
 
@@ -775,7 +858,7 @@ abstract class Resource implements MetadataInterface
         $tree = ModelTree::build(static::class);
         $errors = $tree->getErrors();
 
-        foreach (array_keys(static::ATTRIBUTES) as $name) {
+        foreach (array_keys(static::getAttributes()) as $name) {
             foreach (static::getAttributeColumns($name) as $column) {
                 if (!$tree->hasColumn($column)) {
                     $errors[] = "model: column {$column} of attribute {$name} is missing";

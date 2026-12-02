@@ -61,11 +61,11 @@ final class DocumentTreeTest extends TestCase
         self::assertCount(20, $document['data']);
         self::assertSame(
             [
-                DeliveryResource::TYPE => 20,
-                DetailResource::TYPE => 20,
-                DomainResource::TYPE => 52,
-                LogResource::TYPE => 198,
-                ProviderResource::TYPE => 4,
+                DeliveryResource::getType() => 20,
+                DetailResource::getType() => 20,
+                DomainResource::getType() => 52,
+                LogResource::getType() => 198,
+                ProviderResource::getType() => 4,
             ],
             self::countTypes($document['included']),
         );
@@ -80,14 +80,14 @@ final class DocumentTreeTest extends TestCase
         $document = self::getDecoded();
         $providers = [];
         foreach ($document['included'] as $resource) {
-            if ($resource['type'] === ProviderResource::TYPE) {
+            if ($resource['type'] === ProviderResource::getType()) {
                 $providers[$resource['id']] = true;
             }
         }
 
         foreach ($document['data'] as $certificate) {
-            $provider = $certificate['relationships'][CertificateResource::PROVIDER]['data'];
-            self::assertSame(ProviderResource::TYPE, $provider['type']);
+            $provider = $certificate['relationships']['provider']['data'];
+            self::assertSame(ProviderResource::getType(), $provider['type']);
             self::assertArrayHasKey($provider['id'], $providers);
         }
     }
@@ -100,9 +100,9 @@ final class DocumentTreeTest extends TestCase
         $document = self::getDecodedDocument(self::getCertificates(...), QUERY1);
 
         self::assertCount(20, $document['data']);
-        self::assertArrayNotHasKey(ProviderResource::TYPE, self::countTypes($document['included']));
+        self::assertArrayNotHasKey(ProviderResource::getType(), self::countTypes($document['included']));
         foreach ($document['data'] as $certificate) {
-            self::assertNotNull($certificate['relationships'][CertificateResource::PROVIDER]['data']);
+            self::assertNotNull($certificate['relationships']['provider']['data']);
         }
     }
 
@@ -120,21 +120,21 @@ final class DocumentTreeTest extends TestCase
         self::assertCount(20, $document['data']);
         $deliveries = [];
         foreach ($document['included'] as $resource) {
-            if ($resource['type'] === DeliveryResource::TYPE) {
+            if ($resource['type'] === DeliveryResource::getType()) {
                 $deliveries[(int) $resource['id']] = true;
             }
         }
         foreach ($document['data'] as $certificate) {
             $id = (int) $certificate['id'];
-            $delivery = $certificate['relationships'][CertificateResource::DELIVERY]['data'];
+            $delivery = $certificate['relationships']['delivery']['data'];
             if ($id % 5 === 0) {
                 self::assertNull($delivery);
                 self::assertArrayNotHasKey($id, $deliveries);
             } else {
-                self::assertSame(['id' => (string) $id, 'type' => DeliveryResource::TYPE], $delivery);
+                self::assertSame(['id' => (string) $id, 'type' => DeliveryResource::getType()], $delivery);
                 self::assertArrayHasKey($id, $deliveries);
             }
-            self::assertNotNull($certificate['relationships'][CertificateResource::DETAIL]['data']);
+            self::assertNotNull($certificate['relationships']['detail']['data']);
         }
     }
 
@@ -143,13 +143,13 @@ final class DocumentTreeTest extends TestCase
         $explain = self::getTree(getPDO(), new ResourceRegistry())->explain();
 
         self::assertSame(HashNestJoinReader::class, $explain['node']);
-        self::assertSame(CertificateResource::DOMAINS, $explain['name']);
+        self::assertSame('domains', $explain['name']);
         self::assertSame(PreloadReader::class, $explain['outer']['node']);
         self::assertSame(EntitySharedAdvanceReader::class, $explain['outer']['source']['node']);
         self::assertSame(EntitySharedJoinReader::class, $explain['outer']['source']['source']['node']);
-        self::assertSame(CertificateResource::DELIVERY, $explain['outer']['source']['source']['name']);
+        self::assertSame('delivery', $explain['outer']['source']['source']['name']);
         self::assertSame(MergeNestJoinReader::class, $explain['inner']['node']);
-        self::assertSame(DomainResource::LOGS, $explain['inner']['name']);
+        self::assertSame('logs', $explain['inner']['name']);
     }
 
     private static function getDocument(): Document
@@ -238,11 +238,11 @@ final class DocumentTreeTest extends TestCase
                 ),
                 outer_key: 'id',
                 inner_key: 'domain_id',
-                name: DomainResource::LOGS,
+                name: 'logs',
             ),
             outer_key: 'id',
             inner_key: 'certificate_id',
-            name: CertificateResource::DOMAINS,
+            name: 'domains',
         );
     }
 
@@ -273,7 +273,7 @@ final class DocumentTreeTest extends TestCase
                         ),
                         registry: $registry,
                     ),
-                    name: CertificateResource::DETAIL,
+                    name: 'detail',
                 ),
                 inner: new RegisterReader(
                     source: new SerializeReader(
@@ -283,7 +283,7 @@ final class DocumentTreeTest extends TestCase
                     ),
                     registry: $registry,
                 ),
-                name: CertificateResource::DELIVERY,
+                name: 'delivery',
             ),
         );
     }

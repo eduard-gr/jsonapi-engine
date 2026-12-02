@@ -60,11 +60,12 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\OneToMany;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use InvalidArgumentException;
 use PDO;
@@ -186,26 +187,29 @@ final readonly class RemoveDomainUseCase
  * `certificate` примера: нужен только как родитель вложенного маршрута — по связи на каждый ресурс домена этого
  * файла: `domains` → `DomainResource`, `direct_domains` → `DirectDomainResource`.
  */
-final class CertificateResource extends Resource
+#[ResourceAttribute('id', column: CertificatesEntity::ID)]
+final class CertificateResource extends AbstractResource
 {
-    public const string TYPE = 'certificate';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'certificate';
+    }
 
-    public const string ID = 'id';
-    public const string DOMAINS = 'domains';
-    public const string DIRECT_DOMAINS = 'direct_domains';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => CertificatesEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     public static function getRelationships(): array
     {
         return [
-            self::DOMAINS => new OneToMany(
+            'domains' => new OneToMany(
                 resource: DomainResource::class,
                 relation: [CertificatesEntity::ID, DomainsEntity::CERTIFICATE_ID],
             ),
-            self::DIRECT_DOMAINS => new OneToMany(
+            'direct_domains' => new OneToMany(
                 resource: DirectDomainResource::class,
                 relation: [CertificatesEntity::ID, DomainsEntity::CERTIFICATE_ID],
             ),
@@ -223,21 +227,22 @@ final class CertificateResource extends Resource
  * `DeleteInterface`): методы `insert()`, `update()`, `delete()` — переводчики между операцией JSON:API и UseCase
  * приложения (зависимости из конструктора). Запись в базу делают UseCase, не движок.
  */
-final class DomainResource extends Resource implements InsertInterface, UpdateInterface, DeleteInterface
+#[ResourceAttribute('id', column: DomainsEntity::ID)]
+#[ResourceAttribute('domain_name', column: DomainsEntity::DOMAIN_NAME)]
+#[ResourceAttribute('is_primary', column: DomainsEntity::IS_PRIMARY)]
+final class DomainResource extends AbstractResource implements InsertInterface, UpdateInterface, DeleteInterface
 {
-    public const string TYPE = 'domain';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'domain';
+    }
 
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-
-    public const string ID = 'id';
-    public const string DOMAIN_NAME = 'domain_name';
-    public const string IS_PRIMARY = 'is_primary';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => DomainsEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::DOMAIN_NAME => ['column' => DomainsEntity::DOMAIN_NAME, 'type' => self::STRING],
-        self::IS_PRIMARY => ['column' => DomainsEntity::IS_PRIMARY, 'type' => self::BOOL],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     public function __construct(
         private readonly AddDomainUseCase $add_domain,
@@ -257,13 +262,13 @@ final class DomainResource extends Resource implements InsertInterface, UpdateIn
             // UseCase делает всё сам, включая INSERT; аргументы — из операции и связи с родителем
             $domain_id = $this->add_domain->execute(
                 certificate_id: (int) $link[DomainsEntity::CERTIFICATE_ID],
-                domain_name: (string) ($operation->attributes[self::DOMAIN_NAME] ?? ''),
-                is_primary: (bool) ($operation->attributes[self::IS_PRIMARY] ?? false),
+                domain_name: (string) ($operation->attributes['domain_name'] ?? ''),
+                is_primary: (bool) ($operation->attributes['is_primary'] ?? false),
             );
         } catch (InvalidArgumentException $exception) {
             // Отказ UseCase → ошибка атрибута для клиента (400)
             throw new InvalidAttributeException(
-                attribute: self::DOMAIN_NAME,
+                attribute: 'domain_name',
                 detail: $exception->getMessage(),
             );
         }
@@ -275,7 +280,7 @@ final class DomainResource extends Resource implements InsertInterface, UpdateIn
     #[\Override]
     public function update(UpdateOperation $operation, array $link): array
     {
-        $domain_name = $operation->attributes[self::DOMAIN_NAME] ?? null;
+        $domain_name = $operation->attributes['domain_name'] ?? null;
         try {
             // Принадлежность сертификату из $link проверяет UseCase: чужой домен он не найдёт
             $found = $this->rename_domain->execute(
@@ -285,7 +290,7 @@ final class DomainResource extends Resource implements InsertInterface, UpdateIn
             );
         } catch (InvalidArgumentException $exception) {
             throw new InvalidAttributeException(
-                attribute: self::DOMAIN_NAME,
+                attribute: 'domain_name',
                 detail: $exception->getMessage(),
             );
         }
@@ -310,21 +315,22 @@ final class DomainResource extends Resource implements InsertInterface, UpdateIn
  * Тот же `domain` без своей логики: описание как у `DomainResource`, интерфейсов своей записи нет — вставку,
  * изменение и удаление выполняет движок (операция → строка → SQL по таблице `domains`). UseCase не вызываются.
  */
-final class DirectDomainResource extends Resource
+#[ResourceAttribute('id', column: DomainsEntity::ID)]
+#[ResourceAttribute('domain_name', column: DomainsEntity::DOMAIN_NAME)]
+#[ResourceAttribute('is_primary', column: DomainsEntity::IS_PRIMARY)]
+final class DirectDomainResource extends AbstractResource
 {
-    public const string TYPE = 'domain';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'domain';
+    }
 
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-
-    public const string ID = 'id';
-    public const string DOMAIN_NAME = 'domain_name';
-    public const string IS_PRIMARY = 'is_primary';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => DomainsEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::DOMAIN_NAME => ['column' => DomainsEntity::DOMAIN_NAME, 'type' => self::STRING],
-        self::IS_PRIMARY => ['column' => DomainsEntity::IS_PRIMARY, 'type' => self::BOOL],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     public static function getModel(): string
     {
@@ -346,7 +352,7 @@ function getBranch(?object $node): ?string
  * исполнения, ключи корня, строку домена после запроса и строки, которые появились в `domain_logs` (их пишут
  * только UseCase).
  *
- * @param class-string<Resource> $resource     ресурс точки входа
+ * @param class-string<AbstractResource> $resource     ресурс точки входа
  * @param string                 $relationship связь сертификата, по которой идёт вложенный маршрут
  * @param list<WriteOperation>   $roots        корни дерева операций (из `WriteDocumentParser`)
  */
@@ -418,7 +424,7 @@ function compare(PDO $pdo, WriterBuilder $builder, string $request, array $own, 
         builder: $builder,
         title: "1. {$request}: the resource writes itself, the use case does everything",
         resource: DomainResource::class,
-        relationship: CertificateResource::DOMAINS,
+        relationship: 'domains',
         roots: $own,
     );
     run(
@@ -426,7 +432,7 @@ function compare(PDO $pdo, WriterBuilder $builder, string $request, array $own, 
         builder: $builder,
         title: "2. {$request}: without custom logic, the engine writes the table",
         resource: DirectDomainResource::class,
-        relationship: CertificateResource::DIRECT_DOMAINS,
+        relationship: 'direct_domains',
         roots: $direct,
     );
 }

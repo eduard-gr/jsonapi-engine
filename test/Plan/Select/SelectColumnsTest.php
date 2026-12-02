@@ -24,7 +24,7 @@ use sad_spirit\pg_builder\SqlBuilderWalker;
 /**
  * Запросы плана (шаг sql): список колонок (первичный ключ, колонки fields и ключи соединений каждого ресурса
  * под именами <алиас ресурса>_<колонка>), карта колонок у владельца, отсечение лишних LEFT JOIN строки и ORDER BY
- * (order, клиентский sort, первичный ключ последним), колонки Resource::getRequiredColumns().
+ * (order, клиентский sort, первичный ключ последним), колонки AbstractResource::getRequiredColumns().
  */
 final class SelectColumnsTest extends TestCase
 {
@@ -146,7 +146,7 @@ final class SelectColumnsTest extends TestCase
         // key_algorithm — только вместе с key_size: её таблица key_algorithms подключается, хотя атрибута нет
         $owner = (new EntityScanNodeDraft(input: new ResourceNode(
             resource: RequiredColumnsResource::class,
-            fields: [RequiredColumnsResource::KEY_SIZE],
+            fields: ['key_size'],
         )))->withSelect();
         self::assertSame(
             [
@@ -158,7 +158,7 @@ final class SelectColumnsTest extends TestCase
             $owner->columns[0]['columns'],
         );
         self::assertStringContainsString(' left join key_algorithms as ', self::getSql(owner: $owner));
-        self::assertSame([RequiredColumnsResource::KEY_SIZE], $owner->columns[0]['fields']);
+        self::assertSame(['key_size'], $owner->columns[0]['fields']);
     }
 
     public function testRequiredColumnsAreNotInAncestorChain(): void

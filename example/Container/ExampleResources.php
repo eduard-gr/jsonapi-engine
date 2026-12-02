@@ -11,7 +11,7 @@ use Ggs\JsonApiEngine\Example\Resource\DetailResource;
 use Ggs\JsonApiEngine\Example\Resource\DomainResource;
 use Ggs\JsonApiEngine\Example\Resource\LogResource;
 use Ggs\JsonApiEngine\Example\Resource\ProviderResource;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Объекты всех ресурсов примера (`example/Resource/`) для `ArrayContainer`: сборщики (`ReaderBuilder`,
@@ -25,7 +25,7 @@ use Ggs\JsonApiEngine\Resource;
 final class ExampleResources
 {
     /**
-     * @return list<Resource>
+     * @return list<AbstractResource>
      */
     public static function getAll(): array
     {

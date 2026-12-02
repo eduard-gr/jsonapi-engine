@@ -4,25 +4,28 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\FixedColumn\Fixture;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * `tracking` над сущностью с постоянной колонкой `TrackingComponentEntity`: id — id профиля, `kind` — вид компонента, только чтение.
  */
-final class TrackingResource extends Resource
+#[ResourceAttribute('id', column: TrackingComponentEntity::USER_PROFILE_ID)]
+#[ResourceAttribute('data', column: TrackingComponentEntity::DATA)]
+#[ResourceAttribute('kind', column: TrackingComponentEntity::COMPONENT_ID, mode: self::READ)]
+final class TrackingResource extends AbstractResource
 {
-    public const string TYPE = 'tracking';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'tracking';
+    }
 
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-    public const string ID = 'id';
-    public const string DATA = 'data';
-    public const string KIND = 'kind';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => TrackingComponentEntity::USER_PROFILE_ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::DATA => ['column' => TrackingComponentEntity::DATA, 'type' => self::STRING],
-        self::KIND => ['column' => TrackingComponentEntity::COMPONENT_ID, 'type' => self::INT, 'mode' => self::READ],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     public static function getModel(): string
     {

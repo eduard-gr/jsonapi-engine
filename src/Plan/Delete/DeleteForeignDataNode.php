@@ -6,7 +6,7 @@ namespace Ggs\JsonApiEngine\Plan\Delete;
 
 use Ggs\JsonApiEngine\Model\DeleteForeignDataInterface;
 use Ggs\JsonApiEngine\Model\ForeignDataSource;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Узел плана удаления: ресурс над чужим источником (`Model\ForeignDataSource`). Пара к `DeleteEntityNode`; ветвь
@@ -21,7 +21,7 @@ use Ggs\JsonApiEngine\Resource;
 final readonly class DeleteForeignDataNode
 {
     /**
-     * @param class-string<Resource>                                     $resource
+     * @param class-string<AbstractResource>                                     $resource
      * @param class-string<ForeignDataSource&DeleteForeignDataInterface> $source   класс источника: объект даст контейнер
      */
     public function __construct(

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Write;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Узел плана записи: ресурс, который в этом месте только ищут — ничего в нём не меняя. Ветвь `keep` места
@@ -23,7 +23,7 @@ use Ggs\JsonApiEngine\Resource;
 final readonly class KeepEntityNode
 {
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     public function __construct(
         public string $resource,

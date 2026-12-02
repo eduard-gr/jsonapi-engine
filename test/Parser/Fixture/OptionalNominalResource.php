@@ -5,30 +5,30 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Parser\Fixture;
 
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * Сертификат из таблицы примера с атрибутом «только по запросу»: `nominal` объявлен `OPTIONAL` — без `fields` его в
  * ответе нет, по имени в `fields` он отдаётся.
  */
-final class OptionalNominalResource extends Resource
+#[ResourceAttribute('id', column: CertificatesEntity::ID)]
+#[ResourceAttribute('code', column: CertificatesEntity::CODE)]
+#[ResourceAttribute('status', column: CertificatesEntity::STATUS)]
+#[ResourceAttribute('nominal', column: CertificatesEntity::NOMINAL, mode: self::READ | self::WRITE | self::OPTIONAL)]
+final class OptionalNominalResource extends AbstractResource
 {
-    public const string TYPE = 'certificate';
-    public const string ID = 'id';
-    public const string CODE = 'code';
-    public const string STATUS = 'status';
-    public const string NOMINAL = 'nominal';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'certificate';
+    }
 
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => CertificatesEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CODE => ['column' => CertificatesEntity::CODE, 'type' => self::STRING],
-        self::STATUS => ['column' => CertificatesEntity::STATUS, 'type' => self::STRING],
-        self::NOMINAL => [
-            'column' => CertificatesEntity::NOMINAL,
-            'type' => self::STRING,
-            'mode' => self::READ | self::WRITE | self::OPTIONAL,
-        ],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     public static function getModel(): string
     {

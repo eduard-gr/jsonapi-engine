@@ -4,21 +4,27 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Plan\Select\Fixture;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * `score` над чужим источником `ForeignScoresSource`, id — id сертификата.
  */
-final class ForeignScoreResource extends Resource
+#[ResourceAttribute('id', column: ForeignScoresSource::CERTIFICATE_ID)]
+#[ResourceAttribute('score', column: ForeignScoresSource::SCORE)]
+final class ForeignScoreResource extends AbstractResource
 {
-    public const string TYPE = 'score';
-    public const string ID = 'id';
-    public const string SCORE = 'score';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'score';
+    }
 
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => ForeignScoresSource::CERTIFICATE_ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::SCORE => ['column' => ForeignScoresSource::SCORE, 'type' => self::INT],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     public static function getModel(): string
     {

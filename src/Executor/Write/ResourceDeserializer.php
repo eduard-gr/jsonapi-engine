@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Executor\Write;
 
 use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use LogicException;
 
@@ -18,7 +18,7 @@ use LogicException;
  * операции (`attributes`, `references`). Десериализация здесь — вторая половина пути «документ → строка»: имена
  * API → колонки модели.
  *
- * Поток: присланные атрибуты (по `ATTRIBUTES[...]['column']`) и связи по внешнему ключу (`provider` → `provider_id`:
+ * Поток: присланные атрибуты (по колонке из описания атрибута, `getAttribute()->column`) и связи по внешнему ключу (`provider` → `provider_id`:
  * id цели, `null` → NULL) → строка. В строке только присланное: присутствие ключа, а не значение, решает, что колонку
  * трогать. Значение атрибута идёт в его колонку как есть. Остальные аргументы `getRow()` (вставка или изменение,
  * id, колонки связи с родителем) — контекст для ручной десериализации; раскладке по описанию они не нужны.
@@ -32,7 +32,7 @@ use LogicException;
  * руками, он бросает `LogicException` в конструкторе — разложить по описанию ресурс, который строит строку сам,
  * значило бы молча записать не то.
  *
- * Составной атрибут (`columns`) по описанию не разложить — `LogicException`: такому ресурсу нужен
+ * Составной атрибут (список колонок в `column`) по описанию не разложить — `LogicException`: такому ресурсу нужен
  * `DeserializeInterface` (или `mode` READ у атрибута, тогда его отклонит парсер). Вход проверен парсером; неизвестный
  * атрибут или связь не по внешнему ключу — `LogicException`.
  */
@@ -42,7 +42,7 @@ readonly class ResourceDeserializer
      * @throws LogicException если ресурс не подходит этому классу (см. `prepare()`)
      */
     public function __construct(
-        protected Resource $resource,
+        protected AbstractResource $resource,
     ) {
         $this->prepare();
     }
@@ -78,15 +78,14 @@ readonly class ResourceDeserializer
         $class = $resource::class;
         $row = [];
         foreach ($attributes as $name => $value) {
-            /** @var array<string, mixed> $attribute */
-            $attribute = $resource::ATTRIBUTES[$name]
+            $attribute = $resource::getAttribute($name)
                 ?? throw new LogicException("{$class}: unknown attribute {$name}");
-            if (isset($attribute['columns'])) {
+            if ($attribute->isComposite()) {
                 throw new LogicException(
                     "{$class}: composite attribute {$name} can not be written without " . DeserializeInterface::class,
                 );
             }
-            $row[(string) ($attribute['column'] ?? $name)] = $value;
+            $row[$attribute->column ?? $name] = $value;
         }
         foreach ($references as $name => $target) {
             $foreign = $resource::getForeignRelationship($name)

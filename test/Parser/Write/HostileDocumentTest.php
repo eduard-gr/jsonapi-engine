@@ -328,7 +328,7 @@ final class HostileDocumentTest extends TestCase
         // Составной атрибут `price` разбирает `deserialize()` ресурса: объект в значении — его дело
         $update = new WriteDocumentParser()->update(
             document: ['data' => [
-                'type' => PricedCertificateResource::TYPE,
+                'type' => PricedCertificateResource::getType(),
                 'id' => '1',
                 'attributes' => ['price' => ['amount' => '10.00', 'currency' => 'EUR']],
             ]],

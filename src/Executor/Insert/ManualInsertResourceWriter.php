@@ -7,7 +7,7 @@ namespace Ggs\JsonApiEngine\Executor\Insert;
 use Ggs\JsonApiEngine\Executor\PushExecutorInterface;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
 use LogicException;
 
@@ -25,7 +25,7 @@ use LogicException;
  * `Resource\InvalidAttributeException` из метода узел не перехватывает: в ошибку 400 её превращает
  * `WriteOperationWriter` над ним, как у `deserialize()`.
  *
- * Ресурс — экземпляр (из контейнера зависимостей или созданный руками). Ресурс без `INSERT` в `METHODS` —
+ * Ресурс — экземпляр (из контейнера зависимостей или созданный руками). Ресурс без `INSERT` в `getMethods()` —
  * `LogicException` в конструкторе.
  *
  * Узел плана — `Plan\Insert\ManualInsertResourceNode`: его ставит `Plan\Write\WritePlanner` для ресурса с
@@ -35,9 +35,9 @@ use LogicException;
 final readonly class ManualInsertResourceWriter implements PushExecutorInterface
 {
     public function __construct(
-        private Resource&InsertInterface $resource,
+        private AbstractResource&InsertInterface $resource,
     ) {
-        if (!$resource::isMethodAllowed(Resource::INSERT)) {
+        if (!$resource::isMethodAllowed(AbstractResource::INSERT)) {
             throw new LogicException($resource::class . ' does not allow INSERT');
         }
     }

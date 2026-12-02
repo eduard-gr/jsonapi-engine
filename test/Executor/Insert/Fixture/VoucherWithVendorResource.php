@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Executor\Insert\Fixture;
 
 use Ggs\JsonApiEngine\Model\LeftJoin;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * Ресурс для OptionalParentTest, где необязательная сторона модели — родитель: `LeftJoin(vouchers, vendors,
@@ -13,21 +14,22 @@ use Ggs\JsonApiEngine\Resource;
  * обёрнута в `InsertOptionalEntityNode`) вставляется первой, а её ключ уходит ваучеру колонкой связи. Без атрибутов
  * продавца `vendors` пропускается, и `vendor_id` остаётся NULL.
  */
-final class VoucherWithVendorResource extends Resource
+#[ResourceAttribute('id', column: VouchersEntity::ID)]
+#[ResourceAttribute('code', column: VouchersEntity::CODE)]
+#[ResourceAttribute('vendor_title', column: VendorsEntity::TITLE, nullable: true)]
+final class VoucherWithVendorResource extends AbstractResource
 {
-    public const string TYPE = 'voucher';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'voucher';
+    }
 
-    public const int METHODS = self::INSERT;
-
-    public const string ID = 'id';
-    public const string CODE = 'code';
-    public const string VENDOR_TITLE = 'vendor_title';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => VouchersEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CODE => ['column' => VouchersEntity::CODE, 'type' => self::STRING],
-        self::VENDOR_TITLE => ['column' => VendorsEntity::TITLE, 'type' => self::STRING, 'nullable' => true],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT;
+    }
 
     #[\Override]
     public static function getRelationships(): array

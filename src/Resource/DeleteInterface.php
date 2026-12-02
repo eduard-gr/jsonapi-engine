@@ -8,18 +8,18 @@ use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 
 /**
  * Ручное удаление: ресурс сам удаляет свою модель — метод `delete()` вместо записи движка. Реализуют наследники
- * `Resource`; пара к `InsertInterface` (вставка) и `UpdateInterface` (изменение).
+ * `AbstractResource`; пара к `InsertInterface` (вставка) и `UpdateInterface` (изменение).
  *
  * Интерфейс и есть признак: для такого ресурса движок DELETE не выполняет — он передаёт операцию в `delete()`, а
  * метод вызывает код приложения (UseCase), который делает всё сам (в том числе «мягкое» удаление, если оно нужно
  * приложению). Выбор делает план: `Plan\Write\WritePlanner` смотрит на класс ресурса и ставит в ветвь `remove`
  * места `Plan\Delete\ManualDeleteResourceNode` вместо `DeleteEntityNode`, `Executor\Write\WriterBuilder` строит по
  * нему `Executor\Delete\ManualDeleteResourceWriter`. Вид источника ресурса не важен: у ресурса над чужим источником
- * `DeleteForeignDataInterface` не требуется. Метод `delete()` без интерфейса никто не вызовет (`Resource::validate()`
+ * `DeleteForeignDataInterface` не требуется. Метод `delete()` без интерфейса никто не вызовет (`AbstractResource::validate()`
  * считает это ошибкой).
  *
- * Разрешений интерфейс не даёт: можно ли ресурс удалять, говорит бит `DELETE` в `Resource::METHODS` — парсер
- * проверяет его до вызова. Интерфейс без этого бита — ошибка `Resource::validate()`.
+ * Разрешений интерфейс не даёт: можно ли ресурс удалять, говорит бит `DELETE` в `AbstractResource::getMethods()` — парсер
+ * проверяет его до вызова. Интерфейс без этого бита — ошибка `AbstractResource::validate()`.
  *
  * Что берёт на себя ресурс, когда удаляет себя сам (движок этого не делает и не проверяет):
  *  - все таблицы модели и постоянные колонки (`FIXED`), потомков — сам или каскадом базы;

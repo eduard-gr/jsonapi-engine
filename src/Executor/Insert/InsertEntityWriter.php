@@ -27,7 +27,7 @@ use sad_spirit\pg_builder\Values;
  * строку необязательной части модели.
  *
  * Поток: строка + `$link` → свои колонки → `INSERT INTO <table> (…) VALUES (…) RETURNING <pk>` → ключи: записанные
- * колонки и первичный ключ, по именам колонок сущности (ключам `COLUMNS`).
+ * колонки и первичный ключ, по именам колонок сущности (`getColumns()`).
  *
  * Свои колонки — колонки модели этой таблицы из строки (`$columns`, их даёт `InsertPlanner::getEntities()` по
  * `ModelTree::getColumnTable()`) и колонки связи из `$link`, которые есть в сущности. Пишутся только присланные колонки:
@@ -65,7 +65,7 @@ final readonly class InsertEntityWriter implements EntityWriterInterface
         /** @var array<string, mixed> $values */
         $values = [
             ...array_intersect_key($row, array_flip($this->columns)),
-            ...array_intersect_key($link, $entity::COLUMNS),
+            ...array_intersect_key($link, $entity::getColumns()),
             // Постоянные колонки сущности (`FIXED`): значение из описания, клиент его не присылает
             ...$entity::getFixedValues(),
         ];

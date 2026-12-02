@@ -5,29 +5,34 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Plan\Select\Fixture;
 
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\OneToMany;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * `group` над чужим источником `ForeignGroupsSource` — родитель сертификатов из таблицы.
  */
-final class ForeignGroupResource extends Resource
+#[ResourceAttribute('id', column: ForeignGroupsSource::ID)]
+#[ResourceAttribute('name', column: ForeignGroupsSource::NAME)]
+final class ForeignGroupResource extends AbstractResource
 {
-    public const string TYPE = 'group';
-    public const string ID = 'id';
-    public const string NAME = 'name';
-    public const string CERTIFICATES = 'certificates';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'group';
+    }
 
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => ForeignGroupsSource::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::NAME => ['column' => ForeignGroupsSource::NAME, 'type' => self::STRING],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     #[\Override]
     public static function getRelationships(): array
     {
         return [
-            self::CERTIFICATES => new OneToMany(
+            'certificates' => new OneToMany(
                 resource: ForeignCertificateResource::class,
                 relation: [ForeignGroupsSource::ID, CertificatesEntity::PROVIDER_ID],
             ),

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Write;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Узел плана записи: полная замена связи по владению `name` — удаление детей владельца, не названных в документе.
@@ -24,7 +24,7 @@ readonly class EntityReplaceNode
 {
     /**
      * @param array{0: string, 1: string} $relation       [колонка владельца, колонка ребёнка]
-     * @param class-string<Resource>      $child_resource
+     * @param class-string<AbstractResource>      $child_resource
      */
     public function __construct(
         public string $name,

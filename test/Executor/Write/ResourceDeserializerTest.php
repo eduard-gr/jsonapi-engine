@@ -28,7 +28,7 @@ require_once __DIR__ . '/../../../example/db/connection.php';
 /**
  * Десериализация — строка «колонка модели → значение» из данных операции: по описанию ресурса
  * (`ResourceDeserializer`) и методом `deserialize()` ресурса (`ManualResourceDeserializer`, интерфейс
- * `DeserializeInterface`); выбор между ними в `WriterBuilder`; правила `Resource::validate()` для составного атрибута.
+ * `DeserializeInterface`); выбор между ними в `WriterBuilder`; правила `AbstractResource::validate()` для составного атрибута.
  */
 final class ResourceDeserializerTest extends TestCase
 {
@@ -98,7 +98,7 @@ final class ResourceDeserializerTest extends TestCase
         $pdo = getPDO();
         $root = new WriteDocumentParser()->update(
             document: ['data' => [
-                'type' => PricedCertificateResource::TYPE,
+                'type' => PricedCertificateResource::getType(),
                 'id' => '1',
                 'attributes' => ['price' => 'abc'],
             ]],
@@ -185,7 +185,7 @@ final class ResourceDeserializerTest extends TestCase
         $pdo = getPDO();
         $root = new WriteDocumentParser()->update(
             document: ['data' => [
-                'type' => PricedCertificateResource::TYPE,
+                'type' => PricedCertificateResource::getType(),
                 'id' => '1',
                 'attributes' => ['price' => ['amount' => '777.00', 'currency' => 'EUR']],
             ]],
@@ -229,7 +229,7 @@ final class ResourceDeserializerTest extends TestCase
         } catch (LogicException $exception) {
             // без SerializeInterface составной атрибут не прочитать, без DeserializeInterface и без mode READ — не записать
             self::assertStringContainsString('attribute validity: composite attribute requires ' . SerializeInterface::class, $exception->getMessage());
-            self::assertStringContainsString("attribute validity: composite attribute can not be written, declare 'mode' => self::READ", $exception->getMessage());
+            self::assertStringContainsString("attribute validity: composite attribute can not be written, declare mode: self::READ", $exception->getMessage());
         }
     }
 

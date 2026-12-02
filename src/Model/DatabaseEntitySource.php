@@ -8,11 +8,13 @@ namespace Ggs\JsonApiEngine\Model;
  * Базовый класс сущности — описания одной таблицы БД, из которых `getModel()` собирает модель данных. Сущность —
  * источник (`DataSource`), данные которого лежат в таблице: к описанию колонок она добавляет таблицу и имена колонок в БД.
  *
- * Наследник объявляет только константы: `TABLE`, по строковой константе на каждую колонку (значение — имя
- * колонки сущности) и `COLUMNS` — карту `имя колонки сущности => описание`. Имя колонки сущности — это
- * колонка модели, которая подключает таблицу; колонка таблицы в БД задаётся `column`, если отличается.
+ * Наследник объявляет только константы: `TABLE` и по строковой константе на каждую колонку (значение — имя
+ * колонки сущности) с её описанием над ней: `#[EntityAttribute(type: self::STRING)]` (см. `EntityAttribute`,
+ * `DataSource::getColumns()`). Имя колонки сущности — это колонка модели, которая подключает таблицу; колонка
+ * таблицы в БД задаётся параметром `column`, если отличается. Вторая запись — константа `COLUMNS` (карта
+ * `имя колонки сущности => описание`) вместо атрибутов.
  *
- * Постоянная колонка: `'mode' => self::FIXED` и `'value' => <значение>` (только вместе). Сущность с ней — это не
+ * Постоянная колонка: `mode: self::READ | self::FIXED` и `value: <значение>` (только вместе). Сущность с ней — это не
  * вся таблица, а её строки с этим значением: одна таблица на несколько видов записей, вид — константа
  * (`user_components.component_id = 70`). Клиент значение не присылает и не меняет, подставляет его движок:
  *  - чтение — вместо таблицы в `FROM` стоит подзапрос `(select * from <таблица> where <колонка> = <значение>)`
@@ -44,11 +46,11 @@ abstract class DatabaseEntitySource extends DataSource
      */
     public static function getColumn(string $name): string
     {
-        return static::COLUMNS[$name]['column'] ?? $name;
+        return static::getColumns()[$name]['column'] ?? $name;
     }
 
     /**
-     * Постоянные колонки сущности: колонка → значение (`'mode' => self::FIXED`, `'value' => …`). Пусто — у сущности
+     * Постоянные колонки сущности: колонка → значение (`mode` с `FIXED`, `value`). Пусто — у сущности
      * их нет. По ним движок ограничивает строки таблицы (см. описание класса).
      *
      * @return array<string, int|float|string|bool>
@@ -56,7 +58,7 @@ abstract class DatabaseEntitySource extends DataSource
     public static function getFixedValues(): array
     {
         $values = [];
-        foreach (static::COLUMNS as $name => $description) {
+        foreach (static::getColumns() as $name => $description) {
             if ((($description['mode'] ?? 0) & self::FIXED) !== 0) {
                 $values[$name] = $description['value'];
             }
@@ -76,7 +78,7 @@ abstract class DatabaseEntitySource extends DataSource
         if (static::TABLE === '') {
             $errors[] = 'TABLE must be a non-empty string';
         }
-        foreach (static::COLUMNS as $name => $description) {
+        foreach (static::getColumns() as $name => $description) {
             if (!\is_array($description)) {
                 continue;
             }

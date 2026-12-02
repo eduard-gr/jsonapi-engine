@@ -36,7 +36,7 @@ if (isset($link[$primary]) && (int) $link[$primary] !== $id) {
 
 // DeleteEntityWriter::push()
 foreach ($link as $column => $value) {
-    if (!isset($entity::COLUMNS[$column])) {
+    if (!isset($entity::getColumns()[$column])) {
         throw new LogicException("{$entity}: link column {$column} is not in the main table");
     }
     …

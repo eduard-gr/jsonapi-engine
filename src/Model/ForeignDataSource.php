@@ -8,7 +8,7 @@ namespace Ggs\JsonApiEngine\Model;
  * Чужой источник данных: читает и пишет своим кодом, таблицы движок не знает. Пара к `DatabaseEntitySource`
  * (источник в базе, SQL строит движок); оба — виды `DataSource`.
  *
- * Наследник объявляет табличную структуру, как любой `DataSource` (константы колонок и `COLUMNS`), а операции —
+ * Наследник объявляет табличную структуру, как любой `DataSource` (константы колонок с `#[EntityAttribute]`), а операции —
  * методами экземпляра через интерфейсы: чтение — `SelectForeignDataInterface`, запись —
  * `InsertForeignDataInterface`, `UpdateForeignDataInterface`, `DeleteForeignDataInterface` (все здесь же, в
  * `src/Model`). Реализованный интерфейс — знак, что операция поддержана. Объект источника создаёт

@@ -7,38 +7,38 @@ namespace Ggs\JsonApiEngine\Example\Resource;
 use Ggs\JsonApiEngine\Example\Entity\DomainLogsEntity;
 use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
 use Ggs\JsonApiEngine\Resource\OneToMany;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * `domain`: таблица `domains` (QUERY2). Связь `logs` (1:N).
  *
- * Можно создавать (`METHODS`: `INSERT`): вставку см. `Executor\Insert\InsertResourceWriter`; изменять и удалять
+ * Можно создавать (`getMethods()`: `INSERT`): вставку см. `Executor\Insert\InsertResourceWriter`; изменять и удалять
  * (`UPDATE`, `DELETE`).
  */
-final class DomainResource extends Resource
+#[ResourceAttribute('id', column: DomainsEntity::ID)]
+#[ResourceAttribute('domain_name', column: DomainsEntity::DOMAIN_NAME)]
+#[ResourceAttribute('is_primary', column: DomainsEntity::IS_PRIMARY)]
+#[ResourceAttribute('created_at', column: DomainsEntity::CREATED_AT)]
+final class DomainResource extends AbstractResource
 {
-    public const string TYPE = 'domain';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'domain';
+    }
 
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-
-    public const string ID = 'id';
-    public const string DOMAIN_NAME = 'domain_name';
-    public const string IS_PRIMARY = 'is_primary';
-    public const string CREATED_AT = 'created_at';
-    public const string LOGS = 'logs';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => DomainsEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::DOMAIN_NAME => ['column' => DomainsEntity::DOMAIN_NAME, 'type' => self::STRING],
-        self::IS_PRIMARY => ['column' => DomainsEntity::IS_PRIMARY, 'type' => self::BOOL],
-        self::CREATED_AT => ['column' => DomainsEntity::CREATED_AT, 'type' => self::DATETIME],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     public static function getRelationships(): array
     {
         return [
             // QUERY3: MergeNestJoinReader `logs`
-            self::LOGS => new OneToMany(
+            'logs' => new OneToMany(
                 resource: LogResource::class,
                 relation: [DomainsEntity::ID, DomainLogsEntity::DOMAIN_ID],
             ),

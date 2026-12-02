@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Resource;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Описание связи между ресурсами: какой ресурс подключается к ресурсу-владельцу и по какому ключу.
@@ -14,7 +14,7 @@ use Ggs\JsonApiEngine\Resource;
  *
  * Ключ — `relation`: `[колонка владельца, колонка ресурса resource]`. Ресурсы объединяются по равенству этих
  * колонок: строка ресурса принадлежит строке владельца, если `владелец.relation[0] = ресурс.relation[1]`.
- * Колонки — колонки ресурсов (ключи `COLUMNS` сущностей их моделей, обычно константы сущностей), а не имена
+ * Колонки — колонки ресурсов (колонки сущностей их моделей, константы сущностей), а не имена
  * атрибутов в API; обе — целые числа (`INT`), потому что ключи сравнивает и PHP (хеш-таблицы, слияние потоков).
  *
  * Вид связи (класс-наследник) говорит, сколько строк на каждой стороне и на какой стороне лежит ключ, а от этого
@@ -31,29 +31,29 @@ use Ggs\JsonApiEngine\Resource;
  *    Ресурс читается отдельным SQL-запросом: `HashNestJoinReader` или `MergeNestJoinReader`.
  *
  * Обязательность (`required`) — маска операций записи владельца, в которых связь должна быть прислана непустой:
- * `Resource::INSERT` — у каждого нового владельца (корень POST и новый ресурс по `lid`), `Resource::UPDATE` — в
+ * `AbstractResource::INSERT` — у каждого нового владельца (корень POST и новый ресурс по `lid`), `AbstractResource::UPDATE` — в
  * каждом изменении владельца (корень PATCH и ребёнок `{id}` с ресурсом в `included`):
- * `new OneToMany(resource: …, relation: …, required: Resource::INSERT)`. Непустая — связь «к одному» не `null`,
+ * `new OneToMany(resource: …, relation: …, required: AbstractResource::INSERT)`. Непустая — связь «к одному» не `null`,
  * у связи «ко многим» после запроса остаётся хотя бы один названный ребёнок (элементы с `meta.op: remove` не в
  * счёт). Проверяет `Parser\Write\WriteDocumentParser` по форме документа, до первого запроса (400); после создания
  * владельца правило с одним `INSERT` не действует — детей можно удалить. Обязательной бывает только связь, которую
  * пишут через владельца: по внешнему ключу или по владению (`OneToMany`/`OneToOne` от его первичного ключа). То же
- * у атрибута — ключ `required` в `Resource::ATTRIBUTES`.
+ * у атрибута — параметр `required` в `#[ResourceAttribute]`.
  *
  * Связь сама ничего не выполняет: план строят руками (`example/document.php`), планировщика пока нет.
  *
  * В дереве запроса вид связи — строка `one-to-one`, `many-to-one` или `one-to-many`
  * (`QueryParser::relationshipType()`).
- * `Resource::validate()` проверяет имя связи, что `resource` — наследник `Resource`, что колонки `relation` есть
+ * `AbstractResource::validate()` проверяет имя связи, что `resource` — наследник `AbstractResource`, что колонки `relation` есть
  * в моделях и имеют тип `INT`, и уникальность колонки ресурса у `OneToOne`.
  */
 abstract readonly class Relationship
 {
     /**
-     * @param class-string<Resource> $resource ресурс на другой стороне связи
+     * @param class-string<AbstractResource> $resource ресурс на другой стороне связи
      * @param list<string>           $relation [колонка владельца, колонка ресурса resource]
-     * @param int                    $required когда клиент обязан прислать связь непустой: маска `Resource::INSERT`
-     *                                         и `Resource::UPDATE`; `0` — никогда (см. выше)
+     * @param int                    $required когда клиент обязан прислать связь непустой: маска `AbstractResource::INSERT`
+     *                                         и `AbstractResource::UPDATE`; `0` — никогда (см. выше)
      */
     public function __construct(
         public string $resource,

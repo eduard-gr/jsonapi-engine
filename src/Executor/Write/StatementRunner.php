@@ -16,7 +16,10 @@ use sad_spirit\pg_builder\Statement;
  *
  * Поток: запрос pg_builder + именованные параметры → текст SQL → `prepare()`, `bindValue()` с типом по PHP (как в
  * `EntityScanReader`: `execute($array)` отправил бы `false` как `''`) → строки результата. Выполненный запрос с
- * параметрами и результатом (или текстом ошибки базы) пишется в `error_log()` (отладка, как у `InsertEntityWriter`).
+ * результатом (или кодом SQLSTATE ошибки базы) пишется в `error_log()` (отладка). Значения параметров в лог не
+ * попадают: это данные клиента (пароли, персональные данные), в тексте запроса от них только имена `:параметров`;
+ * по той же причине у ошибки пишется код, а не текст — PostgreSQL повторяет в нём значения. Результат — строки
+ * запроса: исполнители записи возвращают в них только ключи.
  *
  * Значения параметров — скаляры и `null`. Сам исполнитель тип не проверяет: массив `bindValue()` привёл бы к строке
  * `Array` с предупреждением PHP «Array to string conversion». Из документа клиента массив сюда не доходит —
@@ -61,7 +64,8 @@ final class StatementRunner
         try {
             $prepared->execute();
         } catch (PDOException $exception) {
-            error_log("{$sql}\n    " . (string) json_encode($parameters) . " → {$exception->getMessage()}");
+            // SQLSTATE, а не текст ошибки: PostgreSQL повторяет в тексте значения (`Key (name)=(…) already exists`)
+            error_log("{$sql}\n    → SQLSTATE {$exception->getCode()}");
 
             throw WriteConstraintException::of(exception: $exception, is_delete: $statement instanceof Delete)
                 ?? $exception;
@@ -69,7 +73,7 @@ final class StatementRunner
         /** @var list<array<string, mixed>> $rows */
         $rows = $prepared->columnCount() > 0 ? $prepared->fetchAll(PDO::FETCH_ASSOC) : [];
         $result = $prepared->columnCount() > 0 ? (string) json_encode($rows) : "{$prepared->rowCount()} rows";
-        error_log("{$sql}\n    " . (string) json_encode($parameters) . " → {$result}");
+        error_log("{$sql}\n    → {$result}");
 
         return $rows;
     }

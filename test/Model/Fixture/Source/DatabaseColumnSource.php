@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Model\Fixture\Source;
 
 use Ggs\JsonApiEngine\Model\DataSource;
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Model\ForeignDataSource;
 
 /**
@@ -12,9 +13,6 @@ use Ggs\JsonApiEngine\Model\ForeignDataSource;
  */
 final class DatabaseColumnSource extends ForeignDataSource
 {
+    #[EntityAttribute(type: self::INT, column: 'source_id', constraint: self::PRIMARY)]
     public const string ID = 'id';
-
-    public const array COLUMNS = [
-        self::ID => ['column' => 'source_id', 'type' => self::INT, 'constraint' => self::PRIMARY],
-    ];
 }

@@ -28,7 +28,7 @@ use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use LogicException;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -38,7 +38,7 @@ require_once __DIR__ . '/../../../example/db/connection.php';
 /**
  * Исполнители вставки на SQLite базе example/db (каждый тест — в транзакции с откатом): дерево, собранное руками,
  * совпадает с деревом по плану и даёт связанным ресурсам ключ владельца; модель из двух таблиц разворачивается в
- * InsertEntityJoinWriter, пустая LEFT-сторона пропускается; ресурс без POST в METHODS и чужая операция не принимаются.
+ * InsertEntityJoinWriter, пустая LEFT-сторона пропускается; ресурс без `INSERT` в `getMethods()` и чужая операция не принимаются.
  */
 final class InsertWriterTest extends TestCase
 {
@@ -201,7 +201,7 @@ final class InsertWriterTest extends TestCase
     /**
      * Место ресурса с одной ветвью вставки.
      *
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     private function getPlace(string $resource): PushExecutorInterface
     {
@@ -221,7 +221,7 @@ final class InsertWriterTest extends TestCase
     }
 
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     private function getEntities(string $resource): EntityWriterInterface
     {

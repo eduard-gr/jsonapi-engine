@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Insert;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
 
 /**
@@ -19,13 +19,13 @@ use Ggs\JsonApiEngine\Resource\InsertInterface;
  * Ставит `Plan\Write\WritePlanner` — для ресурса, чей класс реализует `InsertInterface`, вместо `InsertResourceNode`;
  * `Executor\Write\WriterBuilder` отображает узел в исполнителя с объектом ресурса из контейнера зависимостей.
  *
- * Неизменяемый, без состояния. Что ресурс реализует `InsertInterface` и разрешает `INSERT` (`Resource::METHODS`), узел
+ * Неизменяемый, без состояния. Что ресурс реализует `InsertInterface` и разрешает `INSERT` (`AbstractResource::getMethods()`), узел
  * не проверяет — это делает планировщик.
  */
 final readonly class ManualInsertResourceNode
 {
     /**
-     * @param class-string<Resource&InsertInterface> $resource
+     * @param class-string<AbstractResource&InsertInterface> $resource
      */
     public function __construct(
         public string $resource,

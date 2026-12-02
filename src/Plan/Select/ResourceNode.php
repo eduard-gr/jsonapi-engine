@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Plan\Select;
 
 use Ggs\JsonApiEngine\Parser\QueryParser;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Ресурс из дерева запроса — таблица ресурса, лист плана. Входов нет.
@@ -41,7 +41,7 @@ final class ResourceNode
      * Значения по умолчанию ([]) означают «нет»: ресурс без запрошенных полей, фильтров и сортировки.
      * Так удобно создавать узел в тестах только с resource: new ResourceNode(resource: DetailResource::class).
      *
-     * @param class-string<Resource> $resource класс ресурса; его модель данных (getModel()) даёт FROM этого
+     * @param class-string<AbstractResource> $resource класс ресурса; его модель данных (getModel()) даёт FROM этого
      *                                         ресурса — одну таблицу или соединение таблиц
      * @param list<string>           $fields   атрибуты ресурса, запрошенные клиентом (fields дерева запроса)
      * @param list<TreeFilter>       $filters  фильтры ресурса из дерева запроса в том виде, в каком их дал

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\FixedColumn\Fixture;
 
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 
 /**
  * Профили — обычная таблица для FixedColumnTest.
@@ -12,11 +13,10 @@ use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 final class ProfilesEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'profiles';
-    public const string ID = 'id';
-    public const string LOGIN = 'login';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::LOGIN => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
+    public const string ID = 'id';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string LOGIN = 'login';
 }

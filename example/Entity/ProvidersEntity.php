@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Example\Entity;
 
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 
 /**
  * Таблица `providers`: справочник провайдеров, у сертификата один провайдер (N:1 от `certificates`).
@@ -13,15 +14,15 @@ final class ProvidersEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'providers';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string NAME = 'name';
-    public const string WEBSITE = 'website';
-    public const string CREATED_AT = 'created_at';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::NAME => ['type' => self::STRING, 'unique' => true],
-        self::WEBSITE => ['type' => self::STRING, 'nullable' => true],
-        self::CREATED_AT => ['type' => self::DATETIME],
-    ];
+    #[EntityAttribute(type: self::STRING, unique: true)]
+    public const string NAME = 'name';
+
+    #[EntityAttribute(type: self::STRING, nullable: true)]
+    public const string WEBSITE = 'website';
+
+    #[EntityAttribute(type: self::DATETIME)]
+    public const string CREATED_AT = 'created_at';
 }

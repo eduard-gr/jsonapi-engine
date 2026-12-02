@@ -6,7 +6,7 @@ namespace Ggs\JsonApiEngine\Parser\Write;
 
 use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\ResourceNotFoundException;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\OneToMany;
@@ -33,7 +33,7 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  *
  * Три входа, общее ядро (`included`, `lid`, атрибуты, связи):
  *  - `insert()` — POST: `data` — ресурс или список ресурсов, каждый — новый корень (`InsertOperation`, метод `INSERT` в
- *    `Resource::METHODS`, иначе 403): `type` — ресурс точки входа (иначе 409), `id` нет (клиентский id не поддерживается — 403), `lid` не
+ *    `AbstractResource::getMethods()`, иначе 403): `type` — ресурс точки входа (иначе 409), `id` нет (клиентский id не поддерживается — 403), `lid` не
  *    обязателен; возвращает список корней. Ответ: один ресурс — `201` + `Location` + `{data: {type, id}}`; список —
  *    `201` без `Location`, `data` — идентификаторы в порядке запроса. Вложенный маршрут
  *    (`POST /certificates/1/domains`) — не дело парсера: родитель — `EntityRouteParentNode` плана, id — у исполнителя
@@ -47,11 +47,11 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  * `""` на корень, вызывающий передаёт результат `json_decode()` как есть); форма `attributes`/`relationships` (объекты), атрибут известен,
  * не первичный ключ, не `mode` READ, `null` только у `nullable`; связь известна и у неё есть `data`; по внешнему
  * ключу — `{type, id}` нужного типа или null; по владению — to-many (список) и to-one (ресурс или null); тип и
- * `meta.op` элементов; методы ресурсов (`Resource::METHODS`, 403): вставка — `INSERT`, изменение (корень PATCH, ребёнок `{id}` +
+ * `meta.op` элементов; методы ресурсов (`AbstractResource::getMethods()`, 403): вставка — `INSERT`, изменение (корень PATCH, ребёнок `{id}` +
  * included; изменение связи по внешнему ключу — изменение владельца) — `UPDATE`, удаление, полная замена to-many
  * и замена to-one (`lid`, `null`) — `DELETE` у цели (по форме документа); у нового ресурса — только новые дети;
  * повторы; каждый ресурс `included` использован ровно один раз (дерево, циклов нет); обязательные атрибуты и связи
- * каждого ресурса по его операции (`required` — маска `Resource::INSERT`/`UPDATE`, см. `checkRequired()`). Ошибки —
+ * каждого ресурса по его операции (`required` — маска `AbstractResource::INSERT`/`UPDATE`, см. `checkRequired()`). Ошибки —
  * `InvalidDocumentException` 400/403/409 с JSON Pointer.
  *
  * Правило области запроса: создаются только корень и его потомки по владению; связи по внешнему ключу — только на
@@ -94,7 +94,7 @@ final class WriteDocumentParser
      * (`POST /certificates/1/domains`) парсер не знает: это `EntityRouteParentNode` плана и id из маршрута у исполнителя.
      *
      * @param mixed                  $document тело запроса после `json_decode(…, true)`; не объект — 400
-     * @param class-string<Resource> $resource ресурс точки входа (`POST /certificates` → CertificateResource)
+     * @param class-string<AbstractResource> $resource ресурс точки входа (`POST /certificates` → CertificateResource)
      * @return list<InsertOperation> корни дерева операций в порядке `data`
      * @throws InvalidDocumentException
      */
@@ -163,11 +163,11 @@ final class WriteDocumentParser
 
     /**
      * DELETE `/certificates/{id}`: тела нет (документ JSON:API у DELETE не передаётся) — только проверка метода и
-     * корень `DeleteOperation`. У ресурса нет `DELETE` в `METHODS` — 403 без указателя (документа нет); id не в
+     * корень `DeleteOperation`. У ресурса нет `DELETE` в `getMethods()` — 403 без указателя (документа нет); id не в
      * канонической записи (`isCanonicalId()`) — `ResourceNotFoundException` (такого ресурса быть не может). Что удаляется вместе с ресурсом, решает база
-     * (каскад, см. `DeleteEntityWriter`); `METHODS` потомков не проверяется.
+     * (каскад, см. `DeleteEntityWriter`); `getMethods()` потомков не проверяется.
      *
-     * @param class-string<Resource> $resource ресурс точки входа
+     * @param class-string<AbstractResource> $resource ресурс точки входа
      * @param string                 $id       id из маршрута
      * @throws InvalidDocumentException
      * @throws ResourceNotFoundException
@@ -181,7 +181,7 @@ final class WriteDocumentParser
                 value: $id,
             );
         }
-        if (!$resource::isMethodAllowed(Resource::DELETE)) {
+        if (!$resource::isMethodAllowed(AbstractResource::DELETE)) {
             throw new InvalidDocumentException(
                 status: '403',
                 pointer: null,
@@ -203,7 +203,7 @@ final class WriteDocumentParser
      * `delete()`.
      *
      * @param mixed                  $document тело запроса после `json_decode(…, true)`; не объект — 400
-     * @param class-string<Resource> $resource ресурс точки входа (`PATCH /certificates/{id}` → CertificateResource)
+     * @param class-string<AbstractResource> $resource ресурс точки входа (`PATCH /certificates/{id}` → CertificateResource)
      * @param string                 $id       id из маршрута
      * @throws InvalidDocumentException
      * @throws ResourceNotFoundException
@@ -244,7 +244,7 @@ final class WriteDocumentParser
     }
 
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     private static function rootType(mixed $item, string $resource, string $pointer): void
     {
@@ -324,14 +324,14 @@ final class WriteDocumentParser
 
     /**
      * Новый ресурс места `$class` (корень POST или ресурс `included` с `lid`) → `InsertOperation`. У ресурса нет
-     * `INSERT` в `METHODS` — 403.
+     * `INSERT` в `getMethods()` — 403.
      *
-     * @param class-string<Resource> $class
+     * @param class-string<AbstractResource> $class
      */
     private function getInsertOperation(array $item, string $class, string $pointer): InsertOperation
     {
         self::type(item: $item, class: $class, pointer: $pointer);
-        if (!$class::isMethodAllowed(Resource::INSERT)) {
+        if (!$class::isMethodAllowed(AbstractResource::INSERT)) {
             throw new InvalidDocumentException(
                 status: '403',
                 pointer: $pointer,
@@ -355,14 +355,14 @@ final class WriteDocumentParser
 
     /**
      * Существующий ресурс места `$class` (корень PATCH или ресурс `included` с `id`) → `UpdateOperation`. У ресурса нет
-     * `UPDATE` в `METHODS` — 403, даже если меняются только связи.
+     * `UPDATE` в `getMethods()` — 403, даже если меняются только связи.
      *
-     * @param class-string<Resource> $class
+     * @param class-string<AbstractResource> $class
      */
     private function getUpdateOperation(array $item, string $class, string $pointer): UpdateOperation
     {
         self::type(item: $item, class: $class, pointer: $pointer);
-        if (!$class::isMethodAllowed(Resource::UPDATE)) {
+        if (!$class::isMethodAllowed(AbstractResource::UPDATE)) {
             throw new InvalidDocumentException(
                 status: '403',
                 pointer: $pointer,
@@ -383,7 +383,7 @@ final class WriteDocumentParser
     }
 
     /**
-     * @param class-string<Resource> $class
+     * @param class-string<AbstractResource> $class
      */
     private static function type(array $item, string $class, string $pointer): void
     {
@@ -399,7 +399,7 @@ final class WriteDocumentParser
     /**
      * Данные ресурса места `$class`: присланные атрибуты, связи по внешнему ключу и разобранные связи по владению.
      *
-     * @param class-string<Resource> $class
+     * @param class-string<AbstractResource> $class
      * @param bool                   $owner_is_new ресурс вставляется: у его связей только новые дети и нет замены
      * @return array{
      *     attributes: array<string, mixed>,
@@ -426,14 +426,14 @@ final class WriteDocumentParser
         $own_values = is_a($class, DeserializeInterface::class, true)
             || is_a($class, $owner_is_new ? InsertInterface::class : UpdateInterface::class, true);
         foreach (array_keys($attributes) as $name) {
-            if (!isset($class::ATTRIBUTES[$name])) {
+            if ($class::getAttribute($name) === null) {
                 throw new InvalidDocumentException(
                     status: '400',
                     pointer: "{$pointer}/attributes/{$name}",
                     detail: "unknown attribute {$name} of {$class::getType()}",
                 );
             }
-            $read_only = (($class::ATTRIBUTES[$name]['mode'] ?? Resource::READ_WRITE) & Resource::WRITE) === 0;
+            $read_only = (($class::getAttribute($name)?->mode ?? AbstractResource::READ_WRITE) & AbstractResource::WRITE) === 0;
             if ($name === $class::getPrimaryAttribute() || $read_only) {
                 throw new InvalidDocumentException(
                     status: '400',
@@ -450,7 +450,7 @@ final class WriteDocumentParser
                     detail: "attribute {$name} must be a string, a number, a boolean or null",
                 );
             }
-            if ($attributes[$name] === null && !($class::ATTRIBUTES[$name]['nullable'] ?? false)) {
+            if ($attributes[$name] === null && !($class::getAttribute($name)?->nullable ?? false)) {
                 throw new InvalidDocumentException(
                     status: '400',
                     pointer: "{$pointer}/attributes/{$name}",
@@ -516,7 +516,7 @@ final class WriteDocumentParser
             item: $item,
             class: $class,
             pointer: $pointer,
-            method: $owner_is_new ? Resource::INSERT : Resource::UPDATE,
+            method: $owner_is_new ? AbstractResource::INSERT : AbstractResource::UPDATE,
             attributes: $attributes,
             references: $references,
             relationships: $relationships,
@@ -526,8 +526,8 @@ final class WriteDocumentParser
     }
 
     /**
-     * Обязательные атрибуты и связи ресурса для операции `$method` (`Resource::INSERT` — ресурс вставляется,
-     * `Resource::UPDATE` — изменяется): маска `required` атрибута (`Resource::ATTRIBUTES`) и связи
+     * Обязательные атрибуты и связи ресурса для операции `$method` (`AbstractResource::INSERT` — ресурс вставляется,
+     * `AbstractResource::UPDATE` — изменяется): маска `required` атрибута (`AbstractResource::getAttributes()`) и связи
      * (`Resource\Relationship::$required`).
      *
      * Атрибут должен быть в документе. У нового ресурса (`INSERT`) это должно быть значение: `null` отклоняется, даже
@@ -537,7 +537,7 @@ final class WriteDocumentParser
      * после запроса (удаляемые `meta.op: remove` не в счёт). Проверка по форме документа, без запросов в базу;
      * указатель ошибки — на ближайший существующий член документа.
      *
-     * @param class-string<Resource>                   $class
+     * @param class-string<AbstractResource>                   $class
      * @param array<string, mixed>                     $attributes
      * @param array<string, PersistentIdentity|null>   $references
      * @param array<string, RelationshipOperation>     $relationships
@@ -552,8 +552,8 @@ final class WriteDocumentParser
         array $references,
         array $relationships,
     ): void {
-        foreach ($class::ATTRIBUTES as $name => $attribute) {
-            if ((($attribute['required'] ?? 0) & $method) === 0) {
+        foreach ($class::getAttributeMap() as $name => $attribute) {
+            if (($attribute->required & $method) === 0) {
                 continue;
             }
             if (!array_key_exists($name, $attributes)) {
@@ -564,7 +564,7 @@ final class WriteDocumentParser
                 );
             }
             // У нового ресурса обязательный атрибут — это значение: `null` не годится, даже если атрибут `nullable`
-            if ($method === Resource::INSERT && $attributes[$name] === null) {
+            if ($method === AbstractResource::INSERT && $attributes[$name] === null) {
                 throw new InvalidDocumentException(
                     status: '400',
                     pointer: "{$pointer}/attributes/{$name}",
@@ -602,7 +602,7 @@ final class WriteDocumentParser
      * Связь по внешнему ключу: `{type, id}` нужного типа → цель, `null` → null (без связи). `lid` недопустим: цель —
      * только существующий ресурс.
      *
-     * @param class-string<Resource> $target
+     * @param class-string<AbstractResource> $target
      */
     private static function getReference(string $name, string $target, mixed $value, string $pointer): ?PersistentIdentity
     {
@@ -634,7 +634,7 @@ final class WriteDocumentParser
      * Список связи по владению → операции над детьми в порядке выполнения и признак полной замены. Правила — в
      * докблоке `RelationshipOperation`.
      *
-     * @param class-string<Resource> $target
+     * @param class-string<AbstractResource> $target
      */
     private function getChildren(string $target, mixed $value, string $pointer, bool $parent_is_new): RelationshipOperation
     {
@@ -813,7 +813,7 @@ final class WriteDocumentParser
      * `EntityReplaceWriter`, что и полная замена to-many: `DELETE … WHERE <колонка связи> = родитель` без названных id,
      * потом вставка (`WriteJoinWriter`).
      *
-     * @param class-string<Resource> $target
+     * @param class-string<AbstractResource> $target
      */
     private function getChild(string $target, mixed $value, string $pointer, bool $parent_is_new): RelationshipOperation
     {
@@ -923,13 +923,13 @@ final class WriteDocumentParser
     }
 
     /**
-     * Документ может удалить ресурсы цели связи — у цели должен быть `DELETE` в `METHODS`, иначе 403.
+     * Документ может удалить ресурсы цели связи — у цели должен быть `DELETE` в `getMethods()`, иначе 403.
      *
-     * @param class-string<Resource> $target
+     * @param class-string<AbstractResource> $target
      */
     private static function deletable(string $target, string $pointer, string $detail): void
     {
-        if (!$target::isMethodAllowed(Resource::DELETE)) {
+        if (!$target::isMethodAllowed(AbstractResource::DELETE)) {
             throw new InvalidDocumentException(
                 status: '403',
                 pointer: $pointer,

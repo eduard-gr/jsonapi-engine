@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Model\Fixture\Invalid;
 
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Model\InnerJoin;
 use Ggs\JsonApiEngine\Model\Join;
 use Ggs\JsonApiEngine\Model\LeftJoin;
@@ -20,45 +21,42 @@ final class ThingsEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'things';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string THING_ID = 'thing_id';
-    public const string ID = 'id';
-    public const string NAME = 'name';
 
-    public const array COLUMNS = [
-        self::THING_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::ID => ['type' => self::INT],
-        self::NAME => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::INT)]
+    public const string ID = 'id';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string NAME = 'name';
 }
 
 final class DetailsEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'details';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string DETAIL_ID = 'detail_id';
-    public const string THING_ID = 'thing_id';
-    public const string NAME = 'name';
-    public const string NOTE = 'note';
 
-    public const array COLUMNS = [
-        self::DETAIL_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::THING_ID => ['type' => self::INT],
-        self::NAME => ['type' => self::STRING],
-        self::NOTE => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::INT)]
+    public const string THING_ID = 'thing_id';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string NAME = 'name';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string NOTE = 'note';
 }
 
 final class NotesEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'notes';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string NOTE_ID = 'note_id';
-    public const string TEXT = 'text';
 
-    public const array COLUMNS = [
-        self::NOTE_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::TEXT => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::STRING)]
+    public const string TEXT = 'text';
 }
 
 /**
@@ -91,11 +89,8 @@ final class NoPrimaryEntity extends DatabaseEntitySource
 {
     public const string TABLE = '';
 
+    #[EntityAttribute(type: self::STRING)]
     public const string NAME = 'name';
-
-    public const array COLUMNS = [
-        self::NAME => ['type' => self::STRING],
-    ];
 }
 
 final class BadEntity extends DatabaseEntitySource

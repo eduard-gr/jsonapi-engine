@@ -7,8 +7,9 @@ namespace Ggs\JsonApiEngine\Model;
 /**
  * Проверка констант-имён: по строковой константе на каждое имя, значение — само имя.
  *
- * Общая для `DataSource` и его наследника `DatabaseEntitySource` (ключи `COLUMNS`) и описаний поверх источников (`Resource`: ключи
- * `ATTRIBUTES` и имена связей). Вызывается только из `validate()`, в тестах.
+ * Для `DataSource` и его наследника `DatabaseEntitySource` (имена колонок из `getColumns()`): константа с
+ * `#[EntityAttribute]` — колонка, строковая константа без него — ошибка. У ресурса (`AbstractResource`) констант
+ * имён нет: имя атрибута — первый аргумент `#[ResourceAttribute]`, имя связи — ключ `getRelationships()`. Вызывается только из `validate()`, в тестах.
  */
 trait NamedConstants
 {
@@ -17,7 +18,7 @@ trait NamedConstants
      * константа без имени — опечатка или остаток, имя без константы — на него не сослаться.
      *
      * @param array<string, string> $names  имя → что это (`column`, `attribute`, `relationship`) для сообщений
-     * @param list<string>          $except константы класса, которые не являются именами (`TABLE`, `TYPE`)
+     * @param list<string>          $except константы класса, которые не являются именами (`TABLE`)
      * @param string                $source где объявлены имена, для сообщений
      *
      * @return list<string> ошибки

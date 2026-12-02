@@ -10,7 +10,7 @@ use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use LogicException;
 use PDO;
 use sad_spirit\pg_builder\Delete;
@@ -42,7 +42,7 @@ readonly class EntityReplaceWriter implements PushExecutorInterface
 {
     /**
      * @param array{0: string, 1: string} $relation       [колонка владельца, колонка ребёнка]
-     * @param class-string<Resource>      $child_resource
+     * @param class-string<AbstractResource>      $child_resource
      */
     public function __construct(
         protected PDO $pdo,
@@ -65,7 +65,7 @@ readonly class EntityReplaceWriter implements PushExecutorInterface
 
         $entity = ModelTree::of($this->child_resource)->getRootEntity()
             ?? throw new LogicException("{$this->child_resource}: invalid model");
-        if (!isset($entity::COLUMNS[$this->relation[1]])) {
+        if (!isset($entity::getColumns()[$this->relation[1]])) {
             throw new LogicException("{$entity}: link column {$this->relation[1]} is not in the main table");
         }
         $listed = [];

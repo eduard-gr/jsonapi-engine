@@ -26,7 +26,7 @@ use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdatePlanner;
 use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
@@ -92,15 +92,15 @@ use LogicException;
  * вставка, изменение, поиск и удаление в одной связи — один узел места с четырьмя ветвями. План зависит от формы документа,
  * поэтому строится на каждый запрос, но значений (id, атрибутов) в нём нет: один план годится для любого запроса той
  * же формы. Циклов нет: дерево операций — дерево (это гарантирует парсер). Вход проверен парсером; несоответствие
- * (ресурс без `INSERT` в `METHODS` в ветви `add`, неизвестная связь) — LogicException.
+ * (ресурс без `INSERT` в `getMethods()` в ветви `add`, неизвестная связь) — LogicException.
  */
 final class WritePlanner
 {
     /**
-     * @param class-string<Resource>      $resource     ресурс точки входа
+     * @param class-string<AbstractResource>      $resource     ресурс точки входа
      * @param list<WriteOperation>        $roots        корни дерева операций: список из `insert()`, `[update()]`
      *                                                  или `[delete()]`
-     * @param class-string<Resource>|null $parent       родитель вложенного маршрута (`/certificates/{id}/domains` →
+     * @param class-string<AbstractResource>|null $parent       родитель вложенного маршрута (`/certificates/{id}/domains` →
      *                                                  CertificateResource), null — маршрут не вложенный
      * @param string|null                 $relationship связь родителя к ресурсу точки входа (`domains`)
      */
@@ -134,8 +134,8 @@ final class WritePlanner
     /**
      * Связь родителя маршрута: первичный ключ на стороне родителя, цель — ресурс точки входа.
      *
-     * @param class-string<Resource> $parent
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $parent
+     * @param class-string<AbstractResource> $resource
      */
     private static function getRoute(string $parent, string $relationship, string $resource): EntityRouteParentNode
     {
@@ -154,7 +154,7 @@ final class WritePlanner
     }
 
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @param list<WriteOperation>   $operations   операции этого места
      * @param list<string>           $link_columns колонки связи, которые место получит от родителя (`relation[1]`
      *                                             связи или вложенного маршрута); пусто — родителя нет
@@ -318,7 +318,7 @@ final class WritePlanner
      * `ManualInsertResourceNode`, каким бы ни был его источник; иначе — `InsertResourceNode` над поддеревом сущностей
      * или чужим источником.
      *
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @throws LogicException если чужой источник ресурса не реализует `InsertForeignDataInterface`
      */
     private static function getInsertBranch(string $resource, bool $is_foreign): InsertResourceNode|ManualInsertResourceNode
@@ -344,7 +344,7 @@ final class WritePlanner
      * `ManualUpdateResourceNode`, каким бы ни был его источник; иначе — `UpdateResourceNode` над поддеревом сущностей
      * или чужим источником.
      *
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @throws LogicException если чужой источник ресурса не реализует `UpdateForeignDataInterface`
      */
     private static function getUpdateBranch(string $resource, bool $is_foreign): UpdateResourceNode|ManualUpdateResourceNode
@@ -369,7 +369,7 @@ final class WritePlanner
      * Ветвь `remove` места (без сторожа). Ресурс с `Resource\DeleteInterface` удаляет свою модель сам — лист
      * `ManualDeleteResourceNode`, каким бы ни был его источник; иначе — узел по виду источника.
      *
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @throws LogicException если чужой источник ресурса не реализует `DeleteForeignDataInterface`
      */
     private static function getDeleteBranch(
@@ -397,7 +397,7 @@ final class WritePlanner
      * Колонки связи места годятся его ветвям: по ним исполнители проверяют, что ресурс принадлежит родителю.
      * Имена колонок известны по связи, поэтому проверка одна, при построении плана, — исполнители её не повторяют.
      *
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @param list<string>           $link_columns
      * @param bool                   $model      есть ветвь `update`: колонка должна быть колонкой модели ресурса
      *                                           (любой её таблицы — изменение идёт по всем таблицам)
@@ -416,7 +416,7 @@ final class WritePlanner
             if ($model && !$tree->hasColumn($column)) {
                 throw new LogicException("{$resource}: link column {$column} is not a model column");
             }
-            if ($main_table && !isset($main::COLUMNS[$column])) {
+            if ($main_table && !isset($main::getColumns()[$column])) {
                 throw new LogicException("{$main}: link column {$column} is not in the main table of {$resource}");
             }
         }
@@ -426,7 +426,7 @@ final class WritePlanner
      * Класс чужого источника ресурса с проверкой, что источник поддерживает операцию.
      *
      * @template TCapability of object
-     * @param class-string<Resource>    $resource
+     * @param class-string<AbstractResource>    $resource
      * @param class-string<TCapability> $capability интерфейс операции (`InsertForeignDataInterface`, …)
      * @return class-string<ForeignDataSource&TCapability>
      * @throws LogicException если ресурс не над чужим источником или источник не реализует интерфейс операции
@@ -445,12 +445,12 @@ final class WritePlanner
     }
 
     /**
-     * @param class-string<Resource> $resource
-     * @return class-string<Resource>
+     * @param class-string<AbstractResource> $resource
+     * @return class-string<AbstractResource>
      */
     private static function getInsertable(string $resource): string
     {
-        if (!$resource::isMethodAllowed(Resource::INSERT)) {
+        if (!$resource::isMethodAllowed(AbstractResource::INSERT)) {
             throw new LogicException("{$resource} does not allow INSERT");
         }
 

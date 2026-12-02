@@ -14,7 +14,8 @@ use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 
 /**
@@ -23,62 +24,48 @@ use Ggs\JsonApiEngine\Resource\SerializeInterface;
  *
  * Свой `serialize()` (ручная сериализация, интерфейс `SerializeInterface`) — ради формата `nominal`.
  *
- * Можно создавать (`METHODS`: `INSERT`): вставку см. `Executor\Insert\InsertResourceWriter`.
+ * Можно создавать (`getMethods()`: `INSERT`): вставку см. `Executor\Insert\InsertResourceWriter`.
  */
-final class CertificateResource extends Resource implements SerializeInterface
+#[ResourceAttribute('id', column: CertificatesEntity::ID)]
+#[ResourceAttribute('code', column: CertificatesEntity::CODE)]
+#[ResourceAttribute('nominal', column: CertificatesEntity::NOMINAL)]
+#[ResourceAttribute('currency', column: CertificatesEntity::CURRENCY)]
+#[ResourceAttribute('status', column: CertificatesEntity::STATUS, filter: [Operator::Eq, Operator::Ne])]
+#[ResourceAttribute('created_at', column: CertificatesEntity::CREATED_AT, filter: [Operator::Gte, Operator::Lt])]
+final class CertificateResource extends AbstractResource implements SerializeInterface
 {
-    public const string TYPE = 'certificate';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'certificate';
+    }
 
-    public const int METHODS = self::INSERT;
-
-    public const string ID = 'id';
-    public const string CODE = 'code';
-    public const string NOMINAL = 'nominal';
-    public const string CURRENCY = 'currency';
-    public const string STATUS = 'status';
-    public const string CREATED_AT = 'created_at';
-    public const string PROVIDER = 'provider';
-    public const string DETAIL = 'detail';
-    public const string DELIVERY = 'delivery';
-    public const string DOMAINS = 'domains';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => CertificatesEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CODE => ['column' => CertificatesEntity::CODE, 'type' => self::STRING],
-        self::NOMINAL => ['column' => CertificatesEntity::NOMINAL, 'type' => self::STRING],
-        self::CURRENCY => ['column' => CertificatesEntity::CURRENCY, 'type' => self::STRING],
-        self::STATUS => [
-            'column' => CertificatesEntity::STATUS,
-            'type' => self::STRING,
-            'filter' => [Operator::Eq, Operator::Ne],
-        ],
-        self::CREATED_AT => [
-            'column' => CertificatesEntity::CREATED_AT,
-            'type' => self::DATETIME,
-            'filter' => [Operator::Gte, Operator::Lt],
-        ],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT;
+    }
 
     public static function getRelationships(): array
     {
         return [
             // внешний ключ: certificates.provider_id → providers.id, пишется из строки сертификата
-            self::PROVIDER => new ManyToOne(
+            'provider' => new ManyToOne(
                 resource: ProviderResource::class,
                 relation: [CertificatesEntity::PROVIDER_ID, ProvidersEntity::ID],
             ),
             // из той же строки QUERY1: EntitySharedJoinReader `detail`
-            self::DETAIL => new OneToOne(
+            'detail' => new OneToOne(
                 resource: DetailResource::class,
                 relation: [CertificatesEntity::ID, CertificateDetailsEntity::CERTIFICATE_ID],
             ),
             // из той же строки QUERY1 (LEFT JOIN): EntitySharedJoinReader `delivery`, без доставки — null
-            self::DELIVERY => new OneToOne(
+            'delivery' => new OneToOne(
                 resource: DeliveryResource::class,
                 relation: [CertificatesEntity::ID, CertificateDeliveryMetaEntity::CERTIFICATE_ID],
             ),
             // QUERY2: HashNestJoinReader `domains`
-            self::DOMAINS => new OneToMany(
+            'domains' => new OneToMany(
                 resource: DomainResource::class,
                 relation: [CertificatesEntity::ID, DomainsEntity::CERTIFICATE_ID],
             ),
@@ -106,20 +93,20 @@ final class CertificateResource extends Resource implements SerializeInterface
         $attributes = [];
         $relationships = [];
         foreach ($fields as $name) {
-            if ($name === self::PROVIDER) {
+            if ($name === 'provider') {
                 $provider_id = $tuple[CertificatesEntity::PROVIDER_ID];
-                $relationships[self::PROVIDER] = [
-                    'data' => $provider_id === null ? null : ['id' => (string) (int) $provider_id, 'type' => ProviderResource::TYPE],
+                $relationships['provider'] = [
+                    'data' => $provider_id === null ? null : ['id' => (string) (int) $provider_id, 'type' => ProviderResource::getType()],
                 ];
                 continue;
             }
-            $value = $tuple[self::ATTRIBUTES[$name]['column']];
-            $attributes[$name] = $name === self::NOMINAL ? number_format((float) $value, 2, '.', '') : $value;
+            $value = $tuple[self::getAttributeColumns($name)[0]];
+            $attributes[$name] = $name === 'nominal' ? number_format((float) $value, 2, '.', '') : $value;
         }
 
         return new ResourceRecord(
             id: (int) $tuple[CertificatesEntity::ID],
-            type: self::TYPE,
+            type: self::getType(),
             attributes: $attributes,
             relationships: $relationships,
         );

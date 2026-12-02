@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Delete;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
 
 /**
@@ -26,7 +26,7 @@ use Ggs\JsonApiEngine\Resource\DeleteInterface;
 final readonly class ManualDeleteResourceNode
 {
     /**
-     * @param class-string<Resource&DeleteInterface> $resource
+     * @param class-string<AbstractResource&DeleteInterface> $resource
      */
     public function __construct(
         public string $resource,

@@ -5,26 +5,29 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
 
 /**
- * Ошибка описания для ManualWriteTest: ресурс реализует `UpdateInterface`, но `UPDATE` в `METHODS` не разрешает —
- * метод есть, а вызвать его нельзя. `Resource::validate()` обязан это заметить.
+ * Ошибка описания для ManualWriteTest: ресурс реализует `UpdateInterface`, но `UPDATE` в `getMethods()` не разрешает —
+ * метод есть, а вызвать его нельзя. `AbstractResource::validate()` обязан это заметить.
  */
-final class SelfUpdatingWithoutPatchResource extends Resource implements UpdateInterface
+#[ResourceAttribute('id', column: WritableNotesSource::ID)]
+#[ResourceAttribute('text', column: WritableNotesSource::TEXT)]
+final class SelfUpdatingWithoutPatchResource extends AbstractResource implements UpdateInterface
 {
-    public const string TYPE = 'note';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'note';
+    }
 
-    public const int METHODS = self::INSERT | self::DELETE;
-
-    public const string ID = 'id';
-    public const string TEXT = 'text';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => WritableNotesSource::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::TEXT => ['column' => WritableNotesSource::TEXT, 'type' => self::STRING],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::DELETE;
+    }
 
     public static function getModel(): string
     {

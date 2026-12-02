@@ -5,24 +5,29 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Executor\Write\Fixture;
 
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * Ресурс для ResourceDeserializerTest: его `deserialize()` отдаёт колонку, которой нет в модели, — ошибка ресурса,
  * которую `ManualResourceDeserializer` обязан заметить.
  */
-final class BrokenDeserializeResource extends Resource implements DeserializeInterface
+#[ResourceAttribute('id', column: CertificatesEntity::ID)]
+#[ResourceAttribute('code', column: CertificatesEntity::CODE)]
+final class BrokenDeserializeResource extends AbstractResource implements DeserializeInterface
 {
-    public const string TYPE = 'broken-certificate';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'broken-certificate';
+    }
 
-    public const string ID = 'id';
-    public const string CODE = 'code';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => CertificatesEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CODE => ['column' => CertificatesEntity::CODE, 'type' => self::STRING],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     #[\Override]
     public static function getRelationships(): array

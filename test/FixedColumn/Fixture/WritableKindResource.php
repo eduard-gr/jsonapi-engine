@@ -4,21 +4,27 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\FixedColumn\Fixture;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * Ошибка описания: атрибут над постоянной колонкой объявлен записываемым (режим по умолчанию — `READ | WRITE`).
  */
-final class WritableKindResource extends Resource
+#[ResourceAttribute('id', column: MapComponentEntity::USER_PROFILE_ID)]
+#[ResourceAttribute('kind', column: MapComponentEntity::COMPONENT_ID)]
+final class WritableKindResource extends AbstractResource
 {
-    public const string TYPE = 'writable-kind';
-    public const string ID = 'id';
-    public const string KIND = 'kind';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'writable-kind';
+    }
 
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => MapComponentEntity::USER_PROFILE_ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::KIND => ['column' => MapComponentEntity::COMPONENT_ID, 'type' => self::INT],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     public static function getModel(): string
     {

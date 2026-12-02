@@ -23,7 +23,7 @@ declare(strict_types=1);
  *
  * Две части ручной обработки:
  *  - `getRequiredColumns()` — `method` не атрибут, и запрос плана её бы не выбрал; ресурс называет её сам;
- *  - `serialize()` — раз ресурс реализует `SerializeInterface`, вместо `SerializeReader` ставится `ManualSerializeReader`: он не собирает ресурс по `ATTRIBUTES`, а отдаёт
+ *  - `serialize()` — раз ресурс реализует `SerializeInterface`, вместо `SerializeReader` ставится `ManualSerializeReader`: он не собирает ресурс по `getAttributes()`, а отдаёт
  *    методу строку «колонка модели → значение» (с `method`).
  *
  * Запрос проверок строит план, а не рука: `EntityScanNodeDraft::withSelect()` по модели и `fields` ресурса (`--sql`
@@ -45,7 +45,7 @@ declare(strict_types=1);
  * Ограничения примера:
  *  - идентификаторы трёх типов идут из одной колонки `certificate_validations.id`, поэтому уникальны и между
  *    типами;
- *  - `fields` клиент может задать только по общему `TYPE` (`validation`): парсер типов вариантов не знает;
+ *  - `fields` клиент может задать только по общему `getType()` (`validation`): парсер типов вариантов не знает;
  *  - запрос проверок не ограничен сертификатами 1–3 (цепочки предков нет — дерево собрано руками): проверки есть
  *    только у сертификатов 1 и 2, иначе слияние встретило бы проверку без сертификата;
  *  - фильтры и запись для трёх типов не рассматривались.
@@ -72,10 +72,12 @@ use Ggs\JsonApiEngine\Executor\Select\SerializeReader;
 use Ggs\JsonApiEngine\Executor\Select\EntityScanReader;
 use Ggs\JsonApiEngine\Executor\Select\UniqueAscendingKeyReader;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Model\LeftJoin;
 use Ggs\JsonApiEngine\Plan\Select\ResourceNode;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNodeDraft;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 use LogicException;
 use sad_spirit\pg_builder\SqlBuilderWalker;
@@ -153,21 +155,17 @@ final class CertificateValidationsEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'certificate_validations';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string CERTIFICATE_ID = 'certificate_id';
-    public const string METHOD = 'method';
-    public const string STATUS = 'status';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CERTIFICATE_ID => [
-            'type' => self::INT,
-            'constraint' => self::FOREIGN,
-            'references' => CertificatesEntity::class,
-        ],
-        self::METHOD => ['type' => self::STRING],
-        self::STATUS => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::INT, constraint: self::FOREIGN, references: CertificatesEntity::class)]
+    public const string CERTIFICATE_ID = 'certificate_id';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string METHOD = 'method';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string STATUS = 'status';
 }
 
 /**
@@ -178,13 +176,11 @@ final class ValidationEmailsEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'validation_emails';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string VALIDATION_ID = 'validation_id';
-    public const string APPROVER_EMAIL = 'approver_email';
 
-    public const array COLUMNS = [
-        self::VALIDATION_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::APPROVER_EMAIL => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::STRING)]
+    public const string APPROVER_EMAIL = 'approver_email';
 }
 
 /**
@@ -194,15 +190,14 @@ final class ValidationDnsRecordsEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'validation_dns_records';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string VALIDATION_ID = 'validation_id';
-    public const string RECORD_NAME = 'record_name';
-    public const string RECORD_VALUE = 'record_value';
 
-    public const array COLUMNS = [
-        self::VALIDATION_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::RECORD_NAME => ['type' => self::STRING],
-        self::RECORD_VALUE => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::STRING)]
+    public const string RECORD_NAME = 'record_name';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string RECORD_VALUE = 'record_value';
 }
 
 /**
@@ -212,15 +207,14 @@ final class ValidationHttpFilesEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'validation_http_files';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string VALIDATION_ID = 'validation_id';
-    public const string FILE_URL = 'file_url';
-    public const string FILE_CONTENT = 'file_content';
 
-    public const array COLUMNS = [
-        self::VALIDATION_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::FILE_URL => ['type' => self::STRING],
-        self::FILE_CONTENT => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::STRING)]
+    public const string FILE_URL = 'file_url';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string FILE_CONTENT = 'file_content';
 }
 
 /**
@@ -233,53 +227,20 @@ final class ValidationHttpFilesEntity extends DatabaseEntitySource
  *     'dns'   → `validation-dns`:   status, record_name, record_value
  *     'http'  → `validation-http`:  status, file_url, file_content
  *
- * `ATTRIBUTES` перечисляет атрибуты всех трёх типов (атрибуты методов — `nullable`: в строке другого метода их
+ * Строки `#[ResourceAttribute]` перечисляют атрибуты всех трёх типов (атрибуты методов — `nullable`: в строке другого метода их
  * колонки NULL) — по ним работают `fields`, фильтры и список колонок запроса. Какие из них относятся к какому
- * методу, описание не говорит: это знает только `serialize()` (`METHODS`). `TYPE` — общее имя для `fields` клиента,
+ * методу, описание не говорит: это знает только `serialize()` (`METHODS`). `getType()` — общее имя для `fields` клиента,
  * в документ не попадает.
  */
-final class ValidationResource extends Resource implements SerializeInterface
+#[ResourceAttribute('id', column: CertificateValidationsEntity::ID)]
+#[ResourceAttribute('status', column: CertificateValidationsEntity::STATUS)]
+#[ResourceAttribute('approver_email', column: ValidationEmailsEntity::APPROVER_EMAIL, nullable: true)]
+#[ResourceAttribute('record_name', column: ValidationDnsRecordsEntity::RECORD_NAME, nullable: true)]
+#[ResourceAttribute('record_value', column: ValidationDnsRecordsEntity::RECORD_VALUE, nullable: true)]
+#[ResourceAttribute('file_url', column: ValidationHttpFilesEntity::FILE_URL, nullable: true)]
+#[ResourceAttribute('file_content', column: ValidationHttpFilesEntity::FILE_CONTENT, nullable: true)]
+final class ValidationResource extends AbstractResource implements SerializeInterface
 {
-    public const string TYPE = 'validation';
-
-    public const string ID = 'id';
-    public const string STATUS = 'status';
-    public const string APPROVER_EMAIL = 'approver_email';
-    public const string RECORD_NAME = 'record_name';
-    public const string RECORD_VALUE = 'record_value';
-    public const string FILE_URL = 'file_url';
-    public const string FILE_CONTENT = 'file_content';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => CertificateValidationsEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::STATUS => ['column' => CertificateValidationsEntity::STATUS, 'type' => self::STRING],
-        self::APPROVER_EMAIL => [
-            'column' => ValidationEmailsEntity::APPROVER_EMAIL,
-            'type' => self::STRING,
-            'nullable' => true,
-        ],
-        self::RECORD_NAME => [
-            'column' => ValidationDnsRecordsEntity::RECORD_NAME,
-            'type' => self::STRING,
-            'nullable' => true,
-        ],
-        self::RECORD_VALUE => [
-            'column' => ValidationDnsRecordsEntity::RECORD_VALUE,
-            'type' => self::STRING,
-            'nullable' => true,
-        ],
-        self::FILE_URL => [
-            'column' => ValidationHttpFilesEntity::FILE_URL,
-            'type' => self::STRING,
-            'nullable' => true,
-        ],
-        self::FILE_CONTENT => [
-            'column' => ValidationHttpFilesEntity::FILE_CONTENT,
-            'type' => self::STRING,
-            'nullable' => true,
-        ],
-    ];
-
     /**
      * Значение колонки `method` → тип ресурса JSON:API и его атрибуты, кроме общего `status`.
      *
@@ -288,17 +249,29 @@ final class ValidationResource extends Resource implements SerializeInterface
     private const array METHODS = [
         'email' => [
             'type' => 'validation-email',
-            'attributes' => [self::APPROVER_EMAIL],
+            'attributes' => ['approver_email'],
         ],
         'dns' => [
             'type' => 'validation-dns',
-            'attributes' => [self::RECORD_NAME, self::RECORD_VALUE],
+            'attributes' => ['record_name', 'record_value'],
         ],
         'http' => [
             'type' => 'validation-http',
-            'attributes' => [self::FILE_URL, self::FILE_CONTENT],
+            'attributes' => ['file_url', 'file_content'],
         ],
     ];
+
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'validation';
+    }
+
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     #[\Override]
     public static function getRelationships(): array
@@ -339,7 +312,7 @@ final class ValidationResource extends Resource implements SerializeInterface
 
     /**
      * Ручная сериализация: раз метод объявлен, `ManualSerializeReader` вызывает его на каждой строке вместо сборки
-     * по `ATTRIBUTES`. `$tuple` — «колонка модели → значение»: первичный ключ, колонки запрошенных атрибутов,
+     * по `getAttributes()`. `$tuple` — «колонка модели → значение»: первичный ключ, колонки запрошенных атрибутов,
      * `method` (её заказал `getRequiredColumns()`) и ключи соединений; имена колонок здесь совпадают с именами
      * атрибутов.
      *
@@ -364,7 +337,7 @@ final class ValidationResource extends Resource implements SerializeInterface
         }
 
         // Запрошенное клиентом, но только то, что есть у этого метода проверки
-        $own = [self::STATUS, ...$method['attributes']];
+        $own = ['status', ...$method['attributes']];
         $attributes = [];
         foreach ($fields as $attribute) {
             if (\in_array($attribute, $own, true)) {

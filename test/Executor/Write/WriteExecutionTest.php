@@ -18,7 +18,7 @@ use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -286,7 +286,7 @@ final class WriteExecutionTest extends TestCase
             resource: DomainResource::class,
             roots: $roots,
             parent: CertificateResource::class,
-            relationship: CertificateResource::DOMAINS,
+            relationship: 'domains',
         );
         $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
 
@@ -466,7 +466,7 @@ final class WriteExecutionTest extends TestCase
     }
 
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @param list<WriteOperation>   $roots
      * @return list<array<string, mixed>> ключи корней
      */

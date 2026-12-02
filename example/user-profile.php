@@ -49,6 +49,7 @@ use Ggs\JsonApiEngine\Executor\Write\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
@@ -57,9 +58,10 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\OneToOne;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 use LogicException;
 use PDO;
@@ -85,23 +87,27 @@ require __DIR__ . '/source-document.php';
 final class UserProfilesEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'user_profiles';
-    public const string ID = 'id';
-    public const string LOGIN = 'login';
-    public const string PASSWORD = 'password';
-    public const string FIRST_NAME = 'first_name';
-    public const string LAST_NAME = 'last_name';
-    public const string TIME_ZONE = 'time_zone';
-    public const string ACTIVE = 'active';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::LOGIN => ['type' => self::STRING, 'unique' => true],
-        self::PASSWORD => ['type' => self::STRING],
-        self::FIRST_NAME => ['type' => self::STRING, 'nullable' => true],
-        self::LAST_NAME => ['type' => self::STRING, 'nullable' => true],
-        self::TIME_ZONE => ['type' => self::STRING],
-        self::ACTIVE => ['type' => self::BOOL],
-    ];
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
+    public const string ID = 'id';
+
+    #[EntityAttribute(type: self::STRING, unique: true)]
+    public const string LOGIN = 'login';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string PASSWORD = 'password';
+
+    #[EntityAttribute(type: self::STRING, nullable: true)]
+    public const string FIRST_NAME = 'first_name';
+
+    #[EntityAttribute(type: self::STRING, nullable: true)]
+    public const string LAST_NAME = 'last_name';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string TIME_ZONE = 'time_zone';
+
+    #[EntityAttribute(type: self::BOOL)]
+    public const string ACTIVE = 'active';
 }
 
 // =====================================================================================================================
@@ -121,15 +127,15 @@ final class UserProfilesEntity extends DatabaseEntitySource
 final class UserMapEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'user_components';
-    public const string USER_PROFILE_ID = 'user_profile_id';
-    public const string COMPONENT_ID = 'component_id';
-    public const string DATA = 'data';
 
-    public const array COLUMNS = [
-        self::USER_PROFILE_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::COMPONENT_ID => ['type' => self::INT, 'mode' => self::READ | self::FIXED, 'value' => 70],
-        self::DATA => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
+    public const string USER_PROFILE_ID = 'user_profile_id';
+
+    #[EntityAttribute(type: self::INT, mode: self::READ | self::FIXED, value: 70)]
+    public const string COMPONENT_ID = 'component_id';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string DATA = 'data';
 }
 
 /**
@@ -138,15 +144,15 @@ final class UserMapEntity extends DatabaseEntitySource
 final class UserTrackingEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'user_components';
-    public const string USER_PROFILE_ID = 'user_profile_id';
-    public const string COMPONENT_ID = 'component_id';
-    public const string DATA = 'data';
 
-    public const array COLUMNS = [
-        self::USER_PROFILE_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::COMPONENT_ID => ['type' => self::INT, 'mode' => self::READ | self::FIXED, 'value' => 1200],
-        self::DATA => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
+    public const string USER_PROFILE_ID = 'user_profile_id';
+
+    #[EntityAttribute(type: self::INT, mode: self::READ | self::FIXED, value: 1200)]
+    public const string COMPONENT_ID = 'component_id';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string DATA = 'data';
 }
 
 /**
@@ -155,15 +161,15 @@ final class UserTrackingEntity extends DatabaseEntitySource
 final class UserPackageOverviewEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'user_components';
-    public const string USER_PROFILE_ID = 'user_profile_id';
-    public const string COMPONENT_ID = 'component_id';
-    public const string DATA = 'data';
 
-    public const array COLUMNS = [
-        self::USER_PROFILE_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::COMPONENT_ID => ['type' => self::INT, 'mode' => self::READ | self::FIXED, 'value' => 1021],
-        self::DATA => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
+    public const string USER_PROFILE_ID = 'user_profile_id';
+
+    #[EntityAttribute(type: self::INT, mode: self::READ | self::FIXED, value: 1021)]
+    public const string COMPONENT_ID = 'component_id';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string DATA = 'data';
 }
 
 // =====================================================================================================================
@@ -171,8 +177,8 @@ final class UserPackageOverviewEntity extends DatabaseEntitySource
 // =====================================================================================================================
 
 /**
- * Ресурс компонента: id — id профиля, атрибуты — ключи JSON из колонки `data`. Наследник объявляет `TYPE`,
- * `ATTRIBUTES` (каждый атрибут — составной над колонкой `data`) и сущность своего вида.
+ * Ресурс компонента: id — id профиля, атрибуты — ключи JSON из колонки `data`. Наследник объявляет `getType()`,
+ * атрибуты строками `#[ResourceAttribute]` (каждый — составной над колонкой `data`) и сущность своего вида.
  *
  * По описанию такой атрибут не собрать и не записать, поэтому ресурс делает это сам:
  *  - `serialize()` (`SerializeInterface`) раскладывает JSON по запрошенным атрибутам; ключа нет — значение из
@@ -182,12 +188,16 @@ final class UserPackageOverviewEntity extends DatabaseEntitySource
  *    значением по умолчанию. Атрибутов в документе нет — колонка не трогается.
  * Фильтровать и сортировать по ключам JSON нельзя: это не колонки.
  */
-abstract class UserComponentResource extends Resource implements SerializeInterface, DeserializeInterface
+abstract class UserComponentResource extends AbstractResource implements SerializeInterface, DeserializeInterface
 {
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-
     /** @var array<string, mixed> значения атрибутов, которых нет в JSON; наследник переопределяет */
     protected const array DEFAULTS = [];
+
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     /**
      * Сущность компонента — одна из трёх над таблицей `user_components`; у всех одни и те же имена колонок.
@@ -209,7 +219,7 @@ abstract class UserComponentResource extends Resource implements SerializeInterf
 
         return new ResourceRecord(
             id: (int) $tuple[$entity::USER_PROFILE_ID],
-            type: static::TYPE,
+            type: static::getType(),
             attributes: $attributes,
             relationships: [],
         );
@@ -230,21 +240,15 @@ abstract class UserComponentResource extends Resource implements SerializeInterf
 /**
  * `user-map`: настройки карты, id — id профиля. Он же — условие для корня `/user-profiles/{id}/map` (`filter[id]`).
  */
+#[ResourceAttribute('id', column: UserMapEntity::USER_PROFILE_ID, filter: [Operator::Eq])]
+#[ResourceAttribute('map', column: [UserMapEntity::DATA], type: self::STRING, nullable: true)]
 final class UserMapResource extends UserComponentResource
 {
-    public const string TYPE = 'user-map';
-    public const string ID = 'id';
-    public const string MAP = 'map';
-
-    public const array ATTRIBUTES = [
-        self::ID => [
-            'column' => UserMapEntity::USER_PROFILE_ID,
-            'type' => self::INT,
-            'constraint' => self::PRIMARY,
-            'filter' => [Operator::Eq],
-        ],
-        self::MAP => ['columns' => [UserMapEntity::DATA], 'type' => self::STRING, 'nullable' => true],
-    ];
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'user-map';
+    }
 
     #[\Override]
     public static function getModel(): string
@@ -256,26 +260,23 @@ final class UserMapResource extends UserComponentResource
 /**
  * `user-tracking`: настройки трекинга, id — id профиля. Флаг, которого нет в JSON, — true.
  */
+#[ResourceAttribute('id', column: UserTrackingEntity::USER_PROFILE_ID)]
+#[ResourceAttribute('marker_tail', column: [UserTrackingEntity::DATA], type: self::BOOL)]
+#[ResourceAttribute('clustered_marker', column: [UserTrackingEntity::DATA], type: self::BOOL)]
+#[ResourceAttribute('fit_layer', column: [UserTrackingEntity::DATA], type: self::BOOL)]
 final class UserTrackingResource extends UserComponentResource
 {
-    public const string TYPE = 'user-tracking';
-    public const string ID = 'id';
-    public const string MARKER_TAIL = 'marker_tail';
-    public const string CLUSTERED_MARKER = 'clustered_marker';
-    public const string FIT_LAYER = 'fit_layer';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => UserTrackingEntity::USER_PROFILE_ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::MARKER_TAIL => ['columns' => [UserTrackingEntity::DATA], 'type' => self::BOOL],
-        self::CLUSTERED_MARKER => ['columns' => [UserTrackingEntity::DATA], 'type' => self::BOOL],
-        self::FIT_LAYER => ['columns' => [UserTrackingEntity::DATA], 'type' => self::BOOL],
-    ];
-
     protected const array DEFAULTS = [
-        self::MARKER_TAIL => true,
-        self::CLUSTERED_MARKER => true,
-        self::FIT_LAYER => true,
+        'marker_tail' => true,
+        'clustered_marker' => true,
+        'fit_layer' => true,
     ];
+
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'user-tracking';
+    }
 
     #[\Override]
     public static function getModel(): string
@@ -287,20 +288,15 @@ final class UserTrackingResource extends UserComponentResource
 /**
  * `user-package-overview`: обзор пакетов, id — id профиля.
  */
+#[ResourceAttribute('id', column: UserPackageOverviewEntity::USER_PROFILE_ID)]
+#[ResourceAttribute('mode', column: [UserPackageOverviewEntity::DATA], type: self::STRING, nullable: true)]
 final class UserPackageOverviewResource extends UserComponentResource
 {
-    public const string TYPE = 'user-package-overview';
-    public const string ID = 'id';
-    public const string MODE = 'mode';
-
-    public const array ATTRIBUTES = [
-        self::ID => [
-            'column' => UserPackageOverviewEntity::USER_PROFILE_ID,
-            'type' => self::INT,
-            'constraint' => self::PRIMARY,
-        ],
-        self::MODE => ['columns' => [UserPackageOverviewEntity::DATA], 'type' => self::STRING, 'nullable' => true],
-    ];
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'user-package-overview';
+    }
 
     #[\Override]
     public static function getModel(): string
@@ -313,48 +309,39 @@ final class UserPackageOverviewResource extends UserComponentResource
  * `user-profile`: таблица `user_profiles` и три компонента по владению (1:1, каждый — своя сущность общей таблицы).
  * Порядок объявления связей — порядок записи компонентов.
  */
-final class UserProfileResource extends Resource
+#[ResourceAttribute('id', column: UserProfilesEntity::ID, filter: [Operator::Eq])]
+#[ResourceAttribute('login', column: UserProfilesEntity::LOGIN)]
+#[ResourceAttribute('first_name', column: UserProfilesEntity::FIRST_NAME)]
+#[ResourceAttribute('last_name', column: UserProfilesEntity::LAST_NAME)]
+#[ResourceAttribute('time_zone', column: UserProfilesEntity::TIME_ZONE)]
+#[ResourceAttribute('active', column: UserProfilesEntity::ACTIVE, filter: [Operator::Eq])]
+final class UserProfileResource extends AbstractResource
 {
-    public const string TYPE = 'user-profile';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'user-profile';
+    }
 
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-    public const string ID = 'id';
-    public const string LOGIN = 'login';
-    public const string FIRST_NAME = 'first_name';
-    public const string LAST_NAME = 'last_name';
-    public const string TIME_ZONE = 'time_zone';
-    public const string ACTIVE = 'active';
-    public const string MAP = 'map';
-    public const string TRACKING = 'tracking';
-    public const string PACKAGE_OVERVIEW = 'package_overview';
-
-    public const array ATTRIBUTES = [
-        self::ID => [
-            'column' => UserProfilesEntity::ID,
-            'type' => self::INT,
-            'constraint' => self::PRIMARY,
-            'filter' => [Operator::Eq],
-        ],
-        self::LOGIN => ['column' => UserProfilesEntity::LOGIN, 'type' => self::STRING],
-        self::FIRST_NAME => ['column' => UserProfilesEntity::FIRST_NAME, 'type' => self::STRING, 'nullable' => true],
-        self::LAST_NAME => ['column' => UserProfilesEntity::LAST_NAME, 'type' => self::STRING, 'nullable' => true],
-        self::TIME_ZONE => ['column' => UserProfilesEntity::TIME_ZONE, 'type' => self::STRING],
-        self::ACTIVE => ['column' => UserProfilesEntity::ACTIVE, 'type' => self::BOOL, 'filter' => [Operator::Eq]],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     #[\Override]
     public static function getRelationships(): array
     {
         return [
-            self::MAP => new OneToOne(
+            'map' => new OneToOne(
                 resource: UserMapResource::class,
                 relation: [UserProfilesEntity::ID, UserMapEntity::USER_PROFILE_ID],
             ),
-            self::TRACKING => new OneToOne(
+            'tracking' => new OneToOne(
                 resource: UserTrackingResource::class,
                 relation: [UserProfilesEntity::ID, UserTrackingEntity::USER_PROFILE_ID],
             ),
-            self::PACKAGE_OVERVIEW => new OneToOne(
+            'package_overview' => new OneToOne(
                 resource: UserPackageOverviewResource::class,
                 relation: [UserProfilesEntity::ID, UserPackageOverviewEntity::USER_PROFILE_ID],
             ),
@@ -435,7 +422,7 @@ function container(): ContainerInterface
 /**
  * Сценарий выборки: URL → дерево запроса → план → документ.
  *
- * @param class-string<Resource> $resource корневой ресурс
+ * @param class-string<AbstractResource> $resource корневой ресурс
  * @param array<string, mixed>   $query    параметры запроса, которые контроллер добавил из маршрута (`filter[id]`)
  */
 function select(PDO $pdo, string $title, string $resource, string $url, array $query = []): void

@@ -18,7 +18,7 @@ use Ggs\JsonApiEngine\Example\Resource\CertificateResource;
 use Ggs\JsonApiEngine\Parser\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\ResourceNotFoundException;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -28,7 +28,7 @@ const DOCUMENT_QUERY = '/certificates?include=provider,detail,delivery,domains.l
 /**
  * Роутинг — дело вызывающего кода, не библиотеки: путь выбирает корневой ресурс endpoint'а.
  *
- * @return class-string<Resource>
+ * @return class-string<AbstractResource>
  */
 function route(string $path): string
 {

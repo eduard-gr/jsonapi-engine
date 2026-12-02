@@ -16,7 +16,7 @@
 | [1-keep-operation.md](1-keep-operation.md) | `KeepOperation` внутри ветви изменения | `WritePlanner`, `WriteOperationNode`, `WriteOperationWriter`, `UpdateResourceWriter` |
 | [2-sources.md](2-sources.md) | чужие источники: узлы плана вместо проверок в сборщиках — **реализовано** (чтение и запись) | прототип `example/source-document.php` → `Plan\Select`, `ReaderBuilder`, `WriterBuilder` |
 | [3a-link-columns.md](3a-link-columns.md) | проверка колонок связи на каждой операции | `UpdateResourceWriter`, `DeleteEntityWriter`, `WritePlanner` |
-| [3b-composite-attribute.md](3b-composite-attribute.md) | составной атрибут падает при выполнении | `Resource::validate()` |
+| [3b-composite-attribute.md](3b-composite-attribute.md) | составной атрибут падает при выполнении | `AbstractResource::validate()` |
 | [4a-ascending-key.md](4a-ascending-key.md) | флаг `strict` у `AscendingKeyReader` | `AscendingKeyReader`, `ReaderBuilder`, ручные деревья |
 | [4b-lock.md](4b-lock.md) | флаг `lock` — оставить как есть | — |
 

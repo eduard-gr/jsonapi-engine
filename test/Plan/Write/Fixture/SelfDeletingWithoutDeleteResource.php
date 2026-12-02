@@ -5,26 +5,29 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
- * Ошибка описания для ManualWriteTest: ресурс реализует `DeleteInterface`, но `DELETE` в `METHODS` не разрешает —
- * метод есть, а вызвать его нельзя. `Resource::validate()` обязан это заметить.
+ * Ошибка описания для ManualWriteTest: ресурс реализует `DeleteInterface`, но `DELETE` в `getMethods()` не разрешает —
+ * метод есть, а вызвать его нельзя. `AbstractResource::validate()` обязан это заметить.
  */
-final class SelfDeletingWithoutDeleteResource extends Resource implements DeleteInterface
+#[ResourceAttribute('id', column: WritableNotesSource::ID)]
+#[ResourceAttribute('text', column: WritableNotesSource::TEXT)]
+final class SelfDeletingWithoutDeleteResource extends AbstractResource implements DeleteInterface
 {
-    public const string TYPE = 'note';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'note';
+    }
 
-    public const int METHODS = self::INSERT | self::UPDATE;
-
-    public const string ID = 'id';
-    public const string TEXT = 'text';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => WritableNotesSource::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::TEXT => ['column' => WritableNotesSource::TEXT, 'type' => self::STRING],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE;
+    }
 
     public static function getModel(): string
     {

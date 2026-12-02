@@ -51,8 +51,10 @@ use Ggs\JsonApiEngine\Executor\Select\SerializeReader;
 use Ggs\JsonApiEngine\Executor\Select\EntityScanReader;
 use Ggs\JsonApiEngine\Executor\Select\UniqueAscendingKeyReader;
 use Ggs\JsonApiEngine\Model\DataSource;
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Model\ForeignDataSource;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use RuntimeException;
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -157,35 +159,38 @@ final readonly class CsvScanReader implements PullExecutorInterface
  */
 final class DomainNotesSource extends ForeignDataSource
 {
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string DOMAIN_ID = 'domain_id';
-    public const string AUTHOR = 'author';
-    public const string TEXT = 'text';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::DOMAIN_ID => ['type' => self::INT],
-        self::AUTHOR => ['type' => self::STRING],
-        self::TEXT => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::INT)]
+    public const string DOMAIN_ID = 'domain_id';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string AUTHOR = 'author';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string TEXT = 'text';
 }
 
 /**
  * `domain-note`: заметка о домене из файла (`DomainNotesSource`).
  */
-final class DomainNoteResource extends Resource
+#[ResourceAttribute('id', column: DomainNotesSource::ID)]
+#[ResourceAttribute('author', column: DomainNotesSource::AUTHOR)]
+#[ResourceAttribute('text', column: DomainNotesSource::TEXT)]
+final class DomainNoteResource extends AbstractResource
 {
-    public const string TYPE = 'domain-note';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'domain-note';
+    }
 
-    public const string ID = 'id';
-    public const string AUTHOR = 'author';
-    public const string TEXT = 'text';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => DomainNotesSource::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::AUTHOR => ['column' => DomainNotesSource::AUTHOR, 'type' => self::STRING],
-        self::TEXT => ['column' => DomainNotesSource::TEXT, 'type' => self::STRING],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     #[\Override]
     public static function getRelationships(): array
@@ -212,7 +217,7 @@ const NOTE_COLUMNS = [
         DomainNotesSource::AUTHOR => 'author',
         DomainNotesSource::TEXT => 'text',
     ],
-    'fields' => [DomainNoteResource::AUTHOR, DomainNoteResource::TEXT],
+    'fields' => ['author', 'text'],
     'keys' => [DomainNotesSource::DOMAIN_ID],
 ];
 

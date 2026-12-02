@@ -251,7 +251,6 @@ $certificate_document = [
 ];
 echo "######## 1. PATCH /certificates/1\n", json($certificate_document), "\n\n";
 
-
 $pdo->beginTransaction();
 try {
     $certificate_root = new WriteDocumentParser()->update(document: $certificate_document, resource: CertificateWithDetailResource::class, id: '1');
@@ -273,7 +272,6 @@ try {
 // 2. PATCH сертификата без строки certificate_details (вставлен в транзакции), два запроса подряд:
 //    recipient_name: null — строки нет, все присланные значения NULL: вставлять нечего, только SELECT;
 //    buyer_email + greeting_text — строки нет: UPDATE ничего не нашёл, строка вставляется
-
 
 $pdo->beginTransaction();
 try {
@@ -363,7 +361,7 @@ try {
         resource: DomainResource::class,
         roots: $route_roots,
         parent: CertificateResource::class,
-        relationship: CertificateResource::DOMAINS,
+        relationship: 'domains',
     );
     echo "######## plan\n", planTree($route_plan), "\n";
     $route_writer = new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $route_plan, data: $route_roots, route_id: 1);
@@ -394,7 +392,7 @@ try {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// 6. DELETE /certificates/1 — тела нет: WriteDocumentParser::delete() проверяет DELETE в METHODS и даёт корень remove; план и
+// 6. DELETE /certificates/1 — тела нет: WriteDocumentParser::delete() проверяет DELETE в getMethods() и даёт корень remove; план и
 //    исполнители те же. Удаляется строка certificates, остальное — каскад базы: детали, доставка, домены, их логи и
 //    конфиги (у domain_configs ресурса нет — движок о ней не знает). Ответ — 204 No Content
 

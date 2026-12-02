@@ -100,7 +100,7 @@ final class PlanTreeTest extends TestCase
     public function testHashJoinInsideRow(): void
     {
         $plan = (new BuildSqlPass())(plan: new EntityScanNodeDraft(input: new EntitySharedJoinNode(
-            name: CertificateResource::DELIVERY,
+            name: 'delivery',
             relation: ['id', 'certificate_id'],
             outer: new ResourceNode(resource: CertificateResource::class, fields: ['code']),
             inner: new HashJoinNode(
@@ -120,11 +120,11 @@ final class PlanTreeTest extends TestCase
 
         $domains = [];
         foreach (getPDO()->query('select id, certificate_id from domains order by id') as $row) {
-            $domains[(int) $row['certificate_id']][] = ['id' => (string) $row['id'], 'type' => DomainResource::TYPE];
+            $domains[(int) $row['certificate_id']][] = ['id' => (string) $row['id'], 'type' => DomainResource::getType()];
         }
         $deliveries = 0;
         foreach ($document['included'] as $resource) {
-            if ($resource['type'] === DeliveryResource::TYPE) {
+            if ($resource['type'] === DeliveryResource::getType()) {
                 $deliveries++;
                 self::assertSame($domains[(int) $resource['id']] ?? [], $resource['relationships']['domains']['data']);
             }
@@ -167,7 +167,7 @@ final class PlanTreeTest extends TestCase
     public function testNestJoinInsideRowFails(): void
     {
         $plan = (new BuildSqlPass())(plan: new EntityScanNodeDraft(input: new EntitySharedJoinNode(
-            name: CertificateResource::DELIVERY,
+            name: 'delivery',
             relation: ['id', 'certificate_id'],
             outer: new ResourceNode(resource: CertificateResource::class),
             inner: new HashJoinNode(

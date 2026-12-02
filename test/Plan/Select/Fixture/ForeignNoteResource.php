@@ -5,21 +5,27 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Plan\Select\Fixture;
 
 use Ggs\JsonApiEngine\Operator;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * `note` над чужим источником `ForeignNotesSource`.
  */
-final class ForeignNoteResource extends Resource
+#[ResourceAttribute('id', column: ForeignNotesSource::ID)]
+#[ResourceAttribute('text', column: ForeignNotesSource::TEXT, filter: [Operator::Eq], sort: true)]
+final class ForeignNoteResource extends AbstractResource
 {
-    public const string TYPE = 'note';
-    public const string ID = 'id';
-    public const string TEXT = 'text';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'note';
+    }
 
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => ForeignNotesSource::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::TEXT => ['column' => ForeignNotesSource::TEXT, 'type' => self::STRING, 'filter' => [Operator::Eq], 'sort' => true],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     public static function getModel(): string
     {

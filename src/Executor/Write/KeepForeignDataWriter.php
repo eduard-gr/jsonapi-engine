@@ -9,7 +9,7 @@ use Ggs\JsonApiEngine\Model\ForeignDataSource;
 use Ggs\JsonApiEngine\Model\UpdateForeignDataInterface;
 use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use LogicException;
 
 /**
@@ -20,7 +20,7 @@ use LogicException;
 final readonly class KeepForeignDataWriter implements PushExecutorInterface
 {
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @param array<string, mixed>   $arguments
      */
     public function __construct(

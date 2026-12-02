@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Update;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Узел плана изменения: граница уровней — ресурс и поддерево таблиц его модели (`input`, из
@@ -24,7 +24,7 @@ use Ggs\JsonApiEngine\Resource;
 final readonly class UpdateResourceNode
 {
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     public function __construct(
         public string $resource,

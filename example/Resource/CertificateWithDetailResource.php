@@ -7,7 +7,9 @@ namespace Ggs\JsonApiEngine\Example\Resource;
 use Ggs\JsonApiEngine\Example\Entity\CertificateDetailsEntity;
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Model\LeftJoin;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\Operator;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * `certificate` из двух таблиц: `LeftJoin(certificates, certificate_details, [id, certificate_id])`; атрибуты деталей
@@ -19,60 +21,43 @@ use Ggs\JsonApiEngine\Resource;
  * (планировщиком или руками), строка деталей не вставляется, если ни одной её колонки не прислали. В деревьях
  * SELECT примера не используется.
  *
- * Можно создавать, изменять и удалять (`METHODS`: `INSERT`, `UPDATE`, `DELETE`): сценарии записи —
+ * Можно создавать, изменять и удалять (`getMethods()`: `INSERT`, `UPDATE`, `DELETE`): сценарии записи —
  * example/patch-document.php.
+ *
+ * Атрибуты сертификата перечислены здесь заново (те же, что у `CertificateResource`): строки `#[ResourceAttribute]`
+ * другого класса сюда не подставить.
  */
-final class CertificateWithDetailResource extends Resource
+#[ResourceAttribute('id', column: CertificatesEntity::ID)]
+#[ResourceAttribute('code', column: CertificatesEntity::CODE)]
+#[ResourceAttribute('nominal', column: CertificatesEntity::NOMINAL)]
+#[ResourceAttribute('currency', column: CertificatesEntity::CURRENCY)]
+#[ResourceAttribute('status', column: CertificatesEntity::STATUS, filter: [Operator::Eq, Operator::Ne])]
+#[ResourceAttribute('created_at', column: CertificatesEntity::CREATED_AT, filter: [Operator::Gte, Operator::Lt])]
+// детали сертификата
+#[ResourceAttribute('buyer_email', column: CertificateDetailsEntity::BUYER_EMAIL)]
+#[ResourceAttribute('recipient_name', column: CertificateDetailsEntity::RECIPIENT_NAME)]
+#[ResourceAttribute('recipient_email', column: CertificateDetailsEntity::RECIPIENT_EMAIL)]
+#[ResourceAttribute('greeting_text', column: CertificateDetailsEntity::GREETING_TEXT)]
+#[ResourceAttribute('design_template_id', column: CertificateDetailsEntity::DESIGN_TEMPLATE_ID)]
+final class CertificateWithDetailResource extends AbstractResource
 {
-    public const string TYPE = CertificateResource::TYPE;
+    #[\Override]
+    public static function getType(): string
+    {
+        return CertificateResource::getType();
+    }
 
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-
-    public const string ID = 'id';
-    public const string CODE = 'code';
-    public const string NOMINAL = 'nominal';
-    public const string CURRENCY = 'currency';
-    public const string STATUS = 'status';
-    public const string CREATED_AT = 'created_at';
-    public const string BUYER_EMAIL = 'buyer_email';
-    public const string RECIPIENT_NAME = 'recipient_name';
-    public const string RECIPIENT_EMAIL = 'recipient_email';
-    public const string GREETING_TEXT = 'greeting_text';
-    public const string DESIGN_TEMPLATE_ID = 'design_template_id';
-    public const string PROVIDER = 'provider';
-    public const string DELIVERY = 'delivery';
-    public const string DOMAINS = 'domains';
-
-    public const array ATTRIBUTES = [
-        ...CertificateResource::ATTRIBUTES,
-        self::BUYER_EMAIL => ['column' => CertificateDetailsEntity::BUYER_EMAIL, 'type' => self::STRING],
-        self::RECIPIENT_NAME => [
-            'column' => CertificateDetailsEntity::RECIPIENT_NAME,
-            'type' => self::STRING,
-            'nullable' => true,
-        ],
-        self::RECIPIENT_EMAIL => [
-            'column' => CertificateDetailsEntity::RECIPIENT_EMAIL,
-            'type' => self::STRING,
-            'nullable' => true,
-        ],
-        self::GREETING_TEXT => [
-            'column' => CertificateDetailsEntity::GREETING_TEXT,
-            'type' => self::STRING,
-            'nullable' => true,
-        ],
-        self::DESIGN_TEMPLATE_ID => [
-            'column' => CertificateDetailsEntity::DESIGN_TEMPLATE_ID,
-            'type' => self::INT,
-            'nullable' => true,
-        ],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     #[\Override]
     public static function getRelationships(): array
     {
         $relationships = CertificateResource::getRelationships();
-        unset($relationships[CertificateResource::DETAIL]);
+        unset($relationships['detail']);
 
         return $relationships;
     }

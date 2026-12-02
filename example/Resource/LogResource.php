@@ -5,26 +5,29 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Example\Resource;
 
 use Ggs\JsonApiEngine\Example\Entity\DomainLogsEntity;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * `log`: таблица `domain_logs` (QUERY3).
  */
-final class LogResource extends Resource
+#[ResourceAttribute('id', column: DomainLogsEntity::ID)]
+#[ResourceAttribute('log_level', column: DomainLogsEntity::LOG_LEVEL)]
+#[ResourceAttribute('message', column: DomainLogsEntity::MESSAGE)]
+#[ResourceAttribute('created_at', column: DomainLogsEntity::CREATED_AT)]
+final class LogResource extends AbstractResource
 {
-    public const string TYPE = 'log';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'log';
+    }
 
-    public const string ID = 'id';
-    public const string LOG_LEVEL = 'log_level';
-    public const string MESSAGE = 'message';
-    public const string CREATED_AT = 'created_at';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => DomainLogsEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::LOG_LEVEL => ['column' => DomainLogsEntity::LOG_LEVEL, 'type' => self::STRING],
-        self::MESSAGE => ['column' => DomainLogsEntity::MESSAGE, 'type' => self::STRING],
-        self::CREATED_AT => ['column' => DomainLogsEntity::CREATED_AT, 'type' => self::DATETIME],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     public static function getRelationships(): array
     {
