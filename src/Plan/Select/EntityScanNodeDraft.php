@@ -6,7 +6,7 @@ namespace Ggs\JsonApiEngine\Plan\Select;
 
 use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Operator;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use sad_spirit\pg_builder\enums\IsPredicate;
 use sad_spirit\pg_builder\enums\JoinType;
 use sad_spirit\pg_builder\enums\LogicalOperator;
@@ -110,9 +110,9 @@ final class EntityScanNodeDraft
      * Ресурсы строки обходятся слева направо, как в FROM; каждому — алиас t0, t1, … (у таблиц внутри модели
      * ресурса — t0_1, t0_2, …, их задаёт ModelTree). Колонки ресурса в запросе:
      *  - первичный ключ — всегда: он даёт id, а NULL в нём значит, что ресурса в строке нет (LEFT JOIN);
-     *  - колонки атрибутов fields (Resource::getAttributeColumns(): у составного — все, у связи по внешнему
+     *  - колонки атрибутов fields (AbstractResource::getAttributeColumns(): у составного — все, у связи по внешнему
      *    ключу — колонка ключа);
-     *  - колонки, которые ресурс запросил сам, — Resource::getRequiredColumns() с fields узла: их нет у атрибутов
+     *  - колонки, которые ресурс запросил сам, — AbstractResource::getRequiredColumns() с fields узла: их нет у атрибутов
      *    fields, но они нужны сериализации ресурса; попадают в список и в карту columns, атрибутами не становятся;
      *  - ключи соединений внутри строки: у EntitySharedJoinNode родителю (самый левый ресурс outer) — relation[0],
      *    ребёнку (самый левый ресурс inner) — relation[1]; у ветки внутри строки ресурсу outer — relation[0];
@@ -128,7 +128,7 @@ final class EntityScanNodeDraft
      *  - фильтр ресурса-владельца (t0) — условие как есть: t0.status = :t0_status_0;
      *  - фильтры 1-1 ресурса (он в строке через LEFT JOIN) — одной группой (t1.pk IS NULL OR (усл. AND …)):
      *    строка без этого ресурса остаётся, а строка, где ресурс есть, но не прошёл фильтр, выпадает;
-     *  - колонка — Resource::getFilterColumn() (у связи по внешнему ключу — колонка ключа), выражение —
+     *  - колонка — AbstractResource::getFilterColumn() (у связи по внешнему ключу — колонка ключа), выражение —
      *    ModelTree::getExpression(); операторы eq, lt, gt, lte, gte — =, <, >, <=, >=; ne — IS DISTINCT FROM (а не <>:
      *    строка с NULL в колонке тоже считается «не равной» значению и остаётся);
      *  - значение — именованный параметр :<алиас>_<колонка>_<номер> (номер — по порядку в запросе, поэтому
@@ -333,7 +333,7 @@ final class EntityScanNodeDraft
      *
      * @param list<string>                         $keys       ключи для ресурса-владельца
      * @param bool                                 $fields     нужны ли колонки атрибутов fields и колонки
-     *                                                         Resource::getRequiredColumns() (в CTE — нет)
+     *                                                         AbstractResource::getRequiredColumns() (в CTE — нет)
      * @param string                               $prefix     префикс имён параметров ('' или p1_)
      * @param array<string, int|float|string|bool> $parameters по ссылке: параметры запроса
      * @return array{list<ResourceNode>, list<array<string, true>>, list<array<string, true>>, list<list<string>>, list<ScalarExpression>}
@@ -429,7 +429,7 @@ final class EntityScanNodeDraft
     private static function getParameter(mixed $value, ?string $type): int|float|string|bool
     {
         if ($value instanceof \DateTimeInterface) {
-            return $type === Resource::DATE ? $value->format('Y-m-d') : $value->format('Y-m-d H:i:s.uP');
+            return $type === AbstractResource::DATE ? $value->format('Y-m-d') : $value->format('Y-m-d H:i:s.uP');
         }
         if (\is_int($value) || \is_float($value) || \is_string($value) || \is_bool($value)) {
             return $value;
@@ -530,7 +530,7 @@ final class EntityScanNodeDraft
      * @param ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $node      узел внутри строки
      * @param list<string>                                     $keys      ключи для самого левого ресурса узла
      * @param bool                                             $fields    нужны ли колонки атрибутов fields и
-     *                                                                    колонки Resource::getRequiredColumns()
+     *                                                                    колонки AbstractResource::getRequiredColumns()
      * @param list<ResourceNode>                               $resources по ссылке: ресурсы строки
      * @param list<array<string, true>>            $needed    по ссылке: колонки модели каждого ресурса (ключи,
      *                                                                    в порядке добавления)
@@ -597,7 +597,7 @@ final class EntityScanNodeDraft
      * @param ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $node   узел внутри строки
      * @param list<array<string, true>>            $needed колонки каждого ресурса строки из gather()
      * @param int                                              $index  по ссылке: номер следующего ресурса строки
-     * @return array{FromElement, class-string<Resource>, string} FROM поддерева, его самый левый ресурс
+     * @return array{FromElement, class-string<AbstractResource>, string} FROM поддерева, его самый левый ресурс
      *                                                                         и алиас этого ресурса — для ON родителя
      * @throws \LogicException если внутри строки встретился другой владелец
      */

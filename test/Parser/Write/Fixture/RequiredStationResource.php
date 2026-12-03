@@ -8,9 +8,10 @@ use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
 use Ggs\JsonApiEngine\Example\Entity\ProvidersEntity;
 use Ggs\JsonApiEngine\Example\Resource\ProviderResource;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToMany;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * Ресурс с обязательными атрибутами и связями для RequiredTest (таблица `certificates` примера):
@@ -20,47 +21,35 @@ use Ggs\JsonApiEngine\Resource\OneToMany;
  *  - `nominal` — необязательный;
  *  - `provider` (внешний ключ) и `pumps` (по владению) — обязательны при вставке.
  */
-final class RequiredStationResource extends Resource
+#[ResourceAttribute('id', column: CertificatesEntity::ID)]
+#[ResourceAttribute('code', column: CertificatesEntity::CODE, required: self::INSERT)]
+#[ResourceAttribute('status', column: CertificatesEntity::STATUS, required: self::INSERT | self::UPDATE)]
+#[ResourceAttribute('currency', column: CertificatesEntity::CURRENCY, nullable: true, required: self::INSERT)]
+#[ResourceAttribute('nominal', column: CertificatesEntity::NOMINAL)]
+final class RequiredStationResource extends AbstractResource
 {
-    public const string TYPE = 'station';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'station';
+    }
 
-    public const int METHODS = self::INSERT | self::UPDATE;
-
-    public const string ID = 'id';
-    public const string CODE = 'code';
-    public const string STATUS = 'status';
-    public const string CURRENCY = 'currency';
-    public const string NOMINAL = 'nominal';
-    public const string PROVIDER = 'provider';
-    public const string PUMPS = 'pumps';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => CertificatesEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CODE => ['column' => CertificatesEntity::CODE, 'type' => self::STRING, 'required' => self::INSERT],
-        self::STATUS => [
-            'column' => CertificatesEntity::STATUS,
-            'type' => self::STRING,
-            'required' => self::INSERT | self::UPDATE,
-        ],
-        self::CURRENCY => [
-            'column' => CertificatesEntity::CURRENCY,
-            'type' => self::STRING,
-            'nullable' => true,
-            'required' => self::INSERT,
-        ],
-        self::NOMINAL => ['column' => CertificatesEntity::NOMINAL, 'type' => self::STRING],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE;
+    }
 
     #[\Override]
     public static function getRelationships(): array
     {
         return [
-            self::PROVIDER => new ManyToOne(
+            'provider' => new ManyToOne(
                 resource: ProviderResource::class,
                 relation: [CertificatesEntity::PROVIDER_ID, ProvidersEntity::ID],
                 required: self::INSERT,
             ),
-            self::PUMPS => new OneToMany(
+            'pumps' => new OneToMany(
                 resource: RequiredPumpResource::class,
                 relation: [CertificatesEntity::ID, DomainsEntity::CERTIFICATE_ID],
                 required: self::INSERT,

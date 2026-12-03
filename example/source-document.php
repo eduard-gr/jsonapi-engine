@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Пример и прототип: чужой источник (`Model\ForeignDataSource`) на месте сущности. `Resource::getModel()` возвращает
+ * Пример и прототип: чужой источник (`Model\ForeignDataSource`) на месте сущности. `AbstractResource::getModel()` возвращает
  * имя такого класса так же, как имя сущности. Данные источника могут лежать где угодно (здесь — в памяти), чтение и
  * запись выполняет сам класс.
  *
@@ -29,7 +29,7 @@ declare(strict_types=1);
  *  - запись: место ресурса в дереве записи то же, меняется только уровень таблиц — вместо SQL вызывается метод
  *    источника; транзакции у источника нет.
  *
- * Источник — объект: описание (`COLUMNS`) статическое, операции — методы экземпляра. Экземпляры создаёт контейнер
+ * Источник — объект: описание (константы колонок с `#[EntityAttribute]`) статическое, операции — методы экземпляра. Экземпляры создаёт контейнер
  * зависимостей приложения (PSR-11, со всеми зависимостями источника); сборщики берут объект из него по имени класса.
  *
  * Чего нет: ветка с источником под 1:1 ресурсом внутри строки SQL, полная замена связи с детьми в источнике.
@@ -51,6 +51,7 @@ use Ggs\JsonApiEngine\Executor\Write\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\DeleteForeignDataInterface;
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Model\ForeignDataSource;
 use Ggs\JsonApiEngine\Model\InsertForeignDataInterface;
 use Ggs\JsonApiEngine\Model\UpdateForeignDataInterface;
@@ -68,10 +69,11 @@ use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use Ggs\JsonApiEngine\Plan\Select\ForeignDataScanNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use LogicException;
 use PDO;
 use Psr\Container\ContainerInterface;
@@ -86,8 +88,8 @@ require __DIR__ . '/db/connection.php';
 // =====================================================================================================================
 
 /*
- * Чужой источник — наследник `Model\DataSource`, но не `DatabaseEntitySource`: стоит в `Resource::getModel()` на месте сущности,
- * а данные читает и пишет своим кодом. Колонки (`COLUMNS`) он описывает так же, как сущность, — любой источник
+ * Чужой источник — наследник `Model\DataSource`, но не `DatabaseEntitySource`: стоит в `AbstractResource::getModel()` на месте сущности,
+ * а данные читает и пишет своим кодом. Колонки (`#[EntityAttribute]` над константами) он описывает так же, как сущность, — любой источник
  * данных отдаёт табличное представление; `TABLE` у него нет. Описание статическое, а операции — методы объекта:
  * движок получает экземпляр из контейнера зависимостей (PSR-11) и вызывает их у него, поэтому у источника могут быть
  * зависимости (клиент сервиса, подключение).
@@ -96,11 +98,11 @@ require __DIR__ . '/db/connection.php';
  * `DeleteForeignDataInterface`. Источник реализует только те, которые поддерживает (источник только для чтения — один
  * `SelectForeignDataInterface`).
  *
- * По `COLUMNS` работают `ATTRIBUTES` ресурса, сериализация и сборка строки записи. Методы операций работают в
+ * По описанию колонок (`getColumns()`) работают атрибуты ресурса, сериализация и сборка строки записи. Методы операций работают в
  * колонках модели, не в атрибутах: перевод «атрибут → колонка» делает движок. `$arguments` — аргументы маршрута как
  * есть (`/certificates/3/notes` → `['certificate_id' => 3]`); что с ними делать, решает источник.
  *
- * Методы ресурса (`METHODS`: `INSERT`, `UPDATE`, `DELETE`) и возможности источника объявляются отдельно и должны совпадать:
+ * Методы ресурса (`getMethods()`: `INSERT`, `UPDATE`, `DELETE`) и возможности источника объявляются отдельно и должны совпадать:
  * ресурс с `POST` над источником без `InsertForeignDataInterface` — ошибка описания (`LogicException` при сборке дерева).
  * Запрос клиента к ресурсу без возможности парсер отклоняет как раньше (403).
  */
@@ -182,7 +184,7 @@ abstract class MemoryForeignDataSource extends ForeignDataSource implements Sele
      */
     private static function matches(array $row, array $conditions, array $arguments): bool
     {
-        foreach (array_intersect_key($arguments, static::COLUMNS) as $column => $value) {
+        foreach (array_intersect_key($arguments, static::getColumns()) as $column => $value) {
             if ($row[$column] != $value) {
                 return false;
             }
@@ -261,9 +263,9 @@ abstract class WritableMemoryForeignDataSource extends MemoryForeignDataSource i
         $this->log(method: 'insert', arguments: ['row' => $row, 'arguments' => $arguments]);
         $primary = static::getPrimaryKeyColumnName();
         $row = [
-            ...array_fill_keys(array_keys(static::COLUMNS), null),
+            ...array_fill_keys(array_keys(static::getColumns()), null),
             ...$row,
-            ...array_intersect_key($arguments, static::COLUMNS),
+            ...array_intersect_key($arguments, static::getColumns()),
         ];
         $row[$primary] ??= max([0, ...array_column($this->rows, $primary)]) + 1;
         $this->rows[] = $row;
@@ -306,7 +308,7 @@ abstract class WritableMemoryForeignDataSource extends MemoryForeignDataSource i
      */
     private function find(array $key, array $arguments): ?int
     {
-        $expected = [...array_intersect_key($arguments, static::COLUMNS), ...$key];
+        $expected = [...array_intersect_key($arguments, static::getColumns()), ...$key];
         foreach ($this->rows as $index => $row) {
             if (array_intersect_key($row, $expected) == $expected) {
                 return $index;
@@ -327,19 +329,20 @@ abstract class WritableMemoryForeignDataSource extends MemoryForeignDataSource i
  */
 final class NotesSource extends WritableMemoryForeignDataSource
 {
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string CERTIFICATE_ID = 'certificate_id';
-    public const string TEXT = 'text';
-    public const string PINNED = 'pinned';
-    public const string CREATED_AT = 'created_at';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CERTIFICATE_ID => ['type' => self::INT],
-        self::TEXT => ['type' => self::STRING],
-        self::PINNED => ['type' => self::BOOL],
-        self::CREATED_AT => ['type' => self::DATETIME, 'nullable' => true],
-    ];
+    #[EntityAttribute(type: self::INT)]
+    public const string CERTIFICATE_ID = 'certificate_id';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string TEXT = 'text';
+
+    #[EntityAttribute(type: self::BOOL)]
+    public const string PINNED = 'pinned';
+
+    #[EntityAttribute(type: self::DATETIME, nullable: true)]
+    public const string CREATED_AT = 'created_at';
 
     #[\Override]
     public static function getReadOrientation(): array
@@ -379,15 +382,14 @@ final class NotesSource extends WritableMemoryForeignDataSource
  */
 final class RatingsSource extends MemoryForeignDataSource
 {
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string CERTIFICATE_ID = 'certificate_id';
-    public const string SCORE = 'score';
-    public const string CHECKED_AT = 'checked_at';
 
-    public const array COLUMNS = [
-        self::CERTIFICATE_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::SCORE => ['type' => self::INT],
-        self::CHECKED_AT => ['type' => self::DATETIME],
-    ];
+    #[EntityAttribute(type: self::INT)]
+    public const string SCORE = 'score';
+
+    #[EntityAttribute(type: self::DATETIME)]
+    public const string CHECKED_AT = 'checked_at';
 
     #[\Override]
     public static function getReadOrientation(): array
@@ -412,15 +414,14 @@ final class RatingsSource extends MemoryForeignDataSource
  */
 final class VendorsSource extends MemoryForeignDataSource
 {
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string NAME = 'name';
-    public const string COUNTRY = 'country';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::NAME => ['type' => self::STRING],
-        self::COUNTRY => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::STRING)]
+    public const string NAME = 'name';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string COUNTRY = 'country';
 
     #[\Override]
     public static function getReadOrientation(): array
@@ -444,28 +445,23 @@ final class VendorsSource extends MemoryForeignDataSource
 /**
  * `note`: ресурс над источником `NotesSource`. Создаётся, изменяется и удаляется — все операции уходят в источник.
  */
-final class NoteResource extends Resource
+#[ResourceAttribute('id', column: NotesSource::ID)]
+#[ResourceAttribute('text', column: NotesSource::TEXT)]
+#[ResourceAttribute('pinned', column: NotesSource::PINNED, filter: [Operator::Eq])]
+#[ResourceAttribute('created_at', column: NotesSource::CREATED_AT, filter: [Operator::Gte], sort: true)]
+final class NoteResource extends AbstractResource
 {
-    public const string TYPE = 'note';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'note';
+    }
 
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-    public const string ID = 'id';
-    public const string TEXT = 'text';
-    public const string PINNED = 'pinned';
-    public const string CREATED_AT = 'created_at';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => NotesSource::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::TEXT => ['column' => NotesSource::TEXT, 'type' => self::STRING],
-        self::PINNED => ['column' => NotesSource::PINNED, 'type' => self::BOOL, 'filter' => [Operator::Eq]],
-        self::CREATED_AT => [
-            'column' => NotesSource::CREATED_AT,
-            'type' => self::DATETIME,
-            'nullable' => true,
-            'filter' => [Operator::Gte],
-            'sort' => true,
-        ],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     #[\Override]
     public static function getRelationships(): array
@@ -482,18 +478,22 @@ final class NoteResource extends Resource
 /**
  * `rating`: ресурс над источником `RatingsSource`, id — id сертификата.
  */
-final class RatingResource extends Resource
+#[ResourceAttribute('id', column: RatingsSource::CERTIFICATE_ID)]
+#[ResourceAttribute('score', column: RatingsSource::SCORE, filter: [Operator::Gte])]
+#[ResourceAttribute('checked_at', column: RatingsSource::CHECKED_AT)]
+final class RatingResource extends AbstractResource
 {
-    public const string TYPE = 'rating';
-    public const string ID = 'id';
-    public const string SCORE = 'score';
-    public const string CHECKED_AT = 'checked_at';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'rating';
+    }
 
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => RatingsSource::CERTIFICATE_ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::SCORE => ['column' => RatingsSource::SCORE, 'type' => self::INT, 'filter' => [Operator::Gte]],
-        self::CHECKED_AT => ['column' => RatingsSource::CHECKED_AT, 'type' => self::DATETIME],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     #[\Override]
     public static function getRelationships(): array
@@ -510,25 +510,28 @@ final class RatingResource extends Resource
 /**
  * `vendor`: ресурс над источником `VendorsSource`; его дети `certificates` лежат в базе.
  */
-final class VendorResource extends Resource
+#[ResourceAttribute('id', column: VendorsSource::ID)]
+#[ResourceAttribute('name', column: VendorsSource::NAME)]
+#[ResourceAttribute('country', column: VendorsSource::COUNTRY, filter: [Operator::Eq])]
+final class VendorResource extends AbstractResource
 {
-    public const string TYPE = 'vendor';
-    public const string ID = 'id';
-    public const string NAME = 'name';
-    public const string COUNTRY = 'country';
-    public const string CERTIFICATES = 'certificates';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'vendor';
+    }
 
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => VendorsSource::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::NAME => ['column' => VendorsSource::NAME, 'type' => self::STRING],
-        self::COUNTRY => ['column' => VendorsSource::COUNTRY, 'type' => self::STRING, 'filter' => [Operator::Eq]],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     #[\Override]
     public static function getRelationships(): array
     {
         return [
-            self::CERTIFICATES => new OneToMany(
+            'certificates' => new OneToMany(
                 resource: CertificateCardResource::class,
                 relation: [VendorsSource::ID, CertificatesEntity::PROVIDER_ID],
             ),
@@ -545,48 +548,41 @@ final class VendorResource extends Resource
  * `certificate` прототипа: таблица `certificates` со связями на источники — `vendor` (N:1, внешний ключ), `rating`
  * (обратная 1:1), `notes` (1:N) — и на таблицу `domains` (1:N).
  */
-final class CertificateCardResource extends Resource
+#[ResourceAttribute('id', column: CertificatesEntity::ID)]
+#[ResourceAttribute('code', column: CertificatesEntity::CODE, filter: [Operator::Eq])]
+#[ResourceAttribute('nominal', column: CertificatesEntity::NOMINAL)]
+#[ResourceAttribute('status', column: CertificatesEntity::STATUS, filter: [Operator::Eq])]
+final class CertificateCardResource extends AbstractResource
 {
-    public const string TYPE = 'certificate';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'certificate';
+    }
 
-    public const int METHODS = self::INSERT;
-    public const string ID = 'id';
-    public const string CODE = 'code';
-    public const string NOMINAL = 'nominal';
-    public const string STATUS = 'status';
-    public const string VENDOR = 'vendor';
-    public const string RATING = 'rating';
-    public const string NOTES = 'notes';
-    public const string DOMAINS = 'domains';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => CertificatesEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CODE => [
-            'column' => CertificatesEntity::CODE,
-            'type' => self::STRING,
-            'filter' => [Operator::Eq],
-        ],
-        self::NOMINAL => ['column' => CertificatesEntity::NOMINAL, 'type' => self::STRING],
-        self::STATUS => ['column' => CertificatesEntity::STATUS, 'type' => self::STRING, 'filter' => [Operator::Eq]],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT;
+    }
 
     #[\Override]
     public static function getRelationships(): array
     {
         return [
-            self::VENDOR => new ManyToOne(
+            'vendor' => new ManyToOne(
                 resource: VendorResource::class,
                 relation: [CertificatesEntity::PROVIDER_ID, VendorsSource::ID],
             ),
-            self::RATING => new OneToOne(
+            'rating' => new OneToOne(
                 resource: RatingResource::class,
                 relation: [CertificatesEntity::ID, RatingsSource::CERTIFICATE_ID],
             ),
-            self::NOTES => new OneToMany(
+            'notes' => new OneToMany(
                 resource: NoteResource::class,
                 relation: [CertificatesEntity::ID, NotesSource::CERTIFICATE_ID],
             ),
-            self::DOMAINS => new OneToMany(
+            'domains' => new OneToMany(
                 resource: DomainResource::class,
                 relation: [CertificatesEntity::ID, DomainsEntity::CERTIFICATE_ID],
             ),
@@ -691,7 +687,7 @@ function container(): ContainerInterface
 /**
  * Сценарий выборки: URL → дерево запроса → план → документ; вызовы источников — в stderr.
  *
- * @param class-string<Resource> $resource корневой ресурс
+ * @param class-string<AbstractResource> $resource корневой ресурс
  * @param array<string, mixed>   $arguments аргументы маршрута
  */
 function select(PDO $pdo, string $title, string $resource, string $url, array $arguments = []): void
@@ -714,7 +710,7 @@ function select(PDO $pdo, string $title, string $resource, string $url, array $a
 /**
  * Сценарий записи: дерево операций → план → дерево исполнителей → состояние источника; вызовы источников — в stderr.
  *
- * @param class-string<Resource>     $resource корневой ресурс
+ * @param class-string<AbstractResource>     $resource корневой ресурс
  * @param list<WriteOperation>       $roots    корни дерева операций (от `WriteDocumentParser`)
  * @param array<string, mixed>       $arguments аргументы маршрута
  * @param class-string<MemoryForeignDataSource> $source источник, состояние которого печатается
@@ -791,7 +787,7 @@ foreach ([NotesSource::class, RatingsSource::class, VendorsSource::class] as $so
     $source_class::validate();
 }
 // CertificateCardResource не проверяется: validate() ресурса с OneToOne сейчас падает (известная ошибка
-// OneToOne::$filter в src/Resource.php, с прототипом не связана)
+// OneToOne::$filter в src/AbstractResource.php, с прототипом не связана)
 foreach ([NoteResource::class, RatingResource::class, VendorResource::class] as $resource_class) {
     $resource_class::validate();
 }
@@ -928,7 +924,7 @@ write(
     source: NotesSource::class,
 );
 
-// 10. POST /ratings: источник оценок только для чтения (один SelectForeignDataInterface), у ресурса rating нет POST в METHODS — парсер
+// 10. POST /ratings: источник оценок только для чтения (один SelectForeignDataInterface), у ресурса rating нет INSERT в getMethods() — парсер
 //     отклоняет документ до плана и до источника
 echo "\n######## 10. POST /ratings (read-only source)\n\n";
 try {

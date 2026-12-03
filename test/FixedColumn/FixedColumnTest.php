@@ -16,7 +16,7 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\FixedForeignSource;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\FixedWithoutValueEntity;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\FixedWritableEntity;
@@ -199,7 +199,7 @@ final class FixedColumnTest extends TestCase
         yield 'value of another type' => [FixedWrongTypeEntity::class, 'value does not match type int'];
         yield 'unknown mode bit' => [UnknownModeEntity::class, 'mode must be a mask of READ, WRITE and FIXED'];
         yield 'FIXED in a foreign data source' => [FixedForeignSource::class, 'FIXED is supported only by'];
-        yield 'writable attribute over a FIXED column' => [WritableKindResource::class, "is FIXED, declare 'mode' => self::READ"];
+        yield 'writable attribute over a FIXED column' => [WritableKindResource::class, "is FIXED, declare mode: self::READ"];
     }
 
     /**
@@ -214,7 +214,7 @@ final class FixedColumnTest extends TestCase
     }
 
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @param array<string, mixed>   $query
      */
     private static function getPlan(string $resource, array $query): mixed
@@ -223,7 +223,7 @@ final class FixedColumnTest extends TestCase
     }
 
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @param array<string, mixed>   $query
      * @return array{data: list<array<string, mixed>>, included?: list<array<string, mixed>>}
      */
@@ -238,7 +238,7 @@ final class FixedColumnTest extends TestCase
     }
 
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @param list<WriteOperation>   $roots
      */
     private function execute(string $resource, array $roots): void

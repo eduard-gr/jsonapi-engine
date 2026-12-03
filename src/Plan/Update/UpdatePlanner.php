@@ -9,7 +9,7 @@ use Ggs\JsonApiEngine\Model\Join;
 use Ggs\JsonApiEngine\Model\LeftJoin;
 use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Plan\Insert\InsertEntityNode;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use LogicException;
 
 /**
@@ -34,7 +34,7 @@ final class UpdatePlanner
     /**
      * Поддерево таблиц изменения по `getModel()` ресурса.
      *
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     public function getEntities(string $resource): UpdateEntityJoinNode|UpdateEntityNode
     {
@@ -43,7 +43,7 @@ final class UpdatePlanner
         foreach ($tree->getColumns() as $column) {
             $columns[(int) $tree->getColumnTable($column)][] = $column;
         }
-        // getModel() объявляют наследники Resource, базовый класс его не знает
+        // getModel() объявляют наследники AbstractResource, базовый класс его не знает
         /**
          * @var Join|class-string<DatabaseEntitySource> $model
          * @psalm-suppress UndefinedMethod
@@ -76,7 +76,7 @@ final class UpdatePlanner
         int &$leaf,
     ): UpdateEntityJoinNode|UpdateEntityNode {
         if (is_string($model)) {
-            if (!isset($model::COLUMNS[$key])) {
+            if (!isset($model::getColumns()[$key])) {
                 throw new LogicException("{$model}: key {$key} must be a column of the leftmost table of its side");
             }
             $number = $leaf++;

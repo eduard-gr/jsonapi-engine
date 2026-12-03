@@ -355,7 +355,7 @@ final class WriteDocumentParserTest extends TestCase
     }
 
     /**
-     * @param class-string<\Ggs\JsonApiEngine\Resource> $resource
+     * @param class-string<\Ggs\JsonApiEngine\AbstractResource> $resource
      * @param array<string, mixed>                      $attributes
      */
     private static function insert(string $resource, ?string $lid, array $attributes): InsertOperation

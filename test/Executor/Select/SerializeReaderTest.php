@@ -75,7 +75,7 @@ final class SerializeReaderTest extends TestCase
             $key = $object['type'] . ':' . $object['id'];
             self::assertArrayHasKey($key, $records);
             self::assertSame($object['attributes'] ?? null, $records[$key]['attributes'] ?? null, $key);
-            if ($object['type'] === CertificateResource::TYPE) {
+            if ($object['type'] === CertificateResource::getType()) {
                 self::assertSame($object['relationships']['provider'], $records[$key]['relationships']['provider'], $key);
             }
         }
@@ -115,7 +115,7 @@ final class SerializeReaderTest extends TestCase
                 'id' => '7',
                 'type' => 'voucher',
                 'attributes' => ['amount' => 150, 'active' => false],
-                'relationships' => ['issuer' => ['data' => ['id' => '3', 'type' => ProviderResource::TYPE]]],
+                'relationships' => ['issuer' => ['data' => ['id' => '3', 'type' => ProviderResource::getType()]]],
             ],
             $first->jsonSerialize(),
         );

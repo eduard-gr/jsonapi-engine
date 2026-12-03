@@ -8,7 +8,7 @@ use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\Join;
 use Ggs\JsonApiEngine\Model\LeftJoin;
 use Ggs\JsonApiEngine\Model\ModelTree;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use LogicException;
 
 /**
@@ -32,14 +32,14 @@ use LogicException;
  * `certificate_details`) сущности не описывают: колонка-первичный ключ не несёт `references`, поэтому связь, таблицы
  * которой ссылаются на таблицы другой связи, объявляется в `getRelationships()` позже.
  *
- * Ресурс без `INSERT` в `METHODS` — `LogicException`.
+ * Ресурс без `INSERT` в `getMethods()` — `LogicException`.
  */
 final class InsertPlanner
 {
     /**
      * Поддерево таблиц модели ресурса.
      *
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     public function getEntities(string $resource): InsertEntityJoinNode|InsertEntityNode
     {
@@ -51,7 +51,7 @@ final class InsertPlanner
         }
         $leaf = 0;
 
-        // getModel() объявляют наследники Resource, базовый класс его не знает (как в ModelTree::build())
+        // getModel() объявляют наследники AbstractResource, базовый класс его не знает (как в ModelTree::build())
         /** @var callable(): (Join|class-string<DatabaseEntitySource>) $model */
         $model = [$resource, 'getModel'];
 
@@ -87,9 +87,9 @@ final class InsertPlanner
         // Родитель — сторона, от которой зависит другая: её колонка — первичный ключ, или на неё ссылается колонка
         // другой стороны. Родитель вставляется первым, его ключ уходит ребёнку колонкой связи
         $left_is_parent = $left_entity::getPrimaryKeyColumnName() === $left_column
-            || ($right_entity::COLUMNS[$right_column]['references'] ?? null) === $left_entity;
+            || ($right_entity::getColumns()[$right_column]['references'] ?? null) === $left_entity;
         $right_is_parent = $right_entity::getPrimaryKeyColumnName() === $right_column
-            || ($left_entity::COLUMNS[$left_column]['references'] ?? null) === $right_entity;
+            || ($left_entity::getColumns()[$left_column]['references'] ?? null) === $right_entity;
 
         [$parent_column, $child_column, $parent_subtree, $child_subtree] = match (true) {
             $left_is_parent => [$left_column, $right_column, $left_subtree, $right_subtree],
@@ -107,12 +107,12 @@ final class InsertPlanner
     }
 
     /**
-     * @param class-string<Resource> $resource
-     * @return class-string<Resource>
+     * @param class-string<AbstractResource> $resource
+     * @return class-string<AbstractResource>
      */
     private static function getInsertable(string $resource): string
     {
-        if (!$resource::isMethodAllowed(Resource::INSERT)) {
+        if (!$resource::isMethodAllowed(AbstractResource::INSERT)) {
             throw new LogicException("{$resource} does not allow INSERT");
         }
 
@@ -128,7 +128,7 @@ final class InsertPlanner
     private static function getOwner(Join|string $model, string $column): string
     {
         foreach (self::getLeaves($model) as $entity) {
-            if (isset($entity::COLUMNS[$column])) {
+            if (isset($entity::getColumns()[$column])) {
                 return $entity;
             }
         }

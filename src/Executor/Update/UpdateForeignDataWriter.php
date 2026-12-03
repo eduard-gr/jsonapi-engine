@@ -37,7 +37,7 @@ final readonly class UpdateForeignDataWriter implements EntityWriterInterface
     #[\Override]
     public function getColumns(): array
     {
-        return array_keys($this->source::COLUMNS);
+        return array_keys($this->source::getColumns());
     }
 
     #[\Override]

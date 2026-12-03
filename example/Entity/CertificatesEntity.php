@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Example\Entity;
 
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 
 /**
  * Таблица `certificates`: главная таблица.
@@ -16,25 +17,24 @@ final class CertificatesEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'certificates';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string PROVIDER_ID = 'provider_id';
-    public const string CODE = 'code';
-    public const string NOMINAL = 'nominal';
-    public const string CURRENCY = 'currency';
-    public const string STATUS = 'status';
-    public const string CREATED_AT = 'created_at';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::PROVIDER_ID => [
-            'type' => self::INT,
-            'constraint' => self::FOREIGN,
-            'references' => ProvidersEntity::class,
-        ],
-        self::CODE => ['type' => self::STRING, 'unique' => true],
-        self::NOMINAL => ['type' => self::STRING],
-        self::CURRENCY => ['type' => self::STRING],
-        self::STATUS => ['type' => self::STRING],
-        self::CREATED_AT => ['type' => self::DATETIME],
-    ];
+    #[EntityAttribute(type: self::INT, constraint: self::FOREIGN, references: ProvidersEntity::class)]
+    public const string PROVIDER_ID = 'provider_id';
+
+    #[EntityAttribute(type: self::STRING, unique: true)]
+    public const string CODE = 'code';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string NOMINAL = 'nominal';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string CURRENCY = 'currency';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string STATUS = 'status';
+
+    #[EntityAttribute(type: self::DATETIME)]
+    public const string CREATED_AT = 'created_at';
 }

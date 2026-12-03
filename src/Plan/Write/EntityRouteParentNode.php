@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Write;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Узел плана записи: родитель из вложенного маршрута (`POST /certificates/{id}/domains`). Форма — какой ресурс
@@ -17,7 +17,7 @@ use Ggs\JsonApiEngine\Resource;
 final readonly class EntityRouteParentNode
 {
     /**
-     * @param class-string<Resource>      $parent
+     * @param class-string<AbstractResource>      $parent
      * @param array{0: string, 1: string} $relation [первичный ключ родителя, колонка связи ребёнка]
      */
     public function __construct(

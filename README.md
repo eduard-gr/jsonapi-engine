@@ -21,7 +21,7 @@ PHP-библиотека, реализующая JSON API.
 
 | Часть | Где | Состояние |
 |---|---|---|
-| Описание данных: сущности и модели, ресурсы | `src/Model/`, `src/Resource*` | готово; схемы endpoint'а пока нет — всё разрешает ресурс |
+| Описание данных: сущности и модели, ресурсы | `src/Model/`, `src/AbstractResource.php`, `src/Resource/` | готово; схемы endpoint'а пока нет — всё разрешает ресурс |
 | 1. Парсер: запрос → дерево запроса | `src/Parser/` | готово |
 | 2. Планировщик: дерево запроса → узлы плана, шаги | `src/Plan/`, `src/Plan/Select/` | готово |
 | 3. SQL плана (pg_builder) | `Plan\Select\EntityScanNodeDraft::withSelect()`, `Plan\Select\BuildSqlPass` | список колонок, FROM/ON, WHERE из фильтров, ORDER BY, цепочка предков (CTE + `IN`); оператор `in` отключён (400), параметров маршрута нет |
@@ -31,7 +31,7 @@ PHP-библиотека, реализующая JSON API.
 | Чужие источники данных (не таблица: файл, сервис) — чтение и запись | `Model\ForeignDataSource`, `Model\…ForeignDataInterface`, `Plan\Select\ForeignDataScanNode`, `Executor\…\…ForeignData…` | готово; нет полной замены детей, связи 1-1 у ресурса внутри общей строки, транзакции |
 | Постоянная колонка сущности (`FIXED`): несколько видов записей в одной таблице | `Model\DatabaseEntitySource`, `Model\ModelTree` | готово |
 | Точка входа библиотеки, транзакция, пагинация | — | нет; весь путь собирает контроллер примера `example/Controller/CertificatesController` |
-| Запись (`POST`, `PATCH`, `DELETE`): документ → дерево операций → план → дерево исполнителей | `Parser\Write\`, `Plan\Write\` (+ `Plan\Insert\`, `Update\`, `Delete\`), `Executor\Write\` (+ `Executor\Insert\`, `Update\`, `Delete\`), `Resource::METHODS` | парсер, планировщик и исполнители готовы; нет ответа и контроллера, целей внешних ключей, многих-ко-многим |
+| Запись (`POST`, `PATCH`, `DELETE`): документ → дерево операций → план → дерево исполнителей | `Parser\Write\`, `Plan\Write\` (+ `Plan\Insert\`, `Update\`, `Delete\`), `Executor\Write\` (+ `Executor\Insert\`, `Update\`, `Delete\`), `AbstractResource::getMethods()` | парсер, планировщик и исполнители готовы; нет ответа и контроллера, целей внешних ключей, многих-ко-многим |
 
 Проверено на SQLite и PDO (`example/db`): документ по плану для запроса примера совпадает с эталоном `test/Fixture/document.json`. Целевая СУБД — PostgreSQL; против неё пока ничего не проверяется.
 
@@ -338,12 +338,8 @@ Accept: application/vnd.api+json
 Фильтр объявляет ресурс: `filter` в описании атрибута — разрешённые операторы, case'ы enum `Operator`. Клиенту доступны ровно эти фильтры и операторы. В примере объявлены `certificate.status` (`eq`, `ne`), `certificate.created_at` (`gte`, `lt`) и `delivery.is_sent` (`eq`):
 
 ```php
-// в CertificateResource::ATTRIBUTES
-self::STATUS => [
-    'column' => CertificatesEntity::STATUS,
-    'type' => self::STRING,
-    'filter' => [Operator::Eq, Operator::Ne],
-],
+#[ResourceAttribute('status', column: CertificatesEntity::STATUS, filter: [Operator::Eq, Operator::Ne])]
+final class CertificateResource extends AbstractResource implements SerializeInterface
 ```
 
 | Оператор | `Operator` | SQL |
@@ -377,7 +373,7 @@ filter[delivery.is_sent]=true                 → фильтр подключё�
 sort=-created_at,provider.name,domains.domain_name
 ```
 
-Сортировать можно по атрибутам с `'sort' => true` в ресурсе. Поле попадает в `sort` своего ресурса в дереве; `position` хранит общий порядок. Поле без разрешения, ресурс не из `include`, пустое поле или повтор — 400. `NULL` сортируется по правилам PostgreSQL: последним по возрастанию, первым по убыванию. В SQL сортировка идёт только у владельца строки (см. [ORDER BY](#order-by)).
+Сортировать можно по атрибутам с `sort: true` в ресурсе. Поле попадает в `sort` своего ресурса в дереве; `position` хранит общий порядок. Поле без разрешения, ресурс не из `include`, пустое поле или повтор — 400. `NULL` сортируется по правилам PostgreSQL: последним по возрастанию, первым по убыванию. В SQL сортировка идёт только у владельца строки (см. [ORDER BY](#order-by)).
 
 ### 2. Планирование
 
@@ -906,9 +902,9 @@ $pdo->commit();                                    // WriteNotFoundException (40
 
 Ответ: `POST` одного ресурса — `201 Created` + `Location` + `{data: {type, id}}`, списка — `201` без `Location`, `data` — идентификаторы в порядке запроса; `PATCH` и `DELETE` — `204 No Content`. Документ после записи не перечитывается: свежие данные клиент берёт через `GET`. Ответ, контроллер и транзакция — забота вызывающего.
 
-**Что можно делать — решает ресурс.** Константа ресурса `METHODS` — битовая маска разрешённых клиенту методов записи: `public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;` (без константы ресурс только читается; чтение — свойство любого ресурса). Парсер проверяет её (`Resource::isMethodAllowed()`) до первого запроса, без нужного бита — 403: вставка — `INSERT` (и корень, и новый ребёнок по `lid` в документе `PATCH`); изменение (корень `PATCH`, даже если меняются только связи; ребёнок `{id}` + ресурс в `included`) — `UPDATE`; удаление, полная замена to-many и замена to-one — `DELETE` у цели, по форме документа. Сослаться на существующую запись `{type, id}` можно при любой маске (`provider` у сертификата). Интерфейсы ресурса (`SerializeInterface`, `DeserializeInterface`, `InsertInterface`, `UpdateInterface`, `DeleteInterface`) значат другое — «ресурс делает это своим кодом» — и разрешений не дают. У сущностей таких флагов нет; запрет писать колонку — `mode` READ атрибута. Ограничения точки входа или роли — будущая схема.
+**Что можно делать — решает ресурс.** Статический метод ресурса `getMethods()` возвращает битовую маску разрешённых клиенту методов записи: `return self::INSERT | self::UPDATE | self::DELETE;` (метод абстрактный, его объявляет каждый ресурс; `return 0;` — ресурс только читается; чтение — свойство любого ресурса). Парсер проверяет её (`AbstractResource::isMethodAllowed()`) до первого запроса, без нужного бита — 403: вставка — `INSERT` (и корень, и новый ребёнок по `lid` в документе `PATCH`); изменение (корень `PATCH`, даже если меняются только связи; ребёнок `{id}` + ресурс в `included`) — `UPDATE`; удаление, полная замена to-many и замена to-one — `DELETE` у цели, по форме документа. Сослаться на существующую запись `{type, id}` можно при любой маске (`provider` у сертификата). Интерфейсы ресурса (`SerializeInterface`, `DeserializeInterface`, `InsertInterface`, `UpdateInterface`, `DeleteInterface`) значат другое — «ресурс делает это своим кодом» — и разрешений не дают. У сущностей таких флагов нет; запрет писать колонку — `mode` READ атрибута. Ограничения точки входа или роли — будущая схема.
 
-**Что обязательно прислать — тоже решает ресурс.** Ключ атрибута `required` и параметр связи `required` — маска тех же битов `INSERT` и `UPDATE`: `'required' => self::INSERT` — атрибут нужен у каждого нового ресурса (корень `POST` и новый ресурс по `lid`), `self::INSERT | self::UPDATE` — ещё и в каждом изменении (корень `PATCH`, ребёнок `{id}` + ресурс в `included`). Атрибут должен быть в документе, причём у нового ресурса со значением: `null` при вставке отклоняется, даже если атрибут `nullable` (в изменении `null` разрешает `nullable` — так обязательное при вставке потом можно обнулить); связь — прислана непустой. Парсер проверяет это по форме документа до первого запроса, для каждого ресурса отдельно, включая `included`; нарушение — 400 с указателем (`attribute name of station is required`, `/data/attributes`). Обязательное только при вставке потом можно не присылать, обнулить или удалить: правило говорит, что нужно прислать в запросе, а не каким объект обязан оставаться. Требования, которые зависят от точки входа, — будущая схема ограничений.
+**Что обязательно прислать — тоже решает ресурс.** Параметр атрибута `required` и параметр связи `required` — маска тех же битов `INSERT` и `UPDATE`: `required: self::INSERT` — атрибут нужен у каждого нового ресурса (корень `POST` и новый ресурс по `lid`), `self::INSERT | self::UPDATE` — ещё и в каждом изменении (корень `PATCH`, ребёнок `{id}` + ресурс в `included`). Атрибут должен быть в документе, причём у нового ресурса со значением: `null` при вставке отклоняется, даже если атрибут `nullable` (в изменении `null` разрешает `nullable` — так обязательное при вставке потом можно обнулить); связь — прислана непустой. Парсер проверяет это по форме документа до первого запроса, для каждого ресурса отдельно, включая `included`; нарушение — 400 с указателем (`attribute name of station is required`, `/data/attributes`). Обязательное только при вставке потом можно не присылать, обнулить или удалить: правило говорит, что нужно прислать в запросе, а не каким объект обязан оставаться. Требования, которые зависят от точки входа, — будущая схема ограничений.
 
 **Входной документ.** Новые связанные ресурсы передаются в `included` (нестандартный sideposting) и названы `lid` (JSON:API 1.1); `data` у `POST` может быть списком (несколько корней). Операция над элементом связи to-many — в `meta.op` идентификатора:
 
@@ -1001,9 +997,9 @@ WriteJoinWriter domains [id, certificate_id]
 
 Слой `src/Model` (`Ggs\JsonApiEngine\Model`) — описание таблиц и моделей данных поверх них: `DataSource`, `DatabaseEntitySource`, `ForeignDataSource`, `MetadataInterface`, `NamedConstants`, `Join`/`LeftJoin`/`InnerJoin`, `ModelTree`. Раньше это была отдельная библиотека `ggs/data-model`. Слой не знает о ресурсах, плане и JSON:API: зависимости идут только к нему, не от него.
 
-PHP-класс, унаследованный от `Model\DatabaseEntitySource`, по одному на таблицу (`example/Entity/`). В нём только константы: `TABLE`, по строковой константе на колонку и `COLUMNS` — описание колонок.
+PHP-класс, унаследованный от `Model\DatabaseEntitySource`, по одному на таблицу (`example/Entity/`). В нём только константы: `TABLE` и по строковой константе на колонку, над каждой — её описание PHP-атрибутом `#[EntityAttribute(…)]`.
 
-`DatabaseEntitySource` наследует `Model\DataSource` — базовый класс источника данных. `DataSource` описывает только табличную структуру (`COLUMNS`, первичный и уникальные ключи, `validate()`) и не говорит, где лежат данные; `DatabaseEntitySource` добавляет таблицу БД: `TABLE` и ключ `column` (имя колонки в БД). Второй вид источника — чужой: он наследует `Model\ForeignDataSource` и читает данные своим кодом. Классы, которые работают только с одним видом, называются по нему: `Entity…` (`EntityScanNode`, `InsertEntityWriter`) и `ForeignData…` (`ForeignDataScanReader`); без приставки — те, кому вид источника безразличен (`HashNestJoinNode`, `SerializeReader`). Чужой источник может быть только моделью целиком: в `Join` допускаются одни сущности, `ModelTree::getFrom()` для него бросает `LogicException`, `getRootEntity()` возвращает null (`getRootDataSource()` — сам источник). Чтение чужих источников — в `src`. Источник реализует `Model\SelectForeignDataInterface` (`select(columns, conditions, order, arguments)` и статический `getReadOrientation()` — порядок, в котором он отдаёт строки). В плане ресурс над ним — отдельный лист `ForeignDataScanNode`:
+`DatabaseEntitySource` наследует `Model\DataSource` — базовый класс источника данных. `DataSource` описывает только табличную структуру (колонки, первичный и уникальные ключи, `validate()`) и не говорит, где лежат данные; `DatabaseEntitySource` добавляет таблицу БД: `TABLE` и параметр `column` (имя колонки в БД). Второй вид источника — чужой: он наследует `Model\ForeignDataSource` и читает данные своим кодом. Классы, которые работают только с одним видом, называются по нему: `Entity…` (`EntityScanNode`, `InsertEntityWriter`) и `ForeignData…` (`ForeignDataScanReader`); без приставки — те, кому вид источника безразличен (`HashNestJoinNode`, `SerializeReader`). Чужой источник может быть только моделью целиком: в `Join` допускаются одни сущности, `ModelTree::getFrom()` для него бросает `LogicException`, `getRootEntity()` возвращает null (`getRootDataSource()` — сам источник). Чтение чужих источников — в `src`. Источник реализует `Model\SelectForeignDataInterface` (`select(columns, conditions, order, arguments)` и статический `getReadOrientation()` — порядок, в котором он отдаёт строки). В плане ресурс над ним — отдельный лист `ForeignDataScanNode`:
 
 - связь 1-1 с чужим источником не входит в общую строку SQL: шаг `separate` делает её `HashOneJoinNode`;
 - условий родителя источник не получает, и запрос ребёнка под ним тоже: цепочка предков на чужом источнике обрывается. Лишних связанных пропускает соединение;
@@ -1031,33 +1027,34 @@ final class CertificateDetailsEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'certificate_details';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string CERTIFICATE_ID = 'certificate_id';
-    public const string BUYER_EMAIL = 'buyer_email';
-    public const string RECIPIENT_NAME = 'recipient_name';
-    public const string RECIPIENT_EMAIL = 'recipient_email';
-    public const string GREETING_TEXT = 'greeting_text';
-    public const string DESIGN_TEMPLATE_ID = 'design_template_id';
 
-    public const array COLUMNS = [
-        self::CERTIFICATE_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::BUYER_EMAIL => ['type' => self::STRING],
-        self::RECIPIENT_NAME => ['type' => self::STRING, 'nullable' => true],
-        self::RECIPIENT_EMAIL => ['type' => self::STRING, 'nullable' => true],
-        self::GREETING_TEXT => ['type' => self::STRING, 'nullable' => true],
-        self::DESIGN_TEMPLATE_ID => ['type' => self::INT, 'nullable' => true],
-    ];
+    #[EntityAttribute(type: self::STRING)]
+    public const string BUYER_EMAIL = 'buyer_email';
+
+    #[EntityAttribute(type: self::STRING, nullable: true)]
+    public const string RECIPIENT_NAME = 'recipient_name';
+
+    #[EntityAttribute(type: self::STRING, nullable: true)]
+    public const string RECIPIENT_EMAIL = 'recipient_email';
+
+    #[EntityAttribute(type: self::STRING, nullable: true)]
+    public const string GREETING_TEXT = 'greeting_text';
+
+    #[EntityAttribute(type: self::INT, nullable: true)]
+    public const string DESIGN_TEMPLATE_ID = 'design_template_id';
 }
 ```
 
-- **Ключ `COLUMNS` — колонка ресурса.** На неё ссылаются `column` в `ATTRIBUTES` ресурса, `relation` в `getModel()` и в связях. Колонка таблицы в БД задаётся `column`, если отличается.
+- **Константа — колонка ресурса, объявленная один раз.** Значение константы — имя колонки, атрибут `#[EntityAttribute]` над ней (`Model\EntityAttribute`, пишется одной строкой) — её описание. На константу ссылаются `column` в `#[ResourceAttribute]` ресурса, `relation` в `getModel()` и в связях. Колонка таблицы в БД задаётся параметром `column`, если отличается. Порядок колонок — порядок объявления констант.
 - **Одно ограничение на колонку.** `certificate_details.certificate_id` — и первичный, и внешний ключ; записано `PRIMARY`, а связь с сертификатом задаётся в ресурсе.
 - **Типы.** `DECIMAL` в словаре типов нет: `certificates.nominal` описан `STRING`, чтобы не терять точность денежной суммы.
 
-Описание колонки:
+Параметры `#[EntityAttribute]`:
 
-| Ключ         | Обязательный | Описание |
+| Параметр     | Обязательный | Описание |
 |--------------|--------------|----------|
-| ключ массива | да           | Имя колонки сущности; значение одной из строковых констант класса. |
 | `column`     | нет          | Колонка таблицы в БД. По умолчанию совпадает с именем. |
 | `type`       | да           | Тип значения: `INT`, `FLOAT`, `STRING`, `BOOL`, `DATE`, `DATETIME`. |
 | `constraint` | нет          | `PRIMARY` — первичный ключ таблицы; `FOREIGN` — внешний ключ на другую таблицу. |
@@ -1066,9 +1063,25 @@ final class CertificateDetailsEntity extends DatabaseEntitySource
 | `nullable`   | нет          | Может ли значение быть `null`. По умолчанию `false`. |
 | `mode`       | нет          | Битовая маска режимов: `READ`, `WRITE`, `FIXED`; сочетаются через `\|`. По умолчанию `READ \| WRITE` (то же, что `READ_WRITE`). `READ` без `WRITE` — колонку не пишет клиент (её заполняет БД). `FIXED` — постоянная колонка, см. ниже. |
 | `value`      | только с `FIXED` | Значение постоянной колонки; тип соответствует `type`, `NULL` недопустим. |
+| `class`      | нет          | Класс атрибута приложения, которым проверяется значение колонки (правило в его конструкторе). Движок его пока только хранит; `validate()` проверяет, что класс существует. Набросок использования — `example/table-description.php`. |
+
+**Вторая запись — массив `COLUMNS`.** Те же описания можно записать константой: `имя колонки => описание`, ключи равны параметрам атрибута. Основная запись — атрибуты; массив остался поддержанным, в проекте им описаны только тестовые фикстуры.
+
+```php
+public const string ID = 'id';
+public const string TITLE = 'title';
+
+public const array COLUMNS = [
+    self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
+    self::TITLE => ['column' => 'caption', 'type' => self::STRING, 'nullable' => true],
+];
+```
+
+- Движок читает колонки только через `DataSource::getColumns()`: это карта `имя => массив описания` в обеих записях. Атрибуты констант читаются через Reflection один раз на класс за процесс; источник с непустой `COLUMNS` отдаёт её.
+- Записи не смешиваются в одном классе: `COLUMNS` вместе с `#[EntityAttribute]` — ошибка `validate()`; строковая константа без атрибута (кроме `TABLE`) — тоже. Разные сущности могут быть описаны по-разному. Тесты — `test/Model/EntityAttributeTest.php`.
 
 - **Одна таблица — один класс.** Связь таблиц задаёт `getModel()` ресурса, а не сущность. Сущность может описывать не все колонки таблицы. Исключение — постоянная колонка: несколько сущностей над одной таблицей, по одной на вид записей.
-- **Постоянная колонка** (`'mode' => self::READ | self::FIXED, 'value' => 70`). Сущность с ней — не вся таблица, а её строки с этим значением: одна таблица хранит записи нескольких видов, вид — константа (`user_components.component_id = 70`). Значение клиент не присылает и не меняет, его подставляет движок:
+- **Постоянная колонка** (`mode: self::READ | self::FIXED, value: 70`). Сущность с ней — не вся таблица, а её строки с этим значением: одна таблица хранит записи нескольких видов, вид — константа (`user_components.component_id = 70`). Значение клиент не присылает и не меняет, его подставляет движок:
 
   | Где | Что делает движок |
   |---|---|
@@ -1079,62 +1092,48 @@ final class CertificateDetailsEntity extends DatabaseEntitySource
   Значение пишется в SQL литералом, а не параметром: оно из кода, и частичный индекс по нему PostgreSQL использует только при литерале. Колонку, уникальную лишь среди строк своего вида (`user_profile_id`), можно объявить `PRIMARY`. Пример — `example/user-profile.php`: три вида компонентов пользователя в одной таблице, профиль с компонентами читается одним запросом, атрибуты из JSON-колонки собирает сам ресурс (`serialize()`/`deserialize()`). Правила (`validate()`): `FIXED` и `value` только вместе; значение соответствует `type`; постоянная колонка не `PRIMARY`, не `WRITE` и не ключ связи; атрибут ресурса над ней — только `READ`; у чужого источника `FIXED` не объявляется (SQL для него движок не строит).
 - **Первичный ключ** — ровно одна колонка `PRIMARY`; составных нет. `FOREIGN` ссылается на первичный ключ сущности из `references`, `type` совпадает.
 - **Сущности верят.** Сущность — источник истины о таблице; с БД её никто не сверяет. Если таблица разошлась с сущностью (миграция без правки сущности), ошибки не будет: неверный `type` даст неверное приведение значения, колонка, объявленная `PRIMARY`/`unique`, но не уникальная в БД, — размноженные строки модели.
-- **Проверки в тестах, не в рантайме.** `DatabaseEntitySource::validate()` (общая часть — в `DataSource`) проверяет только согласованность констант (ключи и значения `COLUMNS`, один `PRIMARY`, `references` у `FOREIGN`, константы совпадают с ключами `COLUMNS`).
+- **Проверки в тестах, не в рантайме.** `DatabaseEntitySource::validate()` (общая часть — в `DataSource`) проверяет только согласованность описания (параметры колонок и их значения, один `PRIMARY`, `references` у `FOREIGN`, у каждой строковой константы, кроме `TABLE`, есть `#[EntityAttribute]`).
 
 ### Класс ресурса
 
-PHP-класс, унаследованный от `Resource` (`example/Resource/`). Метаданные — публичные константы `TYPE` и `ATTRIBUTES`, связи — статический метод `getRelationships()`, модель данных — статический метод `getModel()`. Описание статическое: парсер, планировщик и план ссылаются на ресурс по `::class`. Экземпляр нужен только исполнителям — его создаёт контейнер зависимостей приложения вместе с зависимостями конструктора ресурса (см. [Сериализация](#сериализация)).
+PHP-класс, унаследованный от `AbstractResource` (`example/Resource/`). Атрибуты описаны PHP-атрибутами над классом — `#[ResourceAttribute('имя', …)]`, по строке на атрибут; остальное — статические методы: тип — `getType()`, разрешённые методы записи — `getMethods()`, связи — `getRelationships()`, модель данных — `getModel()`. Констант имён у ресурса нет: имя атрибута — первый аргумент `#[ResourceAttribute]`, имя связи — ключ `getRelationships()`. Описание статическое: парсер, планировщик и план ссылаются на ресурс по `::class`. Экземпляр нужен только исполнителям — его создаёт контейнер зависимостей приложения вместе с зависимостями конструктора ресурса (см. [Сериализация](#сериализация)).
 
 ```php
-final class CertificateResource extends Resource
+#[ResourceAttribute('id', column: CertificatesEntity::ID)]
+#[ResourceAttribute('code', column: CertificatesEntity::CODE)]
+#[ResourceAttribute('nominal', column: CertificatesEntity::NOMINAL)]
+#[ResourceAttribute('currency', column: CertificatesEntity::CURRENCY)]
+#[ResourceAttribute('status', column: CertificatesEntity::STATUS, filter: [Operator::Eq, Operator::Ne])]
+#[ResourceAttribute('created_at', column: CertificatesEntity::CREATED_AT, filter: [Operator::Gte, Operator::Lt])]
+final class CertificateResource extends AbstractResource implements SerializeInterface
 {
-    public const string TYPE = 'certificate';
+    public static function getType(): string
+    {
+        return 'certificate';
+    }
 
-    public const string ID = 'id';
-    public const string CODE = 'code';
-    public const string NOMINAL = 'nominal';
-    public const string CURRENCY = 'currency';
-    public const string STATUS = 'status';
-    public const string CREATED_AT = 'created_at';
-    public const string PROVIDER = 'provider';
-    public const string DETAIL = 'detail';
-    public const string DELIVERY = 'delivery';
-    public const string DOMAINS = 'domains';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => CertificatesEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CODE => ['column' => CertificatesEntity::CODE, 'type' => self::STRING],
-        self::NOMINAL => ['column' => CertificatesEntity::NOMINAL, 'type' => self::STRING],
-        self::CURRENCY => ['column' => CertificatesEntity::CURRENCY, 'type' => self::STRING],
-        self::STATUS => [
-            'column' => CertificatesEntity::STATUS,
-            'type' => self::STRING,
-            'filter' => [Operator::Eq, Operator::Ne],
-        ],
-        self::CREATED_AT => [
-            'column' => CertificatesEntity::CREATED_AT,
-            'type' => self::DATETIME,
-            'filter' => [Operator::Gte, Operator::Lt],
-        ],
-    ];
+    public static function getMethods(): int
+    {
+        return self::INSERT;
+    }
 
     public static function getRelationships(): array
     {
         return [
             // внешний ключ: certificates.provider_id → providers.id
-            self::PROVIDER => new ManyToOne(
+            'provider' => new ManyToOne(
                 resource: ProviderResource::class,
                 relation: [CertificatesEntity::PROVIDER_ID, ProvidersEntity::ID],
             ),
-            self::DETAIL => new OneToOne(
+            'detail' => new OneToOne(
                 resource: DetailResource::class,
                 relation: [CertificatesEntity::ID, CertificateDetailsEntity::CERTIFICATE_ID],
             ),
-            self::DELIVERY => new OneToOne(
+            'delivery' => new OneToOne(
                 resource: DeliveryResource::class,
                 relation: [CertificatesEntity::ID, CertificateDeliveryMetaEntity::CERTIFICATE_ID],
             ),
-            self::DOMAINS => new OneToMany(
+            'domains' => new OneToMany(
                 resource: DomainResource::class,
                 relation: [CertificatesEntity::ID, DomainsEntity::CERTIFICATE_ID],
             ),
@@ -1151,32 +1150,55 @@ final class CertificateResource extends Resource
 }
 ```
 
-Значения `INT`, `STRING`, `PRIMARY`, `READ` и т. д. — константы интерфейса `MetadataInterface`, который реализуют `Resource` и `DataSource` (а с ним `DatabaseEntitySource`).
+Значения `INT`, `STRING`, `PRIMARY`, `READ` и т. д. — константы интерфейса `MetadataInterface`, который реализуют `AbstractResource` и `DataSource` (а с ним `DatabaseEntitySource`).
 
-Почему константы, а не PHP-атрибуты (`#[...]`): атрибуты читаются только через Reflection и разбирались бы в каждом запросе, а константы OPcache хранит в разделяемой памяти вместе с кодом. Почему описания атрибутов — массивы: PHP не разрешает `new` в константах. Модель и связи — структуры, поэтому они задаются методами с объектами (`LeftJoin`/`InnerJoin`, `OneToOne`/`OneToMany`), а разбор кешируется на класс.
+**Атрибут не повторяет то, что сказано у колонки сущности.** Строки `#[ResourceAttribute]` читает `AbstractResource::getAttributes()` (Reflection, один раз на класс за процесс — карту хранит `getAttributeMap()`) и дополняет из колонки: `type` — тип колонки, если свой не задан; `nullable` — как у колонки, если свой не задан (`nullable: false` запрещает клиенту `null` и там, где в колонке NULL бывает); `PRIMARY` — у первичного ключа модели. В строке остаётся то, чего сущность не знает: имя в API, колонка, `mode`, `required`, `filter`, `sort`.
 
-#### Константы класса ресурса
+- Порядок строк — порядок атрибутов. Пишется одной строкой.
+- Составной атрибут, атрибут ресурса без модели и атрибут, чьей колонки в модели нет, остаются как записаны (последнее — ошибка, её называет `validate()`).
+- PHP-атрибут без имени и повтор имени — `LogicException` при первом чтении описания.
+- PHP не наследует атрибуты класса: у наследника ресурса без своих строк `#[ResourceAttribute]` берутся атрибуты ближайшего предка, у которого они есть; свои строки заменяют список предка целиком.
 
-| Константа | Описание |
+**Вторая запись — свой `getAttributes()`.** Ресурс, чьё описание собирается кодом (например, берёт атрибуты другого ресурса и добавляет свои; в проекте так описана только тестовая фикстура `test/Resource/Fixture/ComputedDetailResource`), переопределяет метод и возвращает массив `имя => new ResourceAttribute(…)`, имя в объекте не задаётся. Тогда описания берутся как записаны: PHP-атрибуты над классом не читаются, из сущности ничего не дополняется, `type` обязателен.
+
+```php
+public static function getAttributes(): array
+{
+    return [
+        ...CertificateResource::getAttributes(),
+        'buyer_email' => new ResourceAttribute(
+            column: CertificateDetailsEntity::BUYER_EMAIL,
+            type: self::STRING,
+        ),
+    ];
+}
+```
+
+Почему связи, тип и модель — методы, а не PHP-атрибуты: метод — обычный код, а модель и связи — структуры с объектами (`LeftJoin`/`InnerJoin`, `OneToOne`/`OneToMany`); разбор кешируется на класс. Тип, атрибуты и разрешённые методы записи раньше были константами `TYPE`, `ATTRIBUTES`, `METHODS`.
+
+#### Описание в классе ресурса
+
+| Что | Описание |
 |---|---|
-| `TYPE` | JSON:API `type` ресурса: в `type` ресурса и в `fields[<type>]`. |
-| `ATTRIBUTES` | Атрибуты: ключ — имя в API, значение — описание. |
-| `<ИМЯ>` | По строковой константе на атрибут и связь, значение — имя в API (`CertificateResource::CODE = 'code'`). Код ссылается на атрибуты через них. |
+| `getType()` | JSON:API `type` ресурса: в `type` ресурса и в `fields[<type>]`. |
+| `#[ResourceAttribute]` над классом | Атрибуты: по строке на атрибут, первым — имя в API. Читает `getAttributes()`. |
+| `getMethods()` | Разрешённые клиенту методы записи: маска `INSERT`, `UPDATE`, `DELETE`; `return 0;` — только чтение. |
 
-Строковые константы, кроме `TYPE`, — ровно ключи `ATTRIBUTES` и имена связей: это проверяет `validate()`. `TYPE` всегда означает тип ресурса, поэтому атрибута `type` нет.
+Констант имён у ресурса нет: имя записано один раз, код обращается к нему строкой (`'code'`, `'domains'`). Имена `type` и `id` заняты JSON:API, поэтому атрибута `type` нет.
 
-#### Описание атрибута в `ATTRIBUTES`
+#### Описание атрибута: `#[ResourceAttribute(...)]`
 
-| Ключ | Обязательный | Описание |
+Параметры `Resource\ResourceAttribute`: первым — имя атрибута в API (в своём `getAttributes()` не задаётся — там имя ключ), остальные именованные:
+
+| Параметр | Обязательный | Описание |
 |---|---|---|
-| `column` | нет | Колонка ресурса — колонка одной из сущностей `getModel()`, обычно её константа. По умолчанию — имя атрибута. |
-| `columns` | нет | Колонки составного атрибута, вместо `column`; чтобы его читать, ресурс реализует `SerializeInterface`; чтобы писать — `DeserializeInterface`, иначе атрибуту нужен `mode` READ. |
-| `type` | да, если нет `columns` | `INT`, `FLOAT`, `STRING`, `BOOL`, `DATE`, `DATETIME`: тип значения фильтра и сериализации. |
-| `constraint` | нет | `PRIMARY` — первичный ключ. Внешний ключ — не атрибут, а связь. |
-| `nullable` | нет | Может ли значение быть `null` (по умолчанию `false`). |
+| `column` | нет | Колонка ресурса — колонка одной из сущностей `getModel()`, обычно её константа. По умолчанию — имя атрибута. Список колонок (`column: [A, B]`) — составной атрибут; чтобы его читать, ресурс реализует `SerializeInterface`; чтобы писать — `DeserializeInterface`, иначе атрибуту нужен `mode` READ. |
+| `type` | нет | `INT`, `FLOAT`, `STRING`, `BOOL`, `DATE`, `DATETIME`: тип значения фильтра и сериализации. По умолчанию — тип колонки; задаётся, когда отличается (и всегда — в своём `getAttributes()`, если атрибут не составной). |
+| `constraint` | нет | `PRIMARY` — первичный ключ; у атрибута над первичным ключом модели подставляется сам. Внешний ключ — не атрибут, а связь. |
+| `nullable` | нет | Может ли клиент прислать `null`. По умолчанию — как у колонки (в своём `getAttributes()` — `false`). |
 | `mode` | нет | Битовая маска `READ`, `WRITE` и `OPTIONAL`; по умолчанию `READ \| WRITE`. `OPTIONAL` — атрибут «только по запросу»: клиент получает его, если назвал в `fields`, а без `fields` атрибута нет ни в ответе, ни в SQL-запросе (первичный ключ `OPTIONAL` быть не может; у колонки сущности бит не объявляется). `READ` без `WRITE` — клиент атрибут не пишет (400). Атрибут без `READ` пока не поддержан. Над постоянной колонкой сущности (`FIXED`) атрибут объявляется только `READ`. |
-| `required` | нет | Когда клиент обязан прислать атрибут: битовая маска `INSERT` (у каждого нового ресурса) и `UPDATE` (в каждом изменении), те же биты, что у `METHODS`; без ключа атрибут необязательный. Требуется присутствие в документе; у нового ресурса (`INSERT`) — значение, не `null`, даже при `nullable`; в изменении `null` разрешает `nullable`. Нужен `WRITE`, не для `PRIMARY`. Нарушение — 400 при разборе. |
-| `filter` | нет | Операторы фильтра: непустой список `Operator`. Без него атрибут не фильтруется ни в одном endpoint'е. |
+| `required` | нет | Когда клиент обязан прислать атрибут: битовая маска `INSERT` (у каждого нового ресурса) и `UPDATE` (в каждом изменении), те же биты, что у `getMethods()`; без параметра атрибут необязательный. Требуется присутствие в документе; у нового ресурса (`INSERT`) — значение, не `null`, даже при `nullable`; в изменении `null` разрешает `nullable`. Нужен `WRITE`, не для `PRIMARY`. Нарушение — 400 при разборе. |
+| `filter` | нет | Операторы фильтра: список `Operator`. Без него атрибут не фильтруется ни в одном endpoint'е. |
 | `sort` | нет | `true` — по атрибуту можно сортировать. |
 
 - **Имя и колонка разделены:** наружу отдаётся имя, колонку можно переименовать, не сломав клиентов.
@@ -1186,15 +1208,15 @@ final class CertificateResource extends Resource
 
 #### Связи (`getRelationships()`)
 
-Метод возвращает массив `имя связи → связь`. Имя — ключ массива (обычно константа ресурса), у самой связи его нет.
+Метод возвращает массив `имя связи → связь`. Имя — строковый ключ массива, у самой связи его нет.
 
 | Аргумент | Описание |
 |---|---|
 | `resource` | Класс ресурса на другой стороне. |
 | `relation` | `[колонка этого ресурса, колонка ресурса resource]`, обе — `INT`. |
-| `required` | Необязательный. Когда клиент обязан прислать связь непустой: маска `Resource::INSERT` и `Resource::UPDATE`, как у атрибута (`new OneToMany(resource: …, relation: …, required: Resource::INSERT)`). Непустая — «к одному» не `null`, у «ко многим» остаётся хотя бы один названный ребёнок. Только для связи, которую пишут через ресурс: по внешнему ключу или по владению. |
+| `required` | Необязательный. Когда клиент обязан прислать связь непустой: маска `AbstractResource::INSERT` и `AbstractResource::UPDATE`, как у атрибута (`new OneToMany(resource: …, relation: …, required: AbstractResource::INSERT)`). Непустая — «к одному» не `null`, у «ко многим» остаётся хотя бы один названный ребёнок. Только для связи, которую пишут через ресурс: по внешнему ключу или по владению. |
 
-Связь описывает только отношение ресурсов (вид, ключ и обязательность при записи): фильтра и сортировки у неё нет. Фильтровать и сортировать можно по атрибутам (`filter` и `sort` в `ATTRIBUTES`); запрос `filter[provider]=2` по связи отклоняется (400), хотя в `fields` связь по внешнему ключу называется наравне с атрибутом.
+Связь описывает только отношение ресурсов (вид, ключ и обязательность при записи): фильтра и сортировки у неё нет. Фильтровать и сортировать можно по атрибутам (`filter` и `sort` в `#[ResourceAttribute]`); запрос `filter[provider]=2` по связи отклоняется (400), хотя в `fields` связь по внешнему ключу называется наравне с атрибутом.
 
 | Связь | `relation` | Вид |
 |---|---|---|
@@ -1207,7 +1229,7 @@ final class CertificateResource extends Resource
 - **`OneToOne`** — у строки ресурса не больше одной строки `resource`: колонка `resource` — его первичный ключ или `PRIMARY`/`unique` колонка основной таблицы.
 - **`ManyToOne`** — не больше одной строки `resource`, но у неё может быть много владельцев; ключ у владельца: внешний ключ на первичный ключ `resource`. Читается отдельным SQL-запросом (`PreloadReader`).
 - **`OneToMany`** — любое число строк; читается отдельным SQL-запросом.
-- **Связь по внешнему ключу** (`Resource::getForeignRelationship()`): `ManyToOne` или `OneToOne`, у которых своя колонка — не первичный ключ, а колонка `resource` — его первичный ключ (`certificate.provider`). Пишется из строки самого ресурса, в `fields` перечисляется как атрибут.
+- **Связь по внешнему ключу** (`AbstractResource::getForeignRelationship()`): `ManyToOne` или `OneToOne`, у которых своя колонка — не первичный ключ, а колонка `resource` — его первичный ключ (`certificate.provider`). Пишется из строки самого ресурса, в `fields` перечисляется как атрибут.
 - **Только целые ключи.** Ключи связей сравнивает PHP (хеш-таблицы, слияние), а для `int` равенство и порядок в PHP те же, что в PostgreSQL.
 
 Связи описывает ресурс: связь — часть типа ресурса, одинаковая в любом endpoint'е, и любую объявленную связь клиент может подключить через `include`.
@@ -1249,7 +1271,7 @@ certificates AS cc JOIN certificate_details AS cc_1 ON cc_1.certificate_id = cc.
 - **Только нужные таблицы.** `LEFT JOIN` без нужных колонок справа не подключается вместе со всем поддеревом; таблица, через которую присоединяется подключённое соединение, остаётся; `INNER JOIN` подключается всегда.
 - **`INNER` значит то, что написано.** `InnerJoin` на верхнем уровне отсекает строки модели без пары; чтобы условие действовало только внутри необязательной части, её берут в скобки — `InnerJoin` справа от `LeftJoin`.
 
-`ModelTree::of($class)` кеширует разбор на класс и бросает `LogicException` при ошибках; `ModelTree::build($class)->getErrors()` — без кеша и исключения (для `Resource::validate()`).
+`ModelTree::of($class)` кеширует разбор на класс и бросает `LogicException` при ошибках; `ModelTree::build($class)->getErrors()` — без кеша и исключения (для `AbstractResource::validate()`).
 
 #### Сериализация
 
@@ -1260,12 +1282,12 @@ certificates AS cc JOIN certificate_details AS cc_1 ON cc_1.certificate_id = cc.
 - связь по внешнему ключу из `fields` — `{id, type}` цели из своей строки или `data: null`;
 - ключи соединений — в служебные `keys` (`NULL` не пишется).
 
-**Колонки сверх `fields`.** Запрос плана выбирает первичный ключ, колонки атрибутов `fields` и ключи соединений; остальное он не выбирает, а ненужный `LEFT JOIN` модели отбрасывает. Ресурс, чьей сериализации нужна колонка, которой нет у запрошенных атрибутов (внутренняя колонка, по которой выбирается вид ресурса), называет её сам — переопределяет `Resource::getRequiredColumns(array $fields): list<string>` (по умолчанию пусто). Метод получает `fields` узла плана и возвращает колонки модели; `EntityScanNodeDraft::withSelect()` добавляет их в список колонок и в карту `EntityScanNode::columns` ресурса. Атрибутом колонка не становится: сам `SerializeReader` её не выводит, в `fields`, фильтрах и сортировке её нет; читает её свой `serialize()` ресурса (ниже). Колонка не из модели — `LogicException` при построении запроса. Пример — `ValidationResource` в `example/polymorphic-document.php`.
+**Колонки сверх `fields`.** Запрос плана выбирает первичный ключ, колонки атрибутов `fields` и ключи соединений; остальное он не выбирает, а ненужный `LEFT JOIN` модели отбрасывает. Ресурс, чьей сериализации нужна колонка, которой нет у запрошенных атрибутов (внутренняя колонка, по которой выбирается вид ресурса), называет её сам — переопределяет `AbstractResource::getRequiredColumns(array $fields): list<string>` (по умолчанию пусто). Метод получает `fields` узла плана и возвращает колонки модели; `EntityScanNodeDraft::withSelect()` добавляет их в список колонок и в карту `EntityScanNode::columns` ресурса. Атрибутом колонка не становится: сам `SerializeReader` её не выводит, в `fields`, фильтрах и сортировке её нет; читает её свой `serialize()` ресурса (ниже). Колонка не из модели — `LogicException` при построении запроса. Пример — `ValidationResource` в `example/polymorphic-document.php`.
 
 **Ресурс — экземпляр из контейнера.** В плане ресурс — имя класса, а исполнителям, которые работают с данными, нужен объект: `ReaderBuilder` берёт его для каждого `SerializeReader` (и `ManualSerializeReader`), `WriterBuilder` — для `InsertResourceWriter` и `UpdateResourceWriter`, через `container->get(класс ресурса)`. Создаёт объект контейнер приложения вместе с зависимостями конструктора, поэтому `serialize()` и `deserialize()` ресурса — обычные (не статические) методы и могут пользоваться сервисами. Отдельных методов на атрибут (`serialize<Атрибут>()`, `deserialize<Атрибут>()`) нет.
 
 ```php
-final class ValidationResource extends Resource
+final class ValidationResource extends AbstractResource
 {
     public function __construct(
         private readonly UrlGenerator $url_generator,   // зависимость: её подставит контейнер приложения
@@ -1276,12 +1298,12 @@ final class ValidationResource extends Resource
 ```
 
 - **Из контейнера берутся все ресурсы,** и без зависимостей тоже: ресурса в контейнере нет — исключение контейнера при сборке дерева, до выполнения. В примерах и тестах — `new ArrayContainer(services: ExampleResources::getAll())`.
-- **Описание остаётся статическим:** `TYPE`, `ATTRIBUTES`, `getRelationships()`, `getModel()`, `getRequiredColumns()` читаются без объекта — парсеру и планировщику контейнер не нужен, план остаётся описанием без состояния.
+- **Описание остаётся статическим:** `getType()`, `getAttributes()`, `getRelationships()`, `getModel()`, `getRequiredColumns()` читаются без объекта — парсеру и планировщику контейнер не нужен, план остаётся описанием без состояния.
 - **Один объект на все строки и выполнения:** состояние между строками ресурс хранить не должен.
 - **Сервис в `serialize()` — не повод ходить в базу или сеть на каждой строке:** это запросы в обход плана (N+1), библиотека их не видит и не запретит.
 - **Ручные деревья** создают ресурс сами: `new SerializeReader(source: …, resource: new DomainResource(), columns: QUERY2_DOMAIN)`.
 
-**Ручная сериализация.** Свою обработку данных ресурс объявляет интерфейсом: реализует интерфейс — значит, поддерживает операцию. Для чтения это `Resource\SerializeInterface` с методом `serialize(array $tuple, array $fields): ?ResourceRecord`. По интерфейсу `ReaderBuilder` ставит вместо `SerializeReader` его наследника `ManualSerializeReader`: тот не собирает ресурс по `ATTRIBUTES`, а вызывает метод на каждой строке. Так собирается ресурс, у которого тип или набор атрибутов зависит от строки (полиморфный ресурс — `ValidationResource` в `example/polymorphic-document.php`), и любой свой формат значения: отдельного метода на атрибут (`serialize<Атрибут>()`) больше нет, метод с таким именем никто не вызовет. `CertificateResource` объявляет `serialize()` ради формата `nominal` (`1000.00`).
+**Ручная сериализация.** Свою обработку данных ресурс объявляет интерфейсом: реализует интерфейс — значит, поддерживает операцию. Для чтения это `Resource\SerializeInterface` с методом `serialize(array $tuple, array $fields): ?ResourceRecord`. По интерфейсу `ReaderBuilder` ставит вместо `SerializeReader` его наследника `ManualSerializeReader`: тот не собирает ресурс по `getAttributes()`, а вызывает метод на каждой строке. Так собирается ресурс, у которого тип или набор атрибутов зависит от строки (полиморфный ресурс — `ValidationResource` в `example/polymorphic-document.php`), и любой свой формат значения: отдельного метода на атрибут (`serialize<Атрибут>()`) больше нет, метод с таким именем никто не вызовет. `CertificateResource` объявляет `serialize()` ради формата `nominal` (`1000.00`).
 
 ```php
 // ValidationResource: тип и атрибуты выбирает внутренняя колонка method
@@ -1292,8 +1314,8 @@ public static function getRequiredColumns(array $fields): array
 
 public function serialize(array $tuple, array $fields): ResourceRecord
 {
-    $method = self::METHODS[$tuple['method']];
-    $own = [self::STATUS, ...$method['attributes']];     // атрибуты этого метода проверки
+    $method = self::getMethods()[$tuple['method']];
+    $own = ['status', ...$method['attributes']];     // атрибуты этого метода проверки
     $attributes = [];
     foreach ($fields as $attribute) {                    // только запрошенное, в порядке запроса
         if (\in_array($attribute, $own, true)) {
@@ -1310,28 +1332,27 @@ public function serialize(array $tuple, array $fields): ResourceRecord
 - **На методе целиком:** `id`, `type`, атрибуты и связи по внешнему ключу.
 - **На узле остаётся:** первичный ключ `NULL` — метод не вызывается, `null`; ключи соединений дописываются в `keys` готового `ResourceRecord` (`setKey()`).
 - **Реализовывать интерфейс без нужды нельзя:** с ним в деревьях по плану общая сборка ресурса выключается всегда.
-- **Метод без интерфейса никто не вызовет:** `serialize()` у ресурса, который не реализует `SerializeInterface`, — ошибка `Resource::validate()`.
+- **Метод без интерфейса никто не вызовет:** `serialize()` у ресурса, который не реализует `SerializeInterface`, — ошибка `AbstractResource::validate()`.
 - **Дерево, собранное руками, выбирает узел само:** ошибиться молча нельзя — `SerializeReader` для ресурса с интерфейсом и `ManualSerializeReader` для ресурса без него бросают `LogicException` в конструкторе.
 
-**Ручная десериализация.** Зеркало для записи — `Resource\DeserializeInterface` с методом `deserialize(array $attributes, array $references, bool $is_insert, ?int $id, array $link): array`: ресурс сам строит строку «колонка модели → значение» из данных операции. Общая раскладка (`ResourceDeserializer`: атрибут → его колонка, связь по внешнему ключу → id цели) для такого ресурса не выполняется; по интерфейсу `WriterBuilder` даёт писателям ресурса (`InsertResourceWriter`, `UpdateResourceWriter`) его наследника `ManualResourceDeserializer`. Так записывается составной атрибут.
+**Ручная десериализация.** Зеркало для записи — `Resource\DeserializeInterface` с методом `deserialize(array $attributes, array $references, array $link, ?int $id): array`: ресурс сам строит строку «колонка модели → значение» из данных операции. Общая раскладка (`ResourceDeserializer`: атрибут → его колонка, связь по внешнему ключу → id цели) для такого ресурса не выполняется; по интерфейсу `WriterBuilder` даёт писателям ресурса (`InsertResourceWriter`, `UpdateResourceWriter`) его наследника `ManualResourceDeserializer`. Так записывается составной атрибут.
 
 ```php
 // ресурс с составным атрибутом price = {amount, currency} из колонок nominal и currency
-final class PricedCertificateResource extends Resource implements SerializeInterface, DeserializeInterface
+#[ResourceAttribute('price', column: [CertificatesEntity::NOMINAL, CertificatesEntity::CURRENCY])]
+final class PricedCertificateResource extends AbstractResource implements SerializeInterface, DeserializeInterface
 {
-    public const int METHODS = self::UPDATE;
+    public static function getMethods(): int
+    {
+        return self::UPDATE;
+    }
 
-    public const array ATTRIBUTES = [
-        …
-        self::PRICE => ['columns' => [CertificatesEntity::NOMINAL, CertificatesEntity::CURRENCY]],
-    ];
-
-    public function deserialize(array $attributes, array $references, bool $is_insert, ?int $id, array $link): array
+    public function deserialize(array $attributes, array $references, array $link, ?int $id): array
     {
         $row = [];
-        if (\array_key_exists(self::PRICE, $attributes)) {      // в строку — только присланное
-            $row[CertificatesEntity::NOMINAL] = $attributes[self::PRICE]['amount'];
-            $row[CertificatesEntity::CURRENCY] = $attributes[self::PRICE]['currency'];
+        if (\array_key_exists('price', $attributes)) {      // в строку — только присланное
+            $row[CertificatesEntity::NOMINAL] = $attributes['price']['amount'];
+            $row[CertificatesEntity::CURRENCY] = $attributes['price']['currency'];
         }
 
         return $row;
@@ -1340,30 +1361,30 @@ final class PricedCertificateResource extends Resource implements SerializeInter
 ```
 
 - **Вход** — то, что уже проверил парсер: присланные атрибуты (имя в API → значение) и связи по внешнему ключу (имя → `PersistentIdentity` или `null`).
-- **Контекст операции** — отдельными аргументами: `$is_insert` (ресурс создаётся или изменяется), `$id` (id изменяемого ресурса, `null` при вставке), `$link` (колонки связи с родителем → значение). По ним метод может, например, подставить значение по умолчанию только при создании. Объекта контекста нет намеренно: сначала посмотрим, насколько удобны отдельные аргументы. Всё, что относится к запросу или приложению (пользователь, локаль), ресурс получает через конструктор.
+- **Контекст операции** — отдельными аргументами: `$link` (колонки связи с родителем → значение), `$id` (id изменяемого ресурса; `null` — ресурс создаётся, отдельного признака операции нет). По ним метод может, например, подставить значение по умолчанию только при создании. Объекта контекста нет намеренно: сначала посмотрим, насколько удобны отдельные аргументы. Всё, что относится к запросу или приложению (пользователь, локаль), ресурс получает через конструктор.
 - **На методе целиком:** все присланные атрибуты и связи по внешнему ключу, в том числе обычные. В строку кладётся только присланное: присутствие колонки, а не значение, решает, что её трогать.
 - **На писателях остаётся:** первичный ключ и колонки связи с родителем.
 - **Проверяется:** каждая колонка строки — колонка модели ресурса, иначе `LogicException`.
 - **Не проверяется:** метод, который не положил в строку присланный атрибут, молча его теряет.
 - **Плохое значение от клиента** метод отклоняет исключением `Resource\InvalidAttributeException(attribute, detail)`: форму значения парсер не проверяет. Развилка места (`WriteOperationWriter`) превращает его в `WriteInvalidAttributeException` — 400 с `meta: {type, id | lid, attribute}`. Любое другое исключение метода дойдёт до клиента как 500.
 - **Общий класс такой ресурс не принимает:** `ResourceDeserializer` для ресурса с интерфейсом — `LogicException` в конструкторе, как и `ManualResourceDeserializer` для ресурса без него.
-- **Разрешений интерфейс не даёт:** можно ли ресурс создавать и менять, говорит маска `METHODS` (`INSERT`, `UPDATE`).
+- **Разрешений интерфейс не даёт:** можно ли ресурс создавать и менять, говорит маска `getMethods()` (`INSERT`, `UPDATE`).
 
 Ручные деревья (`example/document.php`, `DocumentTreeTest`) ставят те же узлы (`ManualSerializeReader` — для сертификата): их SQL написан руками (`QUERY1`–`QUERY4` в `example/db/connection.php`), а где в строке лежат колонки ресурса, говорят записи колонок там же (`QUERY1_CERTIFICATE`, `QUERY2_DOMAIN`, …) — то, что по плану даёт `EntityScanNode::columns`.
 
 #### Проверки
 
-Константы не проверяются в рантайме. Их проверяет `Resource::validate()` в тестах:
+Константы не проверяются в рантайме. Их проверяет `AbstractResource::validate()` в тестах:
 
-- `TYPE` не пустой; у атрибутов только известные ключи и допустимые значения; `column` и `columns` не вместе; `type` есть, если нет `columns`;
-- нет атрибута `type`, `id` — только `PRIMARY`; строковые константы совпадают с атрибутами и связями;
+- `getType()` не пустой; у атрибутов только известные ключи и допустимые значения; `column` и `columns` не вместе; `type` есть, если нет `columns`;
+- нет атрибута `type`, `id` — только `PRIMARY`;
 - ровно один несоставной `PRIMARY`, нет `FOREIGN` у атрибута;
-- связи: имена уникальны и не совпадают с атрибутами, `resource` — наследник `Resource`, обе колонки `relation` есть в моделях и имеют тип `INT`, у `OneToOne` колонка цели уникальна;
+- связи: имена уникальны и не совпадают с атрибутами, `resource` — наследник `AbstractResource`, обе колонки `relation` есть в моделях и имеют тип `INT`, у `OneToOne` колонка цели уникальна;
 - `filter`/`sort` — правильной формы и не у составных атрибутов;
 - `mode` атрибута — маска `READ`, `WRITE`, `OPTIONAL`; бит `READ` обязателен (атрибут «только запись» пока не поддержан); первичный ключ не `OPTIONAL`; атрибут над постоянной колонкой сущности (`FIXED`) — без `WRITE`; ключ связи не может быть постоянной колонкой;
 - ресурс с составным атрибутом реализует `SerializeInterface`; составной атрибут с битом `WRITE` (в том числе по умолчанию) требует ещё и `DeserializeInterface`; метод `serialize()`, `deserialize()`, `insert()`, `update()` или `delete()` без своего интерфейса — ошибка;
-- своя запись ресурса: `InsertInterface`, `UpdateInterface`, `DeleteInterface` — ресурс сам создаёт, изменяет или удаляет свою модель методом `insert()`/`update()`/`delete()` (`(операция, array $link): array`) и возвращает ключи, пустые ключи у изменения и удаления — 404; `WritePlanner` ставит для него в ветвь `add`/`update`/`remove` лист `ManualInsertResourceNode`/`ManualUpdateResourceNode`/`ManualDeleteResourceNode`, `WriterBuilder` — одноимённый `…Writer` вместо записи движка; каждый интерфейс заменяет только свою операцию и требует свой бит в `METHODS` (`INSERT`, `UPDATE`, `DELETE`), иначе ошибка; при полной замене связи на ресурс с `DeleteInterface` неназванных детей удаляет его `delete()`: вместо `EntityReplaceNode` план ставит наследника `EntityManualReplaceNode`, а `EntityManualReplaceWriter` выбирает неназванных детей запросом и передаёт в метод по одному (пустые ключи — ребёнок пропускается); у ребёнка над чужим источником полная замена по-прежнему не планируется; пример — `example/resource-methods.php`; когда части объекта связаны правилами и создавать их по одной нельзя, корень создаёт весь агрегат одним UseCase — прототип `example/aggregate-usecase.php` (планировщик пока не умеет не спускаться к детям такого корня);
-- модель: правила `ModelTree`, все колонки `ATTRIBUTES` есть в модели, первичный ключ уникален в основной таблице.
+- своя запись ресурса: `InsertInterface`, `UpdateInterface`, `DeleteInterface` — ресурс сам создаёт, изменяет или удаляет свою модель методом `insert()`/`update()`/`delete()` (`(операция, array $link): array`) и возвращает ключи, пустые ключи у изменения и удаления — 404; `WritePlanner` ставит для него в ветвь `add`/`update`/`remove` лист `ManualInsertResourceNode`/`ManualUpdateResourceNode`/`ManualDeleteResourceNode`, `WriterBuilder` — одноимённый `…Writer` вместо записи движка; каждый интерфейс заменяет только свою операцию и требует свой бит в `getMethods()` (`INSERT`, `UPDATE`, `DELETE`), иначе ошибка; при полной замене связи на ресурс с `DeleteInterface` неназванных детей удаляет его `delete()`: вместо `EntityReplaceNode` план ставит наследника `EntityManualReplaceNode`, а `EntityManualReplaceWriter` выбирает неназванных детей запросом и передаёт в метод по одному (пустые ключи — ребёнок пропускается); у ребёнка над чужим источником полная замена по-прежнему не планируется; пример — `example/resource-methods.php`; когда части объекта связаны правилами и создавать их по одной нельзя, корень создаёт весь агрегат одним UseCase — прототип `example/aggregate-usecase.php` (планировщик пока не умеет не спускаться к детям такого корня);
+- модель: правила `ModelTree`, все колонки атрибутов есть в модели, первичный ключ уникален в основной таблице.
 
 ## Открытые вопросы
 
@@ -1443,7 +1464,7 @@ try {
 }
 ```
 
-Отладка записи: `$writer->explain()` — дерево исполнителей; каждый выполненный запрос с параметрами и результатом (или ошибкой базы) пишется в `error_log()`. `php example/patch-document.php` печатает дерево операций, план и дерево исполнителей текстом.
+Отладка записи: `$writer->explain()` — дерево исполнителей; каждый выполненный запрос с результатом (или кодом ошибки базы) пишется в `error_log()`; значения параметров `StatementRunner` в лог не пишет (данные клиента), `InsertEntityWriter` пока пишет. `php example/patch-document.php` печатает дерево операций, план и дерево исполнителей текстом.
 
 ## Разработка
 
@@ -1462,6 +1483,8 @@ php example/insert-document.php                    # то же дерево ис
 php example/insert-route.php                       # вложенный маршрут POST /certificates/1/domains: EntityRouteParentNode → EntityRouteParentWriter
 php example/resource-methods.php                   # ресурс пишет себя сам (InsertInterface, UpdateInterface, DeleteInterface): POST, PATCH, DELETE по вложенному маршруту через планировщик, с UseCase и без
 php example/aggregate-usecase.php                  # ПРОТОТИП: один UseCase на весь агрегат (топливная станция): корень получает операцию с детьми и создаёт всё сам; дерево собрано руками, своя схема в SQLite в памяти
+php example/asset-resource.php                     # ПРОТОТИП, один файл: объект наблюдения — три обычных ресурса и их связи вместо полиморфного. `asset` (только чтение и изменение, `class` только читается) со связями 1:1 `vehicle` и `fuel_station`; создание — через ресурс вида (`POST /assets/vehicles`): его `insert()` (InsertInterface) вызывает UseCase создания; изменение части в `PATCH /assets/{id}` делает движок по связи. Каркас: UseCase, `serialize()` и `deserialize()` машины — заглушки
+php example/table-description.php                  # НАБРОСОК: одна гипотетическая таблица `driver` (10 колонок) описана тремя слоями — классы атрибутов, сущность с ключом `class`, ресурс без своей записи; две функции показывают, что движок мог бы делать по ключу `class` (сверка описаний, проверка значений); src не тронут
 php example/update-document.php                    # PATCH /certificates/{id}: дерево исполнителей изменения, собранное руками; пять сценариев
 php example/source-document.php                    # чужие источники данных (в памяти): чтение и запись через SelectPlanner/WritePlanner, десять сценариев; вызовы источников — в stderr
 php example/user-profile.php                       # постоянная колонка сущности (FIXED): три вида компонентов в одной таблице, атрибуты из JSON-колонки через serialize()/deserialize()
@@ -1484,15 +1507,17 @@ php example/db/seed.php [количество сертификатов]  # пе�
 | `test/Parser/Write/WriteDocumentParserTest.php` | Парсер записи: дерево операций для `POST`, `PATCH` и `DELETE` (классы операций, порядок детей, признак замены), ошибки клиента со статусом и указателем. |
 | `test/Parser/Write/RequiredTest.php` | Обязательные атрибуты и связи (`required`): полный документ принимается, неполный — 400 с указателем (атрибут, `null` в обязательном атрибуте при вставке, связь по внешнему ключу, связь по владению, ресурс из `included`, обязательное при изменении); `PATCH` может не присылать и удалять обязательное только при вставке; правила `validate()` для маски. |
 | `test/Plan/Write/WritePlannerTest.php` | Планировщик записи: ветви места только для встреченных операций, связи в порядке объявления, узел замены под узлом связи и без него, объединение по корням, родитель вложенного маршрута. |
-| `test/Plan/Insert/InsertPlannerTest.php`, `test/Plan/Update/UpdatePlannerTest.php` | Поддеревья таблиц вставки и изменения по модели: одна таблица, модель из двух таблиц, ресурс без `INSERT` в `METHODS`. |
+| `test/Plan/Insert/InsertPlannerTest.php`, `test/Plan/Update/UpdatePlannerTest.php` | Поддеревья таблиц вставки и изменения по модели: одна таблица, модель из двух таблиц, ресурс без `INSERT` в `getMethods()`. |
 | `test/Executor/Write/WriteExecutionTest.php` | Запись целиком на SQLite примера (транзакция с откатом): `PATCH` обеих таблиц модели и связей, неизменённые значения, отсутствующая строка необязательной таблицы, полная замена и замена пустым, чужой ребёнок — 404, `POST` дерева, вложенный маршрут, `DELETE` с каскадом базы. |
 | `test/Executor/Write/ResourceDeserializerTest.php` | Десериализация: строка из данных операции по описанию ресурса и методом `deserialize()` ресурса (`DeserializeInterface`), выбор между ними в `WriterBuilder`, запись составного атрибута через весь конвейер, правила `validate()` для составного атрибута и метода без интерфейса. |
-| `test/Executor/Insert/InsertWriterTest.php` | Исполнители вставки на SQLite примера: дерево руками совпадает с деревом по плану, ключ владельца у связанных ресурсов, модель из двух таблиц и пропуск пустой LEFT-стороны, ресурс без `INSERT` в `METHODS`, чужая операция. |
+| `test/Executor/Insert/InsertWriterTest.php` | Исполнители вставки на SQLite примера: дерево руками совпадает с деревом по плану, ключ владельца у связанных ресурсов, модель из двух таблиц и пропуск пустой LEFT-стороны, ресурс без `INSERT` в `getMethods()`, чужая операция. |
 | `test/Executor/Insert/OptionalParentTest.php` | Необязательная сторона модели — родитель (`LeftJoin(vouchers, vendors, [vendor_id, id])`, своя схема в SQLite в памяти): план оборачивает `vendors` в `InsertOptionalEntityNode` и ставит её родителем; с атрибутами продавца он вставляется первым и его ключ уходит в `vendor_id`, без них пропускается и `vendor_id` остаётся NULL. |
+| `test/Resource/ResourceAttributeTest.php` | Атрибуты ресурса строками `#[ResourceAttribute]`: порядок, дополнение из колонки сущности (`type`, `nullable`, `PRIMARY`), свой тип и `nullable: false`, атрибуты предка у наследника, ошибки записи. |
+| `test/Model/EntityAttributeTest.php` | Колонки источника из `#[EntityAttribute]` над константами: порядок, все параметры, методы сущности поверх них, массив `COLUMNS` как вторая запись, ошибки смешения записей. |
 | `test/Parser/QueryParserTest.php` | Парсер запроса: оператор `in` отклоняется (400), набор полей по умолчанию без атрибутов `OPTIONAL`, такой атрибут отдаётся по имени в `fields` и без запроса не попадает в SQL. |
 | `test/Plan/Select/ForeignDataPlanTest.php` | Чужой источник в плане чтения: отдельный лист `ForeignDataScanNode`, связь 1-1 вне общей строки (`HashOneJoinNode`), слияние по ориентации чтения, цепочка предков обрывается; документ через `ReaderBuilder` с аргументами маршрута, ребёнок без родителя пропускается. |
-| `test/Plan/Write/ManualInsertTest.php` | Вставка методом ресурса (`InsertInterface`): узел `ManualInsertResourceNode` в плане, `ManualInsertResourceWriter` по плану вызывает `insert()` и возвращает ключи; интерфейс без `INSERT` в `METHODS` — ошибка `validate()` и планировщика. |
-| `test/Plan/Write/ManualWriteTest.php` | Изменение и удаление методом ресурса (`UpdateInterface`, `DeleteInterface`): узлы `ManualUpdateResourceNode` и `ManualDeleteResourceNode` в плане, исполнители по плану, пустые ключи — 404, дети под обычным родителем получают колонку связи, чужой ребёнок не найден, полная замена связи на ресурс с `DeleteInterface` удаляет неназванных детей методом ресурса (в том числе замена пустым; над чужим источником — ошибка планирования), вложенный маршрут (колонка связи с id родителя доходит до методов, без родителя — 404 до вызова метода), интерфейс без своего бита в `METHODS` — ошибка `validate()`. |
+| `test/Plan/Write/ManualInsertTest.php` | Вставка методом ресурса (`InsertInterface`): узел `ManualInsertResourceNode` в плане, `ManualInsertResourceWriter` по плану вызывает `insert()` и возвращает ключи; интерфейс без `INSERT` в `getMethods()` — ошибка `validate()` и планировщика. |
+| `test/Plan/Write/ManualWriteTest.php` | Изменение и удаление методом ресурса (`UpdateInterface`, `DeleteInterface`): узлы `ManualUpdateResourceNode` и `ManualDeleteResourceNode` в плане, исполнители по плану, пустые ключи — 404, дети под обычным родителем получают колонку связи, чужой ребёнок не найден, полная замена связи на ресурс с `DeleteInterface` удаляет неназванных детей методом ресурса (в том числе замена пустым; над чужим источником — ошибка планирования), вложенный маршрут (колонка связи с id родителя доходит до методов, без родителя — 404 до вызова метода), интерфейс без своего бита в `getMethods()` — ошибка `validate()`. |
 | `test/Plan/Write/ForeignDataWriteTest.php` | Запись в чужой источник: узлы `…ForeignDataNode` в плане, исполнители вызывают методы источника с аргументами маршрута, 404 для отсутствующей строки; ошибки описания при планировании (нет операции у источника, полная замена детей, вложенный маршрут). |
 | `test/FixedColumn/FixedColumnTest.php` | Постоянная колонка (`FIXED`) на SQLite в памяти: две сущности над одной таблицей читаются одним запросом без размножения строк, вставка пишет значение, изменение, удаление и замена не трогают строки другого вида; маска `mode` и правила описания. |
 | `test/Executor/Select/NestJoinParentTest.php` | Ребёнок без родителя в `HashNestJoinReader` и `MergeNestJoinReader` пропускается, родители выходят все; `null` пропускается. |

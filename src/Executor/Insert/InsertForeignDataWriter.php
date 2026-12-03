@@ -27,7 +27,7 @@ final readonly class InsertForeignDataWriter implements EntityWriterInterface
     public function push(array $row, array $link = []): array
     {
         return $this->source->insert(
-            row: [...$row, ...array_intersect_key($link, $this->source::COLUMNS)],
+            row: [...$row, ...array_intersect_key($link, $this->source::getColumns())],
             arguments: $this->arguments,
         );
     }
@@ -35,7 +35,7 @@ final readonly class InsertForeignDataWriter implements EntityWriterInterface
     #[\Override]
     public function getColumns(): array
     {
-        return array_keys($this->source::COLUMNS);
+        return array_keys($this->source::getColumns());
     }
 
     #[\Override]

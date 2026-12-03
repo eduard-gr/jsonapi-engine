@@ -4,25 +4,28 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\FixedColumn\Fixture;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * `map` над сущностью с постоянной колонкой `MapComponentEntity`: id — id профиля, `kind` — вид компонента, только чтение.
  */
-final class MapResource extends Resource
+#[ResourceAttribute('id', column: MapComponentEntity::USER_PROFILE_ID)]
+#[ResourceAttribute('data', column: MapComponentEntity::DATA)]
+#[ResourceAttribute('kind', column: MapComponentEntity::COMPONENT_ID, mode: self::READ)]
+final class MapResource extends AbstractResource
 {
-    public const string TYPE = 'map';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'map';
+    }
 
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-    public const string ID = 'id';
-    public const string DATA = 'data';
-    public const string KIND = 'kind';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => MapComponentEntity::USER_PROFILE_ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::DATA => ['column' => MapComponentEntity::DATA, 'type' => self::STRING],
-        self::KIND => ['column' => MapComponentEntity::COMPONENT_ID, 'type' => self::INT, 'mode' => self::READ],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     public static function getModel(): string
     {

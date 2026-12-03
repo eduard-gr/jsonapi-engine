@@ -7,9 +7,10 @@ namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
 
 /**
@@ -20,20 +21,10 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  *
  * Принадлежность родителю проверяют сами методы: строка должна совпасть по всем колонкам `$link`, иначе её «нет».
  */
-final class SelfWritingNoteResource extends Resource implements InsertInterface, UpdateInterface, DeleteInterface
+#[ResourceAttribute('id', column: WritableNotesSource::ID)]
+#[ResourceAttribute('text', column: WritableNotesSource::TEXT)]
+final class SelfWritingNoteResource extends AbstractResource implements InsertInterface, UpdateInterface, DeleteInterface
 {
-    public const string TYPE = 'note';
-
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-
-    public const string ID = 'id';
-    public const string TEXT = 'text';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => WritableNotesSource::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::TEXT => ['column' => WritableNotesSource::TEXT, 'type' => self::STRING],
-    ];
-
     /** @var array<int, array<string, mixed>> */
     public array $rows = [
         1 => [WritableNotesSource::ID => 1, WritableNotesSource::CERTIFICATE_ID => 1, WritableNotesSource::TEXT => 'first'],
@@ -42,6 +33,18 @@ final class SelfWritingNoteResource extends Resource implements InsertInterface,
 
     /** @var list<array{method: string, link: array<string, mixed>}> */
     public array $calls = [];
+
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'note';
+    }
+
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     public static function getModel(): string
     {
@@ -56,7 +59,7 @@ final class SelfWritingNoteResource extends Resource implements InsertInterface,
         $this->rows[$id] = [
             WritableNotesSource::ID => $id,
             WritableNotesSource::CERTIFICATE_ID => $link[WritableNotesSource::CERTIFICATE_ID] ?? null,
-            WritableNotesSource::TEXT => $operation->attributes[self::TEXT] ?? '',
+            WritableNotesSource::TEXT => $operation->attributes['text'] ?? '',
         ];
 
         return [WritableNotesSource::ID => $id];
@@ -70,8 +73,8 @@ final class SelfWritingNoteResource extends Resource implements InsertInterface,
         if (!$this->isOwned(id: $id, link: $link)) {
             return [];
         }
-        if (\array_key_exists(self::TEXT, $operation->attributes)) {
-            $this->rows[$id][WritableNotesSource::TEXT] = $operation->attributes[self::TEXT];
+        if (\array_key_exists('text', $operation->attributes)) {
+            $this->rows[$id][WritableNotesSource::TEXT] = $operation->attributes['text'];
         }
 
         return [WritableNotesSource::ID => $id];

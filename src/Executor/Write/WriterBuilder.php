@@ -49,7 +49,7 @@ use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\EntityManualReplaceNode;
 use Ggs\JsonApiEngine\Plan\Write\EntityReplaceNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
@@ -299,10 +299,10 @@ final readonly class WriterBuilder
     /**
      * Объект ресурса из контейнера зависимостей.
      *
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @throws LogicException если контейнер отдал не этот ресурс
      */
-    private function getResource(string $resource): Resource
+    private function getResource(string $resource): AbstractResource
     {
         $object = $this->container->get($resource);
         if (!$object instanceof $resource) {
@@ -335,7 +335,7 @@ final readonly class WriterBuilder
      * Чем писатель ресурса строит строку из операции: ресурс реализует `DeserializeInterface` — его методом
      * `deserialize()` (`ManualResourceDeserializer`), иначе по описанию (`ResourceDeserializer`).
      *
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     private function getDeserializer(string $resource): ResourceDeserializer
     {

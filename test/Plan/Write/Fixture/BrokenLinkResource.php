@@ -6,30 +6,35 @@ namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Example\Resource\LogResource;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\OneToMany;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * Ресурс для WritePlannerTest с ошибкой в описании связи: дети `logs` привязаны колонкой `certificate_id`, которой
  * в модели `LogResource` (таблица `domain_logs`) нет. Проверить по ней, что лог принадлежит сертификату, нельзя —
  * планировщик записи обязан отказать при построении плана.
  */
-final class BrokenLinkResource extends Resource
+#[ResourceAttribute('id', column: CertificatesEntity::ID)]
+final class BrokenLinkResource extends AbstractResource
 {
-    public const string TYPE = 'broken-link';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'broken-link';
+    }
 
-    public const string ID = 'id';
-    public const string LOGS = 'logs';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => CertificatesEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     #[\Override]
     public static function getRelationships(): array
     {
         return [
-            self::LOGS => new OneToMany(
+            'logs' => new OneToMany(
                 resource: LogResource::class,
                 relation: [CertificatesEntity::ID, 'certificate_id'],
             ),

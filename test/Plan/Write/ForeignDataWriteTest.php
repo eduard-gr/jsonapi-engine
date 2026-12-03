@@ -173,7 +173,7 @@ final class ForeignDataWriteTest extends TestCase
             resource: WritableNoteResource::class,
             roots: self::getInsert(),
             parent: NotedCertificateResource::class,
-            relationship: NotedCertificateResource::NOTES,
+            relationship: 'notes',
         );
     }
 

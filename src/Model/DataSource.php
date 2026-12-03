@@ -12,9 +12,12 @@ namespace Ggs\JsonApiEngine\Model;
  * зависят от вида источника, называются по нему: `Entity…` (`EntityScanNode`, `InsertEntityWriter`) и `ForeignData…`
  * (`ForeignDataScanReader`, `InsertForeignDataWriter`); без приставки — те, кому вид источника безразличен.
  *
- * Наследник объявляет только константы: по строковой константе на каждую колонку (значение — имя колонки) и
- * `COLUMNS` — карту `имя колонки => описание` с ключами `type`, `constraint`, `references`, `unique`, `nullable`,
- * `mode`. Имя колонки — это колонка модели данных (`Resource::getModel()`). `mode` — битовая маска режимов
+ * Наследник объявляет только константы: по строковой константе на каждую колонку (значение — имя колонки), а над
+ * ней — её описание PHP-атрибутом `#[EntityAttribute(type: …)]` с параметрами `type`, `constraint`, `references`,
+ * `unique`, `nullable`, `mode`, `class` (см. `EntityAttribute`; `class` — класс атрибута приложения для значения
+ * колонки, движок его только хранит). Вторая запись — константа `COLUMNS`: карта
+ * `имя колонки => описание` с теми же ключами; в одном классе записи не смешиваются. Движок читает колонки через
+ * `getColumns()` — в обоих случаях это карта `имя => массив описания`. Имя колонки — это колонка модели данных (`AbstractResource::getModel()`). `mode` — битовая маска режимов
  * (`MetadataInterface::READ`, `WRITE`, `FIXED`; без ключа — `READ | WRITE`); `FIXED` допустим только у
  * `DatabaseEntitySource`.
  *
@@ -30,10 +33,47 @@ abstract class DataSource implements MetadataInterface
     public const array COLUMNS = [];
 
     /** @var list<string> допустимые ключи описания колонки; `DatabaseEntitySource` добавляет свои */
-    protected const array COLUMN_KEYS = ['type', 'constraint', 'references', 'unique', 'nullable', 'mode'];
+    protected const array COLUMN_KEYS = ['type', 'constraint', 'references', 'unique', 'nullable', 'mode', 'class'];
 
     /** @var list<string> строковые константы наследников, которые не являются именами колонок (`TABLE` у сущности) */
     protected const array RESERVED_CONSTANTS = [];
+
+    /** @var array<class-string, array<string, array<string, mixed>>> класс → колонки, прочитанные из PHP-атрибутов */
+    private static array $attribute_columns = [];
+
+    /**
+     * Колонки источника: имя → описание (массив с ключами `COLUMN_KEYS`). Движок читает колонки только через этот
+     * метод. Источник описан PHP-атрибутами: колонки — константы класса с `#[EntityAttribute]`, в порядке объявления, имя колонки — значение константы; они
+     * читаются через Reflection один раз на класс за процесс. Источник с непустой `COLUMNS` (вторая запись) отдаёт
+     * её; если у источника есть и то и другое, атрибуты не читаются — это ошибка `validate()`.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public static function getColumns(): array
+    {
+        if (static::COLUMNS !== []) {
+            return static::COLUMNS;
+        }
+
+        return self::$attribute_columns[static::class] ??= self::getAttributeColumns();
+    }
+
+    /**
+     * Колонки из PHP-атрибутов `#[EntityAttribute]` на константах класса, без кеша.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function getAttributeColumns(): array
+    {
+        $columns = [];
+        foreach (new \ReflectionClass(static::class)->getReflectionConstants() as $constant) {
+            foreach ($constant->getAttributes(EntityAttribute::class) as $attribute) {
+                $columns[(string) $constant->getValue()] = $attribute->newInstance()->getDescription();
+            }
+        }
+
+        return $columns;
+    }
 
     /**
      * Имя колонки первичного ключа.
@@ -42,7 +82,7 @@ abstract class DataSource implements MetadataInterface
      */
     public static function getPrimaryKeyColumnName(): string
     {
-        foreach (static::COLUMNS as $name => $description) {
+        foreach (static::getColumns() as $name => $description) {
             if (($description['constraint'] ?? null) === self::PRIMARY) {
                 return $name;
             }
@@ -56,7 +96,7 @@ abstract class DataSource implements MetadataInterface
      */
     public static function isUnique(string $name): bool
     {
-        $description = static::COLUMNS[$name] ?? [];
+        $description = static::getColumns()[$name] ?? [];
 
         return ($description['constraint'] ?? null) === self::PRIMARY || ($description['unique'] ?? false) === true;
     }
@@ -75,16 +115,19 @@ abstract class DataSource implements MetadataInterface
     }
 
     /**
-     * Ошибки описания: ключи и значения `COLUMNS`, ровно один `PRIMARY`, `references` у `FOREIGN`, константы
-     * совпадают с ключами `COLUMNS`. Наследник (`DatabaseEntitySource`) добавляет проверки своих констант.
+     * Ошибки описания: колонки описаны одним способом (`COLUMNS` или `#[EntityAttribute]`), ключи и значения описаний, ровно один `PRIMARY`, `references` у `FOREIGN`, константы
+     * совпадают с именами колонок. Наследник (`DatabaseEntitySource`) добавляет проверки своих констант.
      *
      * @return list<string>
      */
     protected static function getValidationErrors(): array
     {
         $errors = [];
+        if (static::COLUMNS !== [] && self::getAttributeColumns() !== []) {
+            $errors[] = 'COLUMNS and #[EntityAttribute] are exclusive: describe the columns one way';
+        }
         $primary = [];
-        foreach (static::COLUMNS as $name => $description) {
+        foreach (static::getColumns() as $name => $description) {
             $location = "column {$name}";
             if (!\is_array($description)) {
                 $errors[] = "{$location}: description must be an array";
@@ -92,6 +135,9 @@ abstract class DataSource implements MetadataInterface
             }
             foreach (array_diff(array_keys($description), static::COLUMN_KEYS) as $key) {
                 $errors[] = "{$location}: unknown key {$key}";
+            }
+            if (isset($description['class']) && !(\is_string($description['class']) && class_exists($description['class']))) {
+                $errors[] = "{$location}: class must be an existing class";
             }
             if (!isset($description['type'])) {
                 $errors[] = "{$location}: type is required";
@@ -125,7 +171,7 @@ abstract class DataSource implements MetadataInterface
                     $errors[] = "{$location}: FOREIGN requires references, a subclass of " . self::class;
                 } else {
                     try {
-                        $target = $references::COLUMNS[$references::getPrimaryKeyColumnName()];
+                        $target = $references::getColumns()[$references::getPrimaryKeyColumnName()];
                         if (($description['type'] ?? null) !== ($target['type'] ?? null)) {
                             $errors[] = "{$location}: type must match the primary key type of {$references}";
                         }
@@ -144,7 +190,7 @@ abstract class DataSource implements MetadataInterface
 
         // строковые константы самого класса, кроме служебных, — имена колонок
         array_push($errors, ...self::getNamedConstantErrors(
-            array_fill_keys(array_keys(static::COLUMNS), 'column'),
+            array_fill_keys(array_keys(static::getColumns()), 'column'),
             static::RESERVED_CONSTANTS,
             'COLUMNS',
         ));

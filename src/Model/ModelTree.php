@@ -113,7 +113,25 @@ final class ModelTree
             return null;
         }
 
-        return $this->entities[$this->columns[$column][0]]::COLUMNS[$column]['type'] ?? null;
+        $entity = $this->entities[$this->columns[$column][0]] ?? null;
+
+        return $entity === null ? null : ($entity::getColumns()[$column]['type'] ?? null);
+    }
+
+    /**
+     * Описание колонки модели из её сущности (элемент `getColumns()` источника) или null, если колонки нет.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function getColumnDescription(string $column): ?array
+    {
+        if (!isset($this->columns[$column])) {
+            return null;
+        }
+
+        $entity = $this->entities[$this->columns[$column][0]] ?? null;
+
+        return $entity === null ? null : ($entity::getColumns()[$column] ?? null);
     }
 
     /**
@@ -201,7 +219,7 @@ final class ModelTree
 
     /**
      * Условия постоянных колонок сущности: `<колонка таблицы> = <значение литералом>` на каждую колонку с
-     * `'mode' => FIXED` (`DatabaseEntitySource::getFixedValues()`); пусто — постоянных колонок нет. Каждый вызов —
+     * `mode` с `FIXED` (`DatabaseEntitySource::getFixedValues()`); пусто — постоянных колонок нет. Каждый вызов —
      * новые узлы. Их добавляют в `WHERE` подзапрос чтения (`getFrom()`) и исполнители записи.
      *
      * @param class-string<DatabaseEntitySource> $entity
@@ -222,7 +240,7 @@ final class ModelTree
     }
 
     /**
-     * Постоянная ли это колонка модели (`'mode' => FIXED` у её сущности): клиент её не пишет, связь на неё не опирается.
+     * Постоянная ли это колонка модели (`mode` с `FIXED` у её сущности): клиент её не пишет, связь на неё не опирается.
      */
     public function isFixedColumn(string $column): bool
     {
@@ -353,7 +371,7 @@ final class ModelTree
             $leaf = \count($this->entities);
             $this->entities[] = $model;
 
-            return [['leaf' => $leaf], array_fill_keys(array_keys($model::COLUMNS), $leaf), $leaf];
+            return [['leaf' => $leaf], array_fill_keys(array_keys($model::getColumns()), $leaf), $leaf];
         }
         if (!$model instanceof Join) {
             $this->errors[] = "model {$location}: expected a source class or a Join, got " . get_debug_type($model);
@@ -392,8 +410,8 @@ final class ModelTree
                 $this->errors[] = "model {$location}: column {$right_column} must be PRIMARY or unique in {$right_entity}"
                     . ' (relation must be to-one)';
             }
-            if (($left_entity::COLUMNS[$left_column]['type'] ?? null)
-                !== ($right_entity::COLUMNS[$right_column]['type'] ?? null)) {
+            if (($left_entity::getColumns()[$left_column]['type'] ?? null)
+                !== ($right_entity::getColumns()[$right_column]['type'] ?? null)) {
                 $this->errors[] = "model {$location}: columns {$left_column} and {$right_column} must have the same type";
             }
         }

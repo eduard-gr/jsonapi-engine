@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Update;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
 
 /**
@@ -26,7 +26,7 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
 final readonly class ManualUpdateResourceNode
 {
     /**
-     * @param class-string<Resource&UpdateInterface> $resource
+     * @param class-string<AbstractResource&UpdateInterface> $resource
      */
     public function __construct(
         public string $resource,

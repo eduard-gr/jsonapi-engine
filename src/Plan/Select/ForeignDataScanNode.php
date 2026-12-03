@@ -107,7 +107,7 @@ final class ForeignDataScanNode
 
     /**
      * Колонки, которые источник должен отдать: первичный ключ, колонки атрибутов `fields`, колонки
-     * `Resource::getRequiredColumns()` и ключи соединений.
+     * `AbstractResource::getRequiredColumns()` и ключи соединений.
      *
      * @return list<string>
      */

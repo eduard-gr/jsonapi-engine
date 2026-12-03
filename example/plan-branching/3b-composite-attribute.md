@@ -9,8 +9,8 @@
 > `ManualSerializeReader`. Чтение так же переведено на интерфейс `Resource\SerializeInterface` вместо проверки
 > `method_exists`.
 >
-> Из предложения осталась проверка `Resource::validate()`, но мягче: составной атрибут без `DeserializeInterface`
-> обязан быть `'mode' => self::READ`. Тогда клиент получает отказ парсера (400), а не `LogicException` при
+> Из предложения осталась проверка `AbstractResource::validate()`, но мягче: составной атрибут без `DeserializeInterface`
+> обязан быть `mode: self::READ`. Тогда клиент получает отказ парсера (400), а не `LogicException` при
 > выполнении.
 
 ## Проблема
@@ -26,27 +26,27 @@ if (isset($attribute['columns'])) {
 
 Что здесь плохо: клиент прислал атрибут, который ресурс объявил, парсер его пропустил, план построен, родитель уже
 записан — и только тогда `LogicException`. Клиент получает 500 вместо понятного отказа, хотя ответ следует из одной
-строки `ATTRIBUTES`.
+строки `getAttributes()`.
 
 ## Где менять
 
 | Место | Что сейчас | Что сделать |
 |---|---|---|
-| `src/Resource.php:346` | `$composite = isset($attribute['columns'])`, ниже — проверки составного атрибута | рядом (строка 387) добавить: составной атрибут обязан иметь `mode => READ` |
+| `src/AbstractResource.php:346` | `$composite = isset($attribute['columns'])`, ниже — проверки составного атрибута | рядом (строка 387) добавить: составной атрибут обязан иметь `mode => READ` |
 | `src/Parser/Write/WriteDocumentParser.php:398` | атрибут с `mode => READ` отклоняется парсером | не меняется — именно на это опирается предложение |
 | `src/Executor/Write/ResourceDeserializer.php:42` | `LogicException` «composite attribute … can not be written» при выполнении | остаётся как защита от обхода парсера; docblock |
 | `test/Executor/Select/Fixture/VoucherResource.php` | составной `validity` без `mode` | добавить `mode => READ` |
-| тесты `Resource::validate()` | — | новый случай: составной атрибут без `READ` |
+| тесты `AbstractResource::validate()` | — | новый случай: составной атрибут без `READ` |
 
 ## Как предлагается
 
 Составной атрибут — только для чтения по описанию. Парсер записи уже отклоняет атрибуты с `mode => READ`, поэтому
-достаточно потребовать этот режим в `Resource::validate()`:
+достаточно потребовать этот режим в `AbstractResource::validate()`:
 
 ```php
-// Resource::validate()
+// AbstractResource::validate()
 if ($composite && ($attribute['mode'] ?? null) !== self::READ) {
-    $errors[] = "{$location}: composite attribute can not be written, declare 'mode' => self::READ";
+    $errors[] = "{$location}: composite attribute can not be written, declare mode: self::READ";
 }
 ```
 

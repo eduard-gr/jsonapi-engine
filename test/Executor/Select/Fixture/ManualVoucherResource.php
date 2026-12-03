@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Executor\Select\Fixture;
 
 use Ggs\JsonApiEngine\Document\ResourceRecord;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 
 /**
@@ -14,25 +15,28 @@ use Ggs\JsonApiEngine\Resource\SerializeInterface;
  * `$fields`, и отдаёт null для `kind = 'hidden'`. Ресурс — экземпляр с зависимостью конструктора
  * (префикс типа): метод не статический и пользуется ею. Вызовы запоминаются в `$calls` объекта.
  */
-final class ManualVoucherResource extends Resource implements SerializeInterface
+#[ResourceAttribute('id', column: 'id', type: self::INT, constraint: self::PRIMARY)]
+#[ResourceAttribute('amount', column: 'amount', type: self::INT)]
+#[ResourceAttribute('active', column: 'active', type: self::BOOL)]
+final class ManualVoucherResource extends AbstractResource implements SerializeInterface
 {
-    public const string TYPE = 'voucher';
-
-    public const string ID = 'id';
-    public const string AMOUNT = 'amount';
-    public const string ACTIVE = 'active';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => 'id', 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::AMOUNT => ['column' => 'amount', 'type' => self::INT],
-        self::ACTIVE => ['column' => 'active', 'type' => self::BOOL],
-    ];
-
     /** @var list<array<string, mixed>> строки, с которыми вызывался serialize() */
     public array $calls = [];
 
     /** @var list<string> fields последнего вызова serialize() */
     public array $fields = [];
+
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'voucher';
+    }
+
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     /**
      * @param string $type_prefix зависимость ресурса: начало JSON:API type, к нему дописывается `kind` строки

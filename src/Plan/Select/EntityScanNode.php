@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Select;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use sad_spirit\pg_builder\Select;
 
 /**
@@ -24,7 +24,7 @@ use sad_spirit\pg_builder\Select;
  * Иммутабелен, без методов with…(): копии не нужны, шагов после sql нет.
  *
  * @psalm-type RowResource = array{
- *     resource: class-string<Resource>,
+ *     resource: class-string<AbstractResource>,
  *     alias: string,
  *     columns: array<string, string>,
  *     fields: list<string>,

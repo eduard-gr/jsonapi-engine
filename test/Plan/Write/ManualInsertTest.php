@@ -24,7 +24,7 @@ require_once __DIR__ . '/../../../example/db/connection.php';
  * Вставка методом ресурса (`Resource\InsertInterface`) через весь конвейер: `WritePlanner` ставит в ветвь `add`
  * лист `ManualInsertResourceNode` (и не требует от чужого источника ресурса `InsertForeignDataInterface`),
  * `WriterBuilder` отображает его в `ManualInsertResourceWriter` с объектом ресурса из контейнера, операция доходит до
- * `insert()`, ключи возвращаются наверх. Ошибки описания: интерфейс без `INSERT` в `METHODS`.
+ * `insert()`, ключи возвращаются наверх. Ошибки описания: интерфейс без `INSERT` в `getMethods()`.
  */
 final class ManualInsertTest extends TestCase
 {
@@ -78,7 +78,7 @@ final class ManualInsertTest extends TestCase
             SelfInsertingWithoutPostResource::validate();
             self::fail('validate() must reject InsertInterface without POST');
         } catch (LogicException $exception) {
-            self::assertStringContainsString('requires INSERT in METHODS', $exception->getMessage());
+            self::assertStringContainsString('requires INSERT in getMethods()', $exception->getMessage());
         }
 
         $this->expectException(LogicException::class);

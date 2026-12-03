@@ -9,7 +9,7 @@
  *     php example/insert-route.php 2>sql.log  # SQL отдельно
  *
  * Сертификат — не в документе, а в маршруте: `WritePlanner::plan()` получает родителя и его связь
- * (`CertificateResource::DOMAINS`, `relation` `[id, certificate_id]`) и кладёт в план `EntityRouteParentNode`. Сам id —
+ * (`domains` ресурса `certificate`, `relation` `[id, certificate_id]`) и кладёт в план `EntityRouteParentNode`. Сам id —
  * значение, а не форма плана, поэтому в плане его нет: его получает `WriterBuilder::getRoot()`. `EntityRouteParentWriter` один
  * раз, до первой вставки, проверяет, что сертификат есть (иначе `WriteNotFoundException`, 404), и даёт каждому корню
  * колонку связи `certificate_id = 1`. Своей связи `certificate` у `DomainResource` нет и не нужно.
@@ -48,7 +48,7 @@ $plan = new WritePlanner()->plan(
     resource: DomainResource::class,
     roots: $roots,
     parent: CertificateResource::class,
-    relationship: CertificateResource::DOMAINS,
+    relationship: 'domains',
 );
 // lock — FOR KEY SHARE в проверке родителя: в PostgreSQL true; SQLite примера такой конструкции не знает
 $insert = new WriterBuilder(pdo: $pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()))->getRoot(

@@ -4,21 +4,22 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Plan\Select\Fixture;
 
+use Ggs\JsonApiEngine\Model\EntityAttribute;
+
 /**
  * Заметки сертификатов (1:N): строки идут по `certificate_id` — это ориентация чтения, поэтому соединение с
  * сертификатами может быть слиянием. Заметка 5 — у сертификата, которого нет.
  */
 final class ForeignNotesSource extends ForeignRowsSource
 {
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string CERTIFICATE_ID = 'certificate_id';
-    public const string TEXT = 'text';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CERTIFICATE_ID => ['type' => self::INT],
-        self::TEXT => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::INT)]
+    public const string CERTIFICATE_ID = 'certificate_id';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string TEXT = 'text';
 
     #[\Override]
     public static function getReadOrientation(): array

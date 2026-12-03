@@ -6,46 +6,32 @@ namespace Ggs\JsonApiEngine\Example\Resource;
 
 use Ggs\JsonApiEngine\Example\Entity\CertificateDeliveryMetaEntity;
 use Ggs\JsonApiEngine\Operator;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * `delivery`: таблица `certificate_delivery_meta`, идентификатор — её первичный ключ `certificate_id`.
  *
- * Можно создавать (`METHODS`: `INSERT`): вставку см. `Executor\Insert\InsertResourceWriter`; изменять и удалять
+ * Можно создавать (`getMethods()`: `INSERT`): вставку см. `Executor\Insert\InsertResourceWriter`; изменять и удалять
  * (`UPDATE`, `DELETE`).
  */
-final class DeliveryResource extends Resource
+#[ResourceAttribute('id', column: CertificateDeliveryMetaEntity::CERTIFICATE_ID)]
+#[ResourceAttribute('delivery_channel', column: CertificateDeliveryMetaEntity::DELIVERY_CHANNEL)]
+#[ResourceAttribute('is_sent', column: CertificateDeliveryMetaEntity::IS_SENT, filter: [Operator::Eq])]
+#[ResourceAttribute('external_provider_id', column: CertificateDeliveryMetaEntity::EXTERNAL_PROVIDER_ID)]
+final class DeliveryResource extends AbstractResource
 {
-    public const string TYPE = 'delivery';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'delivery';
+    }
 
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-
-    public const string ID = 'id';
-    public const string DELIVERY_CHANNEL = 'delivery_channel';
-    public const string IS_SENT = 'is_sent';
-    public const string EXTERNAL_PROVIDER_ID = 'external_provider_id';
-
-    public const array ATTRIBUTES = [
-        self::ID => [
-            'column' => CertificateDeliveryMetaEntity::CERTIFICATE_ID,
-            'type' => self::INT,
-            'constraint' => self::PRIMARY,
-        ],
-        self::DELIVERY_CHANNEL => [
-            'column' => CertificateDeliveryMetaEntity::DELIVERY_CHANNEL,
-            'type' => self::STRING,
-        ],
-        self::IS_SENT => [
-            'column' => CertificateDeliveryMetaEntity::IS_SENT,
-            'type' => self::BOOL,
-            'filter' => [Operator::Eq],
-        ],
-        self::EXTERNAL_PROVIDER_ID => [
-            'column' => CertificateDeliveryMetaEntity::EXTERNAL_PROVIDER_ID,
-            'type' => self::STRING,
-            'nullable' => true,
-        ],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     public static function getRelationships(): array
     {

@@ -124,11 +124,11 @@ $planner = new InsertPlanner();
 
 $insert = new WriteRootWriter(
     root: new WriteJoinWriter(
-        name: CertificateWithDetailResource::DOMAINS,
-        relation: CertificateWithDetailResource::getRelationship(CertificateWithDetailResource::DOMAINS)->relation,
+        name: 'domains',
+        relation: CertificateWithDetailResource::getRelationship('domains')->relation,
         parent: new WriteJoinWriter(
-            name: CertificateWithDetailResource::DELIVERY,
-            relation: CertificateWithDetailResource::getRelationship(CertificateWithDetailResource::DELIVERY)->relation,
+            name: 'delivery',
+            relation: CertificateWithDetailResource::getRelationship('delivery')->relation,
             parent: new WriteOperationWriter(
                 resource: CertificateWithDetailResource::class,
                 add: new InsertResourceWriter(

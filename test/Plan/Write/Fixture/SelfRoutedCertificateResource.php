@@ -6,29 +6,34 @@ namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\OneToMany;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * Сертификат из таблицы примера — родитель вложенного маршрута `/certificates/{id}/domains…` к
  * `SelfWritingDomainResource`.
  */
-final class SelfRoutedCertificateResource extends Resource
+#[ResourceAttribute('id', column: CertificatesEntity::ID)]
+final class SelfRoutedCertificateResource extends AbstractResource
 {
-    public const string TYPE = 'certificate';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'certificate';
+    }
 
-    public const string ID = 'id';
-    public const string DOMAINS = 'domains';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => CertificatesEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     #[\Override]
     public static function getRelationships(): array
     {
         return [
-            self::DOMAINS => new OneToMany(
+            'domains' => new OneToMany(
                 resource: SelfWritingDomainResource::class,
                 relation: [CertificatesEntity::ID, DomainsEntity::CERTIFICATE_ID],
             ),

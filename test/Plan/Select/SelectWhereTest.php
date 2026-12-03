@@ -113,8 +113,8 @@ final class SelectWhereTest extends TestCase
     {
         $owner = new EntityScanNodeDraft(input: new ResourceNode(
             resource: ProviderResource::class,
-            fields: [ProviderResource::WEBSITE],
-            filters: [['attribute' => ProviderResource::WEBSITE, 'operator' => 'ne', 'value' => 'https://giftcard-pro.example.com']],
+            fields: ['website'],
+            filters: [['attribute' => 'website', 'operator' => 'ne', 'value' => 'https://giftcard-pro.example.com']],
         ))->withSelect();
 
         self::assertStringEndsWith(' where t0.website is distinct from :t0_website_0 order by t0.id', self::getSql(owner: $owner));

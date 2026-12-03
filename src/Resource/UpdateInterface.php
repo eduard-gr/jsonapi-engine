@@ -8,7 +8,7 @@ use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 
 /**
  * Ручное изменение: ресурс сам изменяет свою модель — метод `update()` вместо записи движка. Реализуют наследники
- * `Resource`; пара к `InsertInterface` (вставка) и `DeleteInterface` (удаление).
+ * `AbstractResource`; пара к `InsertInterface` (вставка) и `DeleteInterface` (удаление).
  *
  * Интерфейс и есть признак: для такого ресурса движок строку не строит и UPDATE не выполняет — он передаёт операцию
  * в `update()`, а метод вызывает код приложения (UseCase), который делает всё сам. Выбор делает план:
@@ -16,10 +16,10 @@ use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
  * `Plan\Update\ManualUpdateResourceNode` вместо `UpdateResourceNode` с его таблицами,
  * `Executor\Write\WriterBuilder` строит по нему `Executor\Update\ManualUpdateResourceWriter`. Вид источника ресурса
  * не важен: у ресурса над чужим источником `UpdateForeignDataInterface` для изменения не требуется. Метод
- * `update()` без интерфейса никто не вызовет (`Resource::validate()` считает это ошибкой).
+ * `update()` без интерфейса никто не вызовет (`AbstractResource::validate()` считает это ошибкой).
  *
- * Разрешений интерфейс не даёт: можно ли ресурс изменять, говорит бит `UPDATE` в `Resource::METHODS` — парсер
- * проверяет его до вызова. Интерфейс без этого бита — ошибка `Resource::validate()`.
+ * Разрешений интерфейс не даёт: можно ли ресурс изменять, говорит бит `UPDATE` в `AbstractResource::getMethods()` — парсер
+ * проверяет его до вызова. Интерфейс без этого бита — ошибка `AbstractResource::validate()`.
  *
  * Что берёт на себя ресурс, когда изменяет себя сам (движок этого не делает и не проверяет):
  *  - все таблицы модели и постоянные колонки (`FIXED`);

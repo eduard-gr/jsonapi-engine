@@ -6,7 +6,7 @@ namespace Ggs\JsonApiEngine\Plan\Write;
 
 use Ggs\JsonApiEngine\Model\ForeignDataSource;
 use Ggs\JsonApiEngine\Model\UpdateForeignDataInterface;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Узел плана записи: ресурс над чужим источником, который в этом месте только ищут (`KeepOperation`). Пара к
@@ -19,7 +19,7 @@ use Ggs\JsonApiEngine\Resource;
 final readonly class KeepForeignDataNode
 {
     /**
-     * @param class-string<Resource>                                     $resource
+     * @param class-string<AbstractResource>                                     $resource
      * @param class-string<ForeignDataSource&UpdateForeignDataInterface> $source   класс источника: объект даст контейнер
      */
     public function __construct(

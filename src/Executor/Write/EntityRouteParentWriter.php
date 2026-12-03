@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Executor\Write;
 
 use Ggs\JsonApiEngine\Model\ModelTree;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use LogicException;
 use PDO;
 use sad_spirit\pg_builder\Select;
@@ -37,7 +37,7 @@ use sad_spirit\pg_builder\nodes\range\RelationReference;
 final readonly class EntityRouteParentWriter
 {
     /**
-     * @param class-string<Resource>      $parent
+     * @param class-string<AbstractResource>      $parent
      * @param array{0: string, 1: string} $relation [первичный ключ родителя, колонка связи ребёнка]
      */
     public function __construct(

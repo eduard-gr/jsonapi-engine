@@ -6,21 +6,27 @@ namespace Ggs\JsonApiEngine\Test\Executor\Write\Fixture;
 
 use Ggs\JsonApiEngine\Document\ResourceRecord;
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * Ресурс для ResourceDeserializerTest: объявил `serialize()`, но не реализует `SerializeInterface` — такой метод никто
- * не вызовет, `Resource::validate()` обязан это заметить.
+ * не вызовет, `AbstractResource::validate()` обязан это заметить.
  */
-final class SerializeWithoutInterfaceResource extends Resource
+#[ResourceAttribute('id', column: CertificatesEntity::ID)]
+final class SerializeWithoutInterfaceResource extends AbstractResource
 {
-    public const string TYPE = 'forgotten-certificate';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'forgotten-certificate';
+    }
 
-    public const string ID = 'id';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => CertificatesEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     #[\Override]
     public static function getRelationships(): array
@@ -40,7 +46,7 @@ final class SerializeWithoutInterfaceResource extends Resource
     {
         return new ResourceRecord(
             id: (int) $tuple[CertificatesEntity::ID],
-            type: self::TYPE,
+            type: self::getType(),
             attributes: [],
             relationships: [],
         );

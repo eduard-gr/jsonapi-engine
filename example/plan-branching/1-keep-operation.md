@@ -131,7 +131,7 @@ if ($operation instanceof KeepOperation) {
 final readonly class KeepEntityWriter implements PushExecutorInterface
 {
     public function __construct(
-        private Resource $resource,
+        private AbstractResource $resource,
         private EntityWriterInterface $input,
     ) {}
 

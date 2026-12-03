@@ -144,7 +144,7 @@ final class WritePlannerTest extends TestCase
             attributes: [],
             references: [],
             relationships: [
-                BrokenLinkResource::LOGS => new RelationshipOperation(
+                'logs' => new RelationshipOperation(
                     replace: false,
                     children: [new KeepOperation(resource: LogResource::class, identity: new PersistentIdentity(id: 1))],
                 ),
@@ -214,7 +214,7 @@ final class WritePlannerTest extends TestCase
             resource: DomainResource::class,
             roots: $roots,
             parent: CertificateResource::class,
-            relationship: CertificateResource::DOMAINS,
+            relationship: 'domains',
         );
 
         // id родителя — значение, в плане его нет
@@ -228,7 +228,7 @@ final class WritePlannerTest extends TestCase
             resource: ProviderResource::class,
             roots: [],
             parent: CertificateResource::class,
-            relationship: CertificateResource::PROVIDER,
+            relationship: 'provider',
         );
     }
 
@@ -263,7 +263,7 @@ final class WritePlannerTest extends TestCase
     /**
      * Место ресурса с ветвями названных операций.
      *
-     * @param class-string<\Ggs\JsonApiEngine\Resource> $resource
+     * @param class-string<\Ggs\JsonApiEngine\AbstractResource> $resource
      */
     private static function getPlace(
         string $resource,

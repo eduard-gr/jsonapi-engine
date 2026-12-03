@@ -10,7 +10,7 @@ use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use LogicException;
 use PDO;
 use sad_spirit\pg_builder\Delete;
@@ -30,7 +30,7 @@ use sad_spirit\pg_builder\nodes\range\UpdateOrDeleteTarget;
  * (`certificate_details`, а через неё `certificate_delivery_meta`), детей по владению (`domains` → `domain_logs`) и
  * таблицы без ресурса (`domain_configs`) — `ON DELETE CASCADE`. Без каскада — нарушение внешнего ключа:
  * `Executor\Write\WriteConstraintException` (409, на ресурс ещё ссылаются). Присоединённая таблица, на которую ссылается главная (`vouchers.vendor_id → vendors`), остаётся: её строку
- * могут разделять другие. Метод `DELETE` (`Resource::METHODS`) проверяется только у ресурса, которого удаляет документ; что уходит вместе с ним,
+ * могут разделять другие. Метод `DELETE` (`AbstractResource::getMethods()`) проверяется только у ресурса, которого удаляет документ; что уходит вместе с ним,
  * задаёт схема базы.
  *
  * Поток: `DeleteOperation` (`identity->id`) + `$link` → SQL → `[pk => id]`; пусто — строки нет. Другая операция —
@@ -43,7 +43,7 @@ use sad_spirit\pg_builder\nodes\range\UpdateOrDeleteTarget;
 final readonly class DeleteEntityWriter implements PushExecutorInterface
 {
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     public function __construct(
         private PDO $pdo,

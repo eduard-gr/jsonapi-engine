@@ -5,25 +5,28 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Parser\Write\Fixture;
 
 use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * Ребёнок `RequiredStationResource` для RequiredTest (таблица `domains` примера): `name` обязателен при вставке —
  * правило действует и для ресурса из `included`.
  */
-final class RequiredPumpResource extends Resource
+#[ResourceAttribute('id', column: DomainsEntity::ID)]
+#[ResourceAttribute('name', column: DomainsEntity::DOMAIN_NAME, required: self::INSERT)]
+final class RequiredPumpResource extends AbstractResource
 {
-    public const string TYPE = 'pump';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'pump';
+    }
 
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-
-    public const string ID = 'id';
-    public const string NAME = 'name';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => DomainsEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::NAME => ['column' => DomainsEntity::DOMAIN_NAME, 'type' => self::STRING, 'required' => self::INSERT],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     public static function getModel(): string
     {

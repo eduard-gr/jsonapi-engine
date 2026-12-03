@@ -4,25 +4,29 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Test\Model\Fixture\Source\RatingsSource;
 
 /**
- * Ошибка описания для ForeignDataWriteTest: ресурс разрешает `INSERT` (`METHODS`), а его чужой источник
+ * Ошибка описания для ForeignDataWriteTest: ресурс разрешает `INSERT` (`getMethods()`), а его чужой источник
  * (`RatingsSource`) вставку не реализует. Планировщик записи обязан отказать при построении плана.
  */
-final class ReadOnlyScoreResource extends Resource
+#[ResourceAttribute('id', column: RatingsSource::CERTIFICATE_ID)]
+#[ResourceAttribute('score', column: RatingsSource::SCORE)]
+final class ReadOnlyScoreResource extends AbstractResource
 {
-    public const string TYPE = 'score';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'score';
+    }
 
-    public const int METHODS = self::INSERT;
-    public const string ID = 'id';
-    public const string SCORE = 'score';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => RatingsSource::CERTIFICATE_ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::SCORE => ['column' => RatingsSource::SCORE, 'type' => self::INT],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT;
+    }
 
     public static function getModel(): string
     {

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Parser\Write;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Вставить ресурс: корень POST или идентификатор `{type, lid}` с ресурсом в `included`.
@@ -16,7 +16,7 @@ use Ggs\JsonApiEngine\Resource;
 final readonly class InsertOperation extends WriteOperation
 {
     /**
-     * @param class-string<Resource>                 $resource      описание ресурса (по `type` документа)
+     * @param class-string<AbstractResource>                 $resource      описание ресурса (по `type` документа)
      * @param LocalIdentity|null                     $identity      `lid`; null — корень POST без `lid`
      * @param array<string, mixed>                   $attributes    присланные атрибуты: имя → значение
      * @param array<string, PersistentIdentity|null> $references    связи по внешнему ключу: имя → цель (только

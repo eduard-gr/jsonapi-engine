@@ -24,7 +24,7 @@ use Ggs\JsonApiEngine\Plan\Select\JoinNode;
 use Ggs\JsonApiEngine\Plan\Select\MergeNestJoinNode;
 use Ggs\JsonApiEngine\Plan\Select\ResourceNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Test\Plan\Select\Fixture\ForeignCertificateResource;
 use Ggs\JsonApiEngine\Test\Plan\Select\Fixture\ForeignGroupResource;
 use Ggs\JsonApiEngine\Test\Plan\Select\Fixture\ForeignGroupsSource;
@@ -207,7 +207,7 @@ final class ForeignDataPlanTest extends TestCase
     }
 
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @param array<string, mixed>   $query
      */
     private static function getPlan(string $resource, array $query): ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode
@@ -216,7 +216,7 @@ final class ForeignDataPlanTest extends TestCase
     }
 
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     private static function getResourceNode(string $resource): ResourceNode
     {

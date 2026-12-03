@@ -4,18 +4,18 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Plan\Select\Fixture;
 
+use Ggs\JsonApiEngine\Model\EntityAttribute;
+
 /**
  * Группы — чужой источник в роли родителя таблицы: сертификаты ссылаются на группу колонкой `provider_id`.
  */
 final class ForeignGroupsSource extends ForeignRowsSource
 {
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string NAME = 'name';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::NAME => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::STRING)]
+    public const string NAME = 'name';
 
     #[\Override]
     public static function getReadOrientation(): array

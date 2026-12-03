@@ -6,8 +6,9 @@ namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 
 use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use PDO;
 
 /**
@@ -15,22 +16,24 @@ use PDO;
  * запросом и запоминает вызов в `$calls` — только ради проверок теста. Домен из `$absent` метод считает уже
  * удалённым: строку не трогает и возвращает пустые ключи.
  */
-final class SelfDeletingDomainResource extends Resource implements DeleteInterface
+#[ResourceAttribute('id', column: DomainsEntity::ID)]
+#[ResourceAttribute('domain_name', column: DomainsEntity::DOMAIN_NAME)]
+final class SelfDeletingDomainResource extends AbstractResource implements DeleteInterface
 {
-    public const string TYPE = 'domain';
-
-    public const int METHODS = self::DELETE;
-
-    public const string ID = 'id';
-    public const string DOMAIN_NAME = 'domain_name';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => DomainsEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::DOMAIN_NAME => ['column' => DomainsEntity::DOMAIN_NAME, 'type' => self::STRING],
-    ];
-
     /** @var list<array{id: int, link: array<string, mixed>}> */
     public array $calls = [];
+
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'domain';
+    }
+
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::DELETE;
+    }
 
     /**
      * @param list<int> $absent id доменов, которые метод считает уже удалёнными

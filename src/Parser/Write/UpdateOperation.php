@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Parser\Write;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Изменить ресурс: корень PATCH или идентификатор `{type, id}` с ресурсом в `included`. id — `identity->id`: имя
@@ -16,7 +16,7 @@ use Ggs\JsonApiEngine\Resource;
 final readonly class UpdateOperation extends WriteOperation
 {
     /**
-     * @param class-string<Resource>                 $resource      описание ресурса (по `type` документа)
+     * @param class-string<AbstractResource>                 $resource      описание ресурса (по `type` документа)
      * @param array<string, mixed>                   $attributes    присланные атрибуты: имя → значение
      * @param array<string, PersistentIdentity|null> $references    связи по внешнему ключу: имя → цель (только
      *                                                              существующий ресурс), null — снять связь

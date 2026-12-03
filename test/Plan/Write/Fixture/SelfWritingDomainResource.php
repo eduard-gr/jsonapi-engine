@@ -8,9 +8,10 @@ use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
 
 /**
@@ -18,25 +19,27 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  * (маршрут планируется только между ресурсами над таблицами). В базу методы не пишут: каждый запоминает вызов в
  * `$calls` (только ради проверок теста) и возвращает ключи — у вставки id `NEW_ID`, у остальных id операции.
  */
-final class SelfWritingDomainResource extends Resource implements InsertInterface, UpdateInterface, DeleteInterface
+#[ResourceAttribute('id', column: DomainsEntity::ID)]
+#[ResourceAttribute('domain_name', column: DomainsEntity::DOMAIN_NAME)]
+final class SelfWritingDomainResource extends AbstractResource implements InsertInterface, UpdateInterface, DeleteInterface
 {
-    public const string TYPE = 'domain';
-
-    public const int METHODS = self::INSERT | self::UPDATE | self::DELETE;
-
-    public const string ID = 'id';
-    public const string DOMAIN_NAME = 'domain_name';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => DomainsEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::DOMAIN_NAME => ['column' => DomainsEntity::DOMAIN_NAME, 'type' => self::STRING],
-    ];
-
     /** id, который возвращает `insert()` */
     public const int NEW_ID = 900;
 
     /** @var list<array{method: string, link: array<string, mixed>}> */
     public array $calls = [];
+
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'domain';
+    }
+
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT | self::UPDATE | self::DELETE;
+    }
 
     public static function getModel(): string
     {

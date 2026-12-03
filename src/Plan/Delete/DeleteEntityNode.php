@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Delete;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Узел плана удаления: ресурс. Исполнитель — `Executor\Delete\DeleteEntityWriter`: удаляет строку главной
@@ -17,7 +17,7 @@ use Ggs\JsonApiEngine\Resource;
 final readonly class DeleteEntityNode
 {
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     public function __construct(
         public string $resource,

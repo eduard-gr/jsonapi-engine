@@ -7,7 +7,7 @@ namespace Ggs\JsonApiEngine\Model;
 /**
  * Значения метаданных, общие для источников и описаний поверх них: типы, ограничения и режимы.
  *
- * `DataSource` реализует интерфейс (с ним — `DatabaseEntitySource`; и `Resource`), поэтому в наследниках значения доступны как
+ * `DataSource` реализует интерфейс (с ним — `DatabaseEntitySource`; и `AbstractResource`), поэтому в наследниках значения доступны как
  * `self::INT`.
  */
 interface MetadataInterface
@@ -23,7 +23,7 @@ interface MetadataInterface
     public const string FOREIGN = 'foreign';
 
     /**
-     * Режим колонки или атрибута — битовая маска (`'mode' => self::READ | self::WRITE`), чтобы режимы можно было
+     * Режим колонки или атрибута — битовая маска (`mode: self::READ | self::WRITE` в `#[EntityAttribute]` колонки и в `#[ResourceAttribute]` атрибута), чтобы режимы можно было
      * сочетать и добавлять новые. Без ключа `mode` — `READ | WRITE`.
      *  - `READ` — значение отдаётся клиенту;
      *  - `WRITE` — клиент может прислать значение при вставке и изменении;

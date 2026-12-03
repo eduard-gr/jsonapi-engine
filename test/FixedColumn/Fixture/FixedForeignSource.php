@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\FixedColumn\Fixture;
 
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Model\ForeignDataSource;
 
 /**
@@ -11,11 +12,9 @@ use Ggs\JsonApiEngine\Model\ForeignDataSource;
  */
 final class FixedForeignSource extends ForeignDataSource
 {
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string KIND = 'kind';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::KIND => ['type' => self::INT, 'mode' => self::READ | self::FIXED],
-    ];
+    #[EntityAttribute(type: self::INT, mode: self::READ | self::FIXED)]
+    public const string KIND = 'kind';
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 
 use Ggs\JsonApiEngine\Model\DeleteForeignDataInterface;
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Model\ForeignDataSource;
 use Ggs\JsonApiEngine\Model\InsertForeignDataInterface;
 use Ggs\JsonApiEngine\Model\UpdateForeignDataInterface;
@@ -19,15 +20,14 @@ final class WritableNotesSource extends ForeignDataSource implements
     UpdateForeignDataInterface,
     DeleteForeignDataInterface
 {
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string CERTIFICATE_ID = 'certificate_id';
-    public const string TEXT = 'text';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CERTIFICATE_ID => ['type' => self::INT, 'nullable' => true],
-        self::TEXT => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::INT, nullable: true)]
+    public const string CERTIFICATE_ID = 'certificate_id';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string TEXT = 'text';
 
     /** @var array<int, array<string, mixed>> */
     public array $rows = [

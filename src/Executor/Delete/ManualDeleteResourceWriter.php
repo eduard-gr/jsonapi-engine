@@ -7,7 +7,7 @@ namespace Ggs\JsonApiEngine\Executor\Delete;
 use Ggs\JsonApiEngine\Executor\PushExecutorInterface;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
 use LogicException;
 
@@ -22,7 +22,7 @@ use LogicException;
  *
  * Потомков ресурса узел не трогает: их убирает метод или каскад базы.
  *
- * Ресурс — экземпляр (из контейнера зависимостей или созданный руками). Ресурс без `DELETE` в `METHODS` —
+ * Ресурс — экземпляр (из контейнера зависимостей или созданный руками). Ресурс без `DELETE` в `getMethods()` —
  * `LogicException` в конструкторе.
  *
  * Узел плана — `Plan\Delete\ManualDeleteResourceNode`: его ставит `Plan\Write\WritePlanner` для ресурса с
@@ -32,9 +32,9 @@ use LogicException;
 final readonly class ManualDeleteResourceWriter implements PushExecutorInterface
 {
     public function __construct(
-        private Resource&DeleteInterface $resource,
+        private AbstractResource&DeleteInterface $resource,
     ) {
-        if (!$resource::isMethodAllowed(Resource::DELETE)) {
+        if (!$resource::isMethodAllowed(AbstractResource::DELETE)) {
             throw new LogicException($resource::class . ' does not allow DELETE');
         }
     }

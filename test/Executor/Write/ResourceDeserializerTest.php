@@ -28,7 +28,7 @@ require_once __DIR__ . '/../../../example/db/connection.php';
 /**
  * Десериализация — строка «колонка модели → значение» из данных операции: по описанию ресурса
  * (`ResourceDeserializer`) и методом `deserialize()` ресурса (`ManualResourceDeserializer`, интерфейс
- * `DeserializeInterface`); выбор между ними в `WriterBuilder`; правила `Resource::validate()` для составного атрибута.
+ * `DeserializeInterface`); выбор между ними в `WriterBuilder`; правила `AbstractResource::validate()` для составного атрибута.
  */
 final class ResourceDeserializerTest extends TestCase
 {
@@ -41,11 +41,11 @@ final class ResourceDeserializerTest extends TestCase
         // только присланное: атрибут — в свою колонку, связь по внешнему ключу — id цели, null — NULL
         self::assertSame(
             ['code' => 'X-1', 'provider_id' => 3],
-            $deserializer->getRow(attributes: ['code' => 'X-1'], references: ['provider' => new PersistentIdentity(id: 3)], is_insert: false, id: 1, link: []),
+            $deserializer->getRow(attributes: ['code' => 'X-1'], references: ['provider' => new PersistentIdentity(id: 3)], link: [], id: 1),
         );
         self::assertSame(
             ['provider_id' => null],
-            $deserializer->getRow(attributes: [], references: ['provider' => null], is_insert: false, id: 1, link: []),
+            $deserializer->getRow(attributes: [], references: ['provider' => null], link: [], id: 1),
         );
     }
 
@@ -58,7 +58,7 @@ final class ResourceDeserializerTest extends TestCase
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('composite attribute validity can not be written without ' . DeserializeInterface::class);
-        $deserializer->getRow(attributes: ['validity' => ['from' => '2026-01-01', 'to' => '2026-12-31']], references: [], is_insert: false, id: 1, link: []);
+        $deserializer->getRow(attributes: ['validity' => ['from' => '2026-01-01', 'to' => '2026-12-31']], references: [], link: [], id: 1);
     }
 
     /**
@@ -81,7 +81,7 @@ final class ResourceDeserializerTest extends TestCase
         );
 
         try {
-            $deserializer->getRow(attributes: ['price' => 'abc'], references: [], is_insert: false, id: 1, link: []);
+            $deserializer->getRow(attributes: ['price' => 'abc'], references: [], link: [], id: 1);
             self::fail('InvalidAttributeException expected');
         } catch (InvalidAttributeException $exception) {
             self::assertSame('price', $exception->attribute);
@@ -98,7 +98,7 @@ final class ResourceDeserializerTest extends TestCase
         $pdo = getPDO();
         $root = new WriteDocumentParser()->update(
             document: ['data' => [
-                'type' => PricedCertificateResource::TYPE,
+                'type' => PricedCertificateResource::getType(),
                 'id' => '1',
                 'attributes' => ['price' => 'abc'],
             ]],
@@ -142,17 +142,16 @@ final class ResourceDeserializerTest extends TestCase
             $deserializer->getRow(
                 attributes: ['code' => 'P-1', 'price' => ['amount' => '15.50', 'currency' => 'EUR']],
                 references: [],
-                is_insert: false,
-                id: 1,
                 link: [],
+                id: 1,
             ),
         );
         // не прислано — в строке нет
-        self::assertSame([], $deserializer->getRow(attributes: [], references: [], is_insert: false, id: 1, link: []));
+        self::assertSame([], $deserializer->getRow(attributes: [], references: [], link: [], id: 1));
         // контекст операции доходит до метода: значение по умолчанию — только при вставке
         self::assertSame(
             ['currency' => 'RUB', 'code' => 'P-2'],
-            $deserializer->getRow(attributes: ['code' => 'P-2'], references: [], is_insert: true, id: null, link: []),
+            $deserializer->getRow(attributes: ['code' => 'P-2'], references: [], link: [], id: null),
         );
     }
 
@@ -173,7 +172,7 @@ final class ResourceDeserializerTest extends TestCase
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('deserialize() returned no_such_column');
-        $deserializer->getRow(attributes: ['code' => 'X'], references: [], is_insert: false, id: 1, link: []);
+        $deserializer->getRow(attributes: ['code' => 'X'], references: [], link: [], id: 1);
     }
 
     /**
@@ -185,7 +184,7 @@ final class ResourceDeserializerTest extends TestCase
         $pdo = getPDO();
         $root = new WriteDocumentParser()->update(
             document: ['data' => [
-                'type' => PricedCertificateResource::TYPE,
+                'type' => PricedCertificateResource::getType(),
                 'id' => '1',
                 'attributes' => ['price' => ['amount' => '777.00', 'currency' => 'EUR']],
             ]],
@@ -229,7 +228,7 @@ final class ResourceDeserializerTest extends TestCase
         } catch (LogicException $exception) {
             // без SerializeInterface составной атрибут не прочитать, без DeserializeInterface и без mode READ — не записать
             self::assertStringContainsString('attribute validity: composite attribute requires ' . SerializeInterface::class, $exception->getMessage());
-            self::assertStringContainsString("attribute validity: composite attribute can not be written, declare 'mode' => self::READ", $exception->getMessage());
+            self::assertStringContainsString("attribute validity: composite attribute can not be written, declare mode: self::READ", $exception->getMessage());
         }
     }
 

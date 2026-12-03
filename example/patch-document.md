@@ -143,7 +143,7 @@ flowchart LR
 ### 3.3. Обход корня
 
 Корень существует, поэтому его операция — `UpdateOperation`. Проверяется, что ресурс можно изменять (`PATCH` в
-`Resource::METHODS`, иначе 403), затем атрибуты и связи.
+`AbstractResource::getMethods()`, иначе 403), затем атрибуты и связи.
 
 **Атрибуты.** Каждый должен быть известен, не быть первичным ключом и не быть только для чтения; `null` допустим только
 у атрибута с `nullable`. `recipient_name: null` проходит (`nullable`), `buyer_email: null` дал бы 400.
@@ -158,7 +158,7 @@ flowchart LR
 | `null` | удалить текущую | |
 
 Ссылка `delivery:lid:del1` найдена в индексе и помечена использованной. Замена удаляет текущую доставку, поэтому
-проверяется `DELETE` в `METHODS` у `DeliveryResource`; новый ресурс разбирается рекурсивно в `InsertOperation` (проверяется
+проверяется `DELETE` в `getMethods()` у `DeliveryResource`; новый ресурс разбирается рекурсивно в `InsertOperation` (проверяется
 `POST`). Связь получает `replace: true`.
 
 **Связь `domains`** — один ко многим, владение. Сначала парсер смотрит, есть ли в списке хоть одна пометка `meta.op`.
@@ -640,7 +640,7 @@ select id from domains where id = :key_id and certificate_id = :link_certificate
 План отличается в двух местах. Под узлом связи `domains` появляется `EntityReplaceNode (domains)` — он и выполняет
 `DELETE`. У места `domains` одна ветвь — `keep` (`KeepEntityNode` → `KeepEntityWriter`): домены только ищутся,
 по одному `SELECT` главной таблицы, поддерева таблиц изменения у ветви нет. Парсер заранее требует
-`DELETE` в `METHODS` у `DomainResource`, даже если удалять в итоге нечего.
+`DELETE` в `getMethods()` у `DomainResource`, даже если удалять в итоге нечего.
 
 ### 7.2. Значения не изменились
 
@@ -712,7 +712,7 @@ delete from domains where id = :key_id and certificate_id = :link_certificate_id
 
 Ресурс может заменить запись движка своим методом, который вызывает код приложения (UseCase). Признак — интерфейс
 ресурса: `Resource\InsertInterface` (`insert()`), `Resource\UpdateInterface` (`update()`),
-`Resource\DeleteInterface` (`delete()`). Разрешения это не даёт: бит в `METHODS` нужен по-прежнему.
+`Resource\DeleteInterface` (`delete()`). Разрешения это не даёт: бит в `getMethods()` нужен по-прежнему.
 
 Разбор не меняется. Меняется план: планировщик смотрит на класс ресурса и в ветвь места ставит лист вместо узла
 движка. Под листом нет ни строки, ни таблиц:
@@ -773,8 +773,8 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 | когда | статус | примеры |
 |---|---|---|
 | разбор, до первого запроса | 400 | документ не объект (тело `"text"`, `2`, `null`; указатель `""`); неизвестный атрибут или связь; `null` у атрибута без `nullable`; значение атрибута — список или объект; кривая пометка `meta`; лишний или дважды использованный ресурс в `included` |
-| разбор | 400 | не прислан обязательный атрибут или связь ресурса для его операции (`required` — маска `Resource::INSERT`/`UPDATE`), либо обязательная связь пуста; указатель — на `attributes`/`relationships` ресурса |
-| разбор | 403 | в `METHODS` ресурса нет метода (`INSERT` / `UPDATE` / `DELETE`) для запрошенной операции; `id` у корня POST (клиентские id не поддерживаются) |
+| разбор | 400 | не прислан обязательный атрибут или связь ресурса для его операции (`required` — маска `AbstractResource::INSERT`/`UPDATE`), либо обязательная связь пуста; указатель — на `attributes`/`relationships` ресурса |
+| разбор | 403 | в `getMethods()` ресурса нет метода (`INSERT` / `UPDATE` / `DELETE`) для запрошенной операции; `id` у корня POST (клиентские id не поддерживаются) |
 | разбор | 409 | `data.type` или `data.id` не совпали с маршрутом |
 | разбор | 404 | `PATCH` или `DELETE` с id не в канонической записи (не из цифр, ведущие нули, больше `PHP_INT_MAX`): такого ресурса быть не может (`Parser\ResourceNotFoundException`) |
 | выполнение | 404 | ресурса нет; ребёнок принадлежит другому родителю; родителя из вложенного маршрута нет |
@@ -838,13 +838,13 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 | план | `Plan\Insert`, `Update`, `Delete` | `ManualInsertResourceNode`, `ManualUpdateResourceNode`, `ManualDeleteResourceNode` | запись методом ресурса (`Resource\InsertInterface`, `UpdateInterface`, `DeleteInterface`): лист в ветви `add`, `update` или `remove` вместо узла движка, таблиц под ним нет; при полной замене связи на ресурс с `DeleteInterface` — `EntityManualReplaceNode` вместо `EntityReplaceNode`: неназванных детей удаляет метод ресурса по одному |
 | план | `Plan\Update` | `UpdatePlanner`, `UpdateResourceNode`, `UpdateEntityJoinNode`, `UpdateOptionalEntityNode`, `UpdateEntityNode` | изменение ресурса и его таблиц; `getEntities()` — дерево таблиц по `getModel()` |
 | план | `Plan\Delete` | `DeleteEntityNode` | удаление ресурса |
-| описание | `Resource` | `InsertInterface`, `UpdateInterface`, `DeleteInterface` | ресурс пишет себя сам: метод вместо записи движка (раздел 7.5) |
-| описание | `Resource` | `required` у атрибута и связи | маска `INSERT`/`UPDATE`: что клиент обязан прислать; проверяет парсер |
+| описание | `AbstractResource` | `InsertInterface`, `UpdateInterface`, `DeleteInterface` | ресурс пишет себя сам: метод вместо записи движка (раздел 7.5) |
+| описание | `AbstractResource` | `required` у атрибута и связи | маска `INSERT`/`UPDATE`: что клиент обязан прислать; проверяет парсер |
 | сборка | `Executor\Write` | `WriterBuilder` | план → исполнители |
 | выполнение | `Executor` | `PushExecutorInterface`, `EntityWriterInterface` | контракты уровня ресурсов и уровня таблиц |
 | выполнение | `Executor\Write`, `Insert`, `Update`, `Delete` | одноимённые `…Writer` | см. таблицу в разделе 5 |
 | выполнение | `Executor\Write` | `ResourceDeserializer`, `StatementRunner` | строка ресурса из данных операции; выполнение запроса pg_builder с логом |
 | ошибки | `Parser`, `Executor\Write` | `InvalidDocumentException`, `WriteNotFoundException`, `WriteInvalidAttributeException`, `WriteConstraintException` | 400/403/409 разбора с указателем; 404 выполнения с ресурсом в `meta`; 400 выполнения — отказ метода ресурса; 404/409/400 выполнения — нарушение ограничения базы (внешний ключ, уникальность, `NOT NULL`) |
-| методы записи | `Resource` | `METHODS` (`INSERT`, `UPDATE`, `DELETE`), `isMethodAllowed()` | битовая маска на классе ресурса, проверяет парсер |
+| методы записи | `AbstractResource` | `getMethods()` (`INSERT`, `UPDATE`, `DELETE`), `isMethodAllowed()` | битовая маска на классе ресурса, проверяет парсер |
 
 POST и DELETE идут по тому же конвейеру: POST — корни `InsertOperation`, DELETE — корень `DeleteOperation`.

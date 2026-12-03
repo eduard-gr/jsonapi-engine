@@ -149,7 +149,7 @@ final class AncestorChainTest extends TestCase
         }
         $included = [];
         foreach ($document['included'] as $resource) {
-            if ($resource['type'] === DomainResource::TYPE) {
+            if ($resource['type'] === DomainResource::getType()) {
                 $included[] = $resource['id'];
             }
         }
@@ -169,7 +169,7 @@ final class AncestorChainTest extends TestCase
     public function testBranchInsideRowUsesKeyOfOneToOneResource(): void
     {
         $plan = (new BuildSqlPass())(plan: new EntityScanNodeDraft(input: new EntitySharedJoinNode(
-            name: CertificateResource::DELIVERY,
+            name: 'delivery',
             relation: ['id', 'certificate_id'],
             outer: new ResourceNode(
                 resource: CertificateResource::class,

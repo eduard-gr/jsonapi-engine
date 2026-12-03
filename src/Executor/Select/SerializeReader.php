@@ -8,7 +8,7 @@ use Generator;
 use Ggs\JsonApiEngine\Document\ResourceRecord;
 use Ggs\JsonApiEngine\Executor\PullExecutorInterface;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 
 /**
@@ -28,14 +28,14 @@ use Ggs\JsonApiEngine\Resource\SerializeInterface;
  *  - атрибуты fields в их порядке: единственная колонка атрибута, приведённая по type (int, float, string, bool;
  *    date и datetime — как есть). NULL остаётся null. Своего формата у отдельного атрибута нет, составной атрибут
  *    (несколько колонок) так не собрать — LogicException в конструкторе: такому ресурсу нужен Resource\SerializeInterface;
- *  - связи по внешнему ключу из fields (Resource::getForeignRelationship(), certificate.provider) — из своей
+ *  - связи по внешнему ключу из fields (AbstractResource::getForeignRelationship(), certificate.provider) — из своей
  *    строки: {id, type} цели или data: null при NULL во внешнем ключе;
  *  - keys ResourceRecord — ключи соединений (колонки модели), целыми; NULL пропускается, и getKey() на нём
  *    бросит исключение. Ключ — первичный ключ с именем id не пишется: его даёт getKey('id').
  *
  * Ресурс — экземпляр: его создаёт контейнер зависимостей приложения вместе с зависимостями конструктора
  * (ReaderBuilder берёт его по имени класса), узел получает готовый объект. Этот узел читает только описание
- * (TYPE, ATTRIBUTES, связи, модель), статически; метод экземпляра (`serialize()`) вызывает ManualSerializeReader.
+ * (`getType()`, `getAttributes()`, связи, модель), статически; метод экземпляра (`serialize()`) вызывает ManualSerializeReader.
  *
  * Ручная сериализация — отдельный узел-наследник `ManualSerializeReader`: ресурс, реализующий
  * `Resource\SerializeInterface`, собирает себя сам. Какой из двух узлов поставить, решает тот, кто строит дерево:
@@ -81,14 +81,14 @@ class SerializeReader implements PullExecutorInterface
 
     /**
      * @param PullExecutorInterface $source Строки источника (ассоциативные массивы): EntityScanReader или EntitySharedWindowReader
-     * @param Resource $resource Ресурс: объект из контейнера зависимостей (в ручных деревьях — созданный руками)
+     * @param AbstractResource $resource Ресурс: объект из контейнера зависимостей (в ручных деревьях — созданный руками)
      * @param array $columns Запись EntityScanNode::columns этого ресурса (алиас, колонки, fields, ключи)
      * @psalm-param RowResource $columns
      * @throws \LogicException если запись относится к другому ресурсу или в ней нет нужной колонки
      */
     public function __construct(
         private PullExecutorInterface $source,
-        protected Resource $resource,
+        protected AbstractResource $resource,
         array $columns,
     ) {
         $this->prepareKeys(columns: $columns);
@@ -175,13 +175,13 @@ class SerializeReader implements PullExecutorInterface
             if ($foreign !== null) {
                 $this->foreign[$name] = [
                     'column' => $this->getRowColumn(columns: $columns, name: $foreign->relation[0]),
-                    'type' => $foreign->resource::TYPE,
+                    'type' => $foreign->resource::getType(),
                 ];
                 continue;
             }
             $model_columns = $resource::getAttributeColumns($name);
             // По описанию собирается только атрибут из одной колонки (составной без SerializeInterface не пройдёт
-            // Resource::validate())
+            // AbstractResource::validate())
             if (\count($model_columns) !== 1) {
                 throw new \LogicException("{$resource}: composite attribute {$name} requires " . SerializeInterface::class);
             }
@@ -254,7 +254,7 @@ class SerializeReader implements PullExecutorInterface
 
         return new ResourceRecord(
             id: (int) $id,
-            type: $this->resource::TYPE,
+            type: $this->resource::getType(),
             attributes: $attributes,
             relationships: $relationships,
             keys: $this->getKeys(row: $row),
@@ -271,10 +271,10 @@ class SerializeReader implements PullExecutorInterface
         }
 
         return match ($type) {
-            Resource::INT => (int) $value,
-            Resource::FLOAT => (float) $value,
-            Resource::STRING => (string) $value,
-            Resource::BOOL => (bool) $value,
+            AbstractResource::INT => (int) $value,
+            AbstractResource::FLOAT => (float) $value,
+            AbstractResource::STRING => (string) $value,
+            AbstractResource::BOOL => (bool) $value,
             default => $value,
         };
     }

@@ -9,7 +9,7 @@ use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\Relationship;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Этап 1: разбирает параметры запроса JSON:API по корневому ресурсу endpoint'а и строит дерево запроса.
@@ -35,7 +35,7 @@ use Ggs\JsonApiEngine\Resource;
  * @psalm-type TreeFilter = array{attribute: string, operator: string, value: mixed}
  * @psalm-type TreeSort = array{attribute: string, descending: bool, position: int}
  * @psalm-type TreeResource = array{
- *     resource: class-string<Resource>,
+ *     resource: class-string<AbstractResource>,
  *     fields: list<string>,
  *     filters: list<TreeFilter>,
  *     sort: list<TreeSort>,
@@ -53,7 +53,7 @@ final class QueryParser
     private const array PARAMETERS = ['include', 'fields', 'filter', 'sort'];
 
     /**
-     * @param class-string<Resource> $resource корневой ресурс endpoint'а
+     * @param class-string<AbstractResource> $resource корневой ресурс endpoint'а
      * @param array<string, mixed>   $query    параметры запроса в виде, в котором их разбирает PHP (`$_GET`)
      *
      * @return TreeResource корень дерева
@@ -69,7 +69,7 @@ final class QueryParser
         }
 
         $tree = self::resource($resource);
-        /** @var array<string, class-string<Resource>> $resources путь узла → его ресурс */
+        /** @var array<string, class-string<AbstractResource>> $resources путь узла → его ресурс */
         $resources = ['' => $resource];
 
         // цикл — ошибка, только если все связи путей существуют: неизвестная связь важнее
@@ -132,7 +132,7 @@ final class QueryParser
     /**
      * Узел ресурса до разбора `fields`, `filter` и `sort`: все публичные атрибуты ресурса.
      *
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @return TreeResource
      */
     private static function resource(string $resource): array
@@ -216,7 +216,7 @@ final class QueryParser
      * Разрешены атрибуты, у которых ресурс объявил `filter`, и только объявленные операторы.
      *
      * @param TreeResource                          $tree
-     * @param array<string, class-string<Resource>> $resources путь узла → его ресурс
+     * @param array<string, class-string<AbstractResource>> $resources путь узла → его ресурс
      */
     private function applyFilters(array &$tree, array $resources, mixed $filters): void
     {
@@ -274,7 +274,7 @@ final class QueryParser
      * `position` — его место в параметре запроса, общий порядок полей разных ресурсов.
      *
      * @param TreeResource                          $tree
-     * @param array<string, class-string<Resource>> $resources путь узла → его ресурс
+     * @param array<string, class-string<AbstractResource>> $resources путь узла → его ресурс
      */
     private function applySort(array &$tree, array $resources, mixed $sort): void
     {
@@ -370,16 +370,16 @@ final class QueryParser
         }
 
         $converted = match ($type) {
-            Resource::INT => preg_match('/^-?\d+$/', $value) === 1 ? (int) $value : null,
-            Resource::FLOAT => is_numeric($value) ? (float) $value : null,
-            Resource::BOOL => match ($value) {
+            AbstractResource::INT => preg_match('/^-?\d+$/', $value) === 1 ? (int) $value : null,
+            AbstractResource::FLOAT => is_numeric($value) ? (float) $value : null,
+            AbstractResource::BOOL => match ($value) {
                 'true', '1' => true,
                 'false', '0' => false,
                 default => null,
             },
-            Resource::STRING => $value,
-            Resource::DATE => $this->date($value),
-            Resource::DATETIME => $this->dateTime($value),
+            AbstractResource::STRING => $value,
+            AbstractResource::DATE => $this->date($value),
+            AbstractResource::DATETIME => $this->dateTime($value),
         };
         if ($converted === null) {
             throw new InvalidQueryException("{$parameter}: value {$value} is not a valid {$type}", $parameter);

@@ -5,24 +5,26 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Parser\Fixture;
 
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
  * Ошибка описания: первичный ключ объявлен `OPTIONAL`, хотя `id` отдаётся всегда.
  */
-final class OptionalPrimaryResource extends Resource
+#[ResourceAttribute('id', column: CertificatesEntity::ID, mode: self::READ | self::OPTIONAL)]
+final class OptionalPrimaryResource extends AbstractResource
 {
-    public const string TYPE = 'optional-primary';
-    public const string ID = 'id';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'optional-primary';
+    }
 
-    public const array ATTRIBUTES = [
-        self::ID => [
-            'column' => CertificatesEntity::ID,
-            'type' => self::INT,
-            'constraint' => self::PRIMARY,
-            'mode' => self::READ | self::OPTIONAL,
-        ],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return 0;
+    }
 
     public static function getModel(): string
     {

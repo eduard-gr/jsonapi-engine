@@ -23,7 +23,7 @@ use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingDomainResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingWithoutDeleteResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDomainedCertificateResource;
@@ -47,7 +47,7 @@ require_once __DIR__ . '/../../../example/db/connection.php';
  * под обычным родителем получают колонку связи; полная замена связи на ресурс с `DeleteInterface` — узел
  * `EntityManualReplaceNode`: неназванных детей удаляет метод ресурса, по одному (над чужим источником — отказ);
  * вложенный маршрут — колонка связи с id родителя доходит до методов, а без родителя метод не вызывается;
- * интерфейс без своего бита в `METHODS` — ошибка `Resource::validate()`.
+ * интерфейс без своего бита в `getMethods()` — ошибка `AbstractResource::validate()`.
  * Вставка методом ресурса — `ManualInsertTest`.
  */
 final class ManualWriteTest extends TestCase
@@ -321,7 +321,7 @@ final class ManualWriteTest extends TestCase
     /**
      * Интерфейс своей записи без разрешённого метода: метод ресурса есть, а парсер до него не допустит.
      *
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     #[DataProvider('getResourcesWithoutMethodBit')]
     public function testInterfaceRequiresItsMethodBit(string $resource, string $message): void
@@ -332,18 +332,18 @@ final class ManualWriteTest extends TestCase
     }
 
     /**
-     * @return array<string, array{class-string<Resource>, string}>
+     * @return array<string, array{class-string<AbstractResource>, string}>
      */
     public static function getResourcesWithoutMethodBit(): array
     {
         return [
             'UpdateInterface without PATCH' => [
                 SelfUpdatingWithoutPatchResource::class,
-                'UpdateInterface requires UPDATE in METHODS',
+                'UpdateInterface requires UPDATE in getMethods()',
             ],
             'DeleteInterface without DELETE' => [
                 SelfDeletingWithoutDeleteResource::class,
-                'DeleteInterface requires DELETE in METHODS',
+                'DeleteInterface requires DELETE in getMethods()',
             ],
         ];
     }
@@ -395,7 +395,7 @@ final class ManualWriteTest extends TestCase
             resource: SelfWritingDomainResource::class,
             roots: $roots,
             parent: SelfRoutedCertificateResource::class,
-            relationship: SelfRoutedCertificateResource::DOMAINS,
+            relationship: 'domains',
         );
     }
 
@@ -483,7 +483,7 @@ final class ManualWriteTest extends TestCase
     }
 
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      * @param list<WriteOperation>   $roots
      */
     private static function getWriter(SelfWritingNoteResource $note, string $resource, array $roots): WriteRootWriter

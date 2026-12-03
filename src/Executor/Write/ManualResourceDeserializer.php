@@ -5,26 +5,26 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Executor\Write;
 
 use Ggs\JsonApiEngine\Model\ModelTree;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 use LogicException;
 
 /**
  * Ручная десериализация: строку ресурса из данных операции собирает метод `deserialize()` самого ресурса. Наследник
- * `ResourceDeserializer`: тот раскладывает атрибуты по описанию (`ATTRIBUTES`), этот отдаёт данные ресурсу.
+ * `ResourceDeserializer`: тот раскладывает атрибуты по описанию (`getAttributes()`), этот отдаёт данные ресурсу.
  * Зеркало `Executor\Select\ManualSerializeReader`.
  *
- * Поток: присланные атрибуты и связи по внешнему ключу + контекст операции (вставка или изменение, id ресурса,
- * колонки связи с родителем) → `deserialize($attributes, $references, $is_insert, $id, $link)` на экземпляре
- * ресурса → строка «колонка модели → значение».
+ * Поток: присланные атрибуты и связи по внешнему ключу + контекст операции (колонки связи с родителем, id ресурса
+ * — у создаваемого `null`) → `deserialize($attributes, $references, $link, $id)` на экземпляре ресурса → строка
+ * «колонка модели → значение».
  *
  * Когда ставится: ресурс реализует `Resource\DeserializeInterface`. `WriterBuilder` проверяет это по классу ресурса из
  * плана и даёт писателям ресурса этот класс вместо `ResourceDeserializer`; дерево, собранное руками, выбирает само.
  * Ресурс без интерфейса — LogicException в конструкторе.
  *
  * Общая раскладка для такого ресурса не выполняется вовсе: все присланные атрибуты и связи по внешнему ключу —
- * на методе, в том числе обычные. Так записывается составной атрибут (`columns`).
+ * на методе, в том числе обычные. Так записывается составной атрибут (список колонок в `column`).
  *
  * Проверка результата: каждая колонка строки должна быть колонкой модели ресурса, иначе LogicException — писатели
  * таблиц берут из строки только свои колонки, и лишняя пропала бы молча.
@@ -42,7 +42,7 @@ final readonly class ManualResourceDeserializer extends ResourceDeserializer
     /**
      * @throws LogicException если ресурс не реализует `DeserializeInterface`
      */
-    public function __construct(Resource $resource)
+    public function __construct(AbstractResource $resource)
     {
         if (!$resource instanceof DeserializeInterface) {
             throw new LogicException(
@@ -63,9 +63,9 @@ final readonly class ManualResourceDeserializer extends ResourceDeserializer
      * @throws InvalidAttributeException если ресурс не принял присланное значение (наверху — 400)
      */
     #[\Override]
-    public function getRow(array $attributes, array $references, bool $is_insert, ?int $id, array $link): array
+    public function getRow(array $attributes, array $references, array $link, ?int $id): array
     {
-        $row = $this->manual->deserialize($attributes, $references, $is_insert, $id, $link);
+        $row = $this->manual->deserialize($attributes, $references, $link, $id);
         $class = $this->resource::class;
         $tree = ModelTree::of($class);
         foreach (array_keys($row) as $column) {

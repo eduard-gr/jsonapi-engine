@@ -14,9 +14,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Обязательные атрибуты и связи (`required` — маска `Resource::INSERT` и `Resource::UPDATE`): `WriteDocumentParser`
+ * Обязательные атрибуты и связи (`required` — маска `AbstractResource::INSERT` и `AbstractResource::UPDATE`): `WriteDocumentParser`
  * отклоняет неполный документ до первого запроса (400 с указателем), правило действует по операции ресурса — у
- * нового и у изменяемого своё, — в том числе для ресурса из `included`; ошибки описания ловит `Resource::validate()`.
+ * нового и у изменяемого своё, — в том числе для ресурса из `included`; ошибки описания ловит `AbstractResource::validate()`.
  */
 final class RequiredTest extends TestCase
 {
@@ -175,7 +175,7 @@ final class RequiredTest extends TestCase
                 'attribute id: PRIMARY attribute can not be required',
                 'attribute code: a required attribute must have WRITE',
                 'attribute status: required must be a mask of INSERT and UPDATE',
-                'attribute currency: required names a method that METHODS does not allow',
+                'attribute currency: required names a method that getMethods() does not allow',
                 'relationship provider: required must be a mask of INSERT and UPDATE',
             ] as $error) {
                 self::assertStringContainsString($error, $exception->getMessage());

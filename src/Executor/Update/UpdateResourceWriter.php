@@ -9,7 +9,7 @@ use Ggs\JsonApiEngine\Executor\EntityWriterInterface;
 use Ggs\JsonApiEngine\Executor\Write\ResourceDeserializer;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use LogicException;
 
 /**
@@ -38,7 +38,7 @@ use LogicException;
 final readonly class UpdateResourceWriter implements PushExecutorInterface
 {
     public function __construct(
-        private Resource $resource,
+        private AbstractResource $resource,
         private ResourceDeserializer $deserializer,
         private EntityWriterInterface $input,
     ) {}
@@ -54,9 +54,8 @@ final readonly class UpdateResourceWriter implements PushExecutorInterface
         $row = $this->deserializer->getRow(
             attributes: $operation->attributes,
             references: $operation->references,
-            is_insert: false,
-            id: $id,
             link: $link,
+            id: $id,
         );
 
         return $this->input->push($row, [...$link, $primary => $id]);

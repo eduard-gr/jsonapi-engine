@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Example\Entity;
 
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 
 /**
  * Таблица `domain_configs`: настройки домена, 1:1 с `domains`.
@@ -16,17 +17,18 @@ final class DomainConfigsEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'domain_configs';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string DOMAIN_ID = 'domain_id';
-    public const string AUTO_RENEW = 'auto_renew';
-    public const string DNS_PROVIDER = 'dns_provider';
-    public const string SSL_REDIRECT_ENABLED = 'ssl_redirect_enabled';
-    public const string CUSTOM_NGINX_CONFIG = 'custom_nginx_config';
 
-    public const array COLUMNS = [
-        self::DOMAIN_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::AUTO_RENEW => ['type' => self::BOOL],
-        self::DNS_PROVIDER => ['type' => self::STRING, 'nullable' => true],
-        self::SSL_REDIRECT_ENABLED => ['type' => self::BOOL, 'nullable' => true],
-        self::CUSTOM_NGINX_CONFIG => ['type' => self::STRING, 'nullable' => true],
-    ];
+    #[EntityAttribute(type: self::BOOL)]
+    public const string AUTO_RENEW = 'auto_renew';
+
+    #[EntityAttribute(type: self::STRING, nullable: true)]
+    public const string DNS_PROVIDER = 'dns_provider';
+
+    #[EntityAttribute(type: self::BOOL, nullable: true)]
+    public const string SSL_REDIRECT_ENABLED = 'ssl_redirect_enabled';
+
+    #[EntityAttribute(type: self::STRING, nullable: true)]
+    public const string CUSTOM_NGINX_CONFIG = 'custom_nginx_config';
 }

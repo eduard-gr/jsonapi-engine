@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Parser\Write;
 
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Операция над одним ресурсом: узел дерева, которое выдаёт разбор (`WriteDocumentParser`). Вид операции — класс:
@@ -17,7 +17,7 @@ use Ggs\JsonApiEngine\Resource;
 abstract readonly class WriteOperation
 {
     /**
-     * @param class-string<Resource> $resource
+     * @param class-string<AbstractResource> $resource
      */
     public function __construct(
         public string $resource,

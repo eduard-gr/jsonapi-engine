@@ -25,7 +25,7 @@ declare(strict_types=1);
  *
  * Что остаётся движку:
  *  - разбор документа (`WriteDocumentParser`): форма, типы ресурсов, известные атрибуты и связи, `lid` и `included`
- *    (каждый ресурс использован ровно один раз), разрешения (`METHODS`) и полнота (`required`) — у каждого ресурса
+ *    (каждый ресурс использован ровно один раз), разрешения (`getMethods()`) и полнота (`required`) — у каждого ресурса
  *    агрегата, до первого запроса и до вызова UseCase. Ресурсы частей агрегата нужны как описания: своей записи у
  *    них нет;
  *  - превращение отказа UseCase в ошибку JSON:API (400) и ключи корня для ответа.
@@ -52,15 +52,17 @@ use Ggs\JsonApiEngine\Executor\Write\WriteInvalidAttributeException;
 use Ggs\JsonApiEngine\Executor\Write\WriteOperationWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
+use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
-use Ggs\JsonApiEngine\Resource;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
+use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use PDO;
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -257,79 +259,76 @@ final class StationsEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'stations';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string NAME = 'name';
-    public const string CODE = 'code';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::NAME => ['type' => self::STRING],
-        self::CODE => ['type' => self::STRING, 'unique' => true],
-    ];
+    #[EntityAttribute(type: self::STRING)]
+    public const string NAME = 'name';
+
+    #[EntityAttribute(type: self::STRING, unique: true)]
+    public const string CODE = 'code';
 }
 
 final class StationAddressesEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'station_addresses';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string STATION_ID = 'station_id';
-    public const string CITY = 'city';
 
-    public const array COLUMNS = [
-        self::STATION_ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CITY => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::STRING)]
+    public const string CITY = 'city';
 }
 
 final class TanksEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'tanks';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string STATION_ID = 'station_id';
-    public const string NUMBER = 'number';
-    public const string FUEL_TYPE = 'fuel_type';
-    public const string CAPACITY = 'capacity';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::STATION_ID => ['type' => self::INT, 'constraint' => self::FOREIGN, 'references' => StationsEntity::class],
-        self::NUMBER => ['type' => self::INT],
-        self::FUEL_TYPE => ['type' => self::STRING],
-        self::CAPACITY => ['type' => self::INT],
-    ];
+    #[EntityAttribute(type: self::INT, constraint: self::FOREIGN, references: StationsEntity::class)]
+    public const string STATION_ID = 'station_id';
+
+    #[EntityAttribute(type: self::INT)]
+    public const string NUMBER = 'number';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string FUEL_TYPE = 'fuel_type';
+
+    #[EntityAttribute(type: self::INT)]
+    public const string CAPACITY = 'capacity';
 }
 
 final class PumpsEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'pumps';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string STATION_ID = 'station_id';
-    public const string NUMBER = 'number';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::STATION_ID => ['type' => self::INT, 'constraint' => self::FOREIGN, 'references' => StationsEntity::class],
-        self::NUMBER => ['type' => self::INT],
-    ];
+    #[EntityAttribute(type: self::INT, constraint: self::FOREIGN, references: StationsEntity::class)]
+    public const string STATION_ID = 'station_id';
+
+    #[EntityAttribute(type: self::INT)]
+    public const string NUMBER = 'number';
 }
 
 final class NozzlesEntity extends DatabaseEntitySource
 {
     public const string TABLE = 'nozzles';
 
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
-    public const string PUMP_ID = 'pump_id';
-    public const string TANK_ID = 'tank_id';
-    public const string FUEL_TYPE = 'fuel_type';
 
-    public const array COLUMNS = [
-        self::ID => ['type' => self::INT, 'constraint' => self::PRIMARY],
-        self::PUMP_ID => ['type' => self::INT, 'constraint' => self::FOREIGN, 'references' => PumpsEntity::class],
-        self::TANK_ID => ['type' => self::INT, 'constraint' => self::FOREIGN, 'references' => TanksEntity::class],
-        self::FUEL_TYPE => ['type' => self::STRING],
-    ];
+    #[EntityAttribute(type: self::INT, constraint: self::FOREIGN, references: PumpsEntity::class)]
+    public const string PUMP_ID = 'pump_id';
+
+    #[EntityAttribute(type: self::INT, constraint: self::FOREIGN, references: TanksEntity::class)]
+    public const string TANK_ID = 'tank_id';
+
+    #[EntityAttribute(type: self::STRING)]
+    public const string FUEL_TYPE = 'fuel_type';
 }
 
 /**
@@ -337,24 +336,22 @@ final class NozzlesEntity extends DatabaseEntitySource
  * `StationDraft` и вызывает один UseCase. Полноту документа (обязательные атрибуты и связи) объявляет описание —
  * её до вызова метода проверяет парсер.
  */
-final class StationResource extends Resource implements InsertAggregateInterface
+#[ResourceAttribute('id', column: StationsEntity::ID)]
+#[ResourceAttribute('name', column: StationsEntity::NAME, required: self::INSERT)]
+#[ResourceAttribute('code', column: StationsEntity::CODE, required: self::INSERT)]
+final class StationResource extends AbstractResource implements InsertAggregateInterface
 {
-    public const string TYPE = 'station';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'station';
+    }
 
-    public const int METHODS = self::INSERT;
-
-    public const string ID = 'id';
-    public const string NAME = 'name';
-    public const string CODE = 'code';
-    public const string ADDRESS = 'address';
-    public const string TANKS = 'tanks';
-    public const string PUMPS = 'pumps';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => StationsEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::NAME => ['column' => StationsEntity::NAME, 'type' => self::STRING, 'required' => self::INSERT],
-        self::CODE => ['column' => StationsEntity::CODE, 'type' => self::STRING, 'required' => self::INSERT],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT;
+    }
 
     public function __construct(
         private readonly RegisterStationUseCase $register_station,
@@ -364,17 +361,17 @@ final class StationResource extends Resource implements InsertAggregateInterface
     public static function getRelationships(): array
     {
         return [
-            self::ADDRESS => new OneToOne(
+            'address' => new OneToOne(
                 resource: AddressResource::class,
                 relation: [StationsEntity::ID, StationAddressesEntity::STATION_ID],
                 required: self::INSERT,
             ),
-            self::TANKS => new OneToMany(
+            'tanks' => new OneToMany(
                 resource: TankResource::class,
                 relation: [StationsEntity::ID, TanksEntity::STATION_ID],
                 required: self::INSERT,
             ),
-            self::PUMPS => new OneToMany(
+            'pumps' => new OneToMany(
                 resource: PumpResource::class,
                 relation: [StationsEntity::ID, PumpsEntity::STATION_ID],
                 required: self::INSERT,
@@ -391,31 +388,31 @@ final class StationResource extends Resource implements InsertAggregateInterface
     public function insert(InsertOperation $operation, array $link): array
     {
         // Обязательные атрибуты и связи уже проверил парсер: здесь они есть и не пусты
-        $address = self::getChildren(operation: $operation, relationship: self::ADDRESS)[0];
+        $address = self::getChildren(operation: $operation, relationship: 'address')[0];
         $station = new StationDraft(
-            name: (string) $operation->attributes[self::NAME],
-            code: (string) $operation->attributes[self::CODE],
-            city: (string) $address->attributes[AddressResource::CITY],
+            name: (string) $operation->attributes['name'],
+            code: (string) $operation->attributes['code'],
+            city: (string) $address->attributes['city'],
             tanks: array_map(
                 static fn(InsertOperation $tank): TankDraft => new TankDraft(
-                    number: (int) $tank->attributes[TankResource::NUMBER],
-                    fuel_type: (string) $tank->attributes[TankResource::FUEL_TYPE],
-                    capacity: (int) $tank->attributes[TankResource::CAPACITY],
+                    number: (int) $tank->attributes['number'],
+                    fuel_type: (string) $tank->attributes['fuel_type'],
+                    capacity: (int) $tank->attributes['capacity'],
                 ),
-                self::getChildren(operation: $operation, relationship: self::TANKS),
+                self::getChildren(operation: $operation, relationship: 'tanks'),
             ),
             pumps: array_map(
                 static fn(InsertOperation $pump): PumpDraft => new PumpDraft(
-                    number: (int) $pump->attributes[PumpResource::NUMBER],
+                    number: (int) $pump->attributes['number'],
                     nozzles: array_map(
                         static fn(InsertOperation $nozzle): NozzleDraft => new NozzleDraft(
-                            tank_number: (int) $nozzle->attributes[NozzleResource::TANK_NUMBER],
-                            fuel_type: (string) $nozzle->attributes[NozzleResource::FUEL_TYPE],
+                            tank_number: (int) $nozzle->attributes['tank_number'],
+                            fuel_type: (string) $nozzle->attributes['fuel_type'],
                         ),
-                        self::getChildren(operation: $pump, relationship: PumpResource::NOZZLES),
+                        self::getChildren(operation: $pump, relationship: 'nozzles'),
                     ),
                 ),
-                self::getChildren(operation: $operation, relationship: self::PUMPS),
+                self::getChildren(operation: $operation, relationship: 'pumps'),
             ),
         );
 
@@ -445,19 +442,21 @@ final class StationResource extends Resource implements InsertAggregateInterface
 }
 
 /** `address` — часть агрегата: только описание, своей записи нет. */
-final class AddressResource extends Resource
+#[ResourceAttribute('id', column: StationAddressesEntity::STATION_ID)]
+#[ResourceAttribute('city', column: StationAddressesEntity::CITY, required: self::INSERT)]
+final class AddressResource extends AbstractResource
 {
-    public const string TYPE = 'address';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'address';
+    }
 
-    public const int METHODS = self::INSERT;
-
-    public const string ID = 'id';
-    public const string CITY = 'city';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => StationAddressesEntity::STATION_ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::CITY => ['column' => StationAddressesEntity::CITY, 'type' => self::STRING, 'required' => self::INSERT],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT;
+    }
 
     public static function getModel(): string
     {
@@ -466,23 +465,23 @@ final class AddressResource extends Resource
 }
 
 /** `tank` — часть агрегата: только описание. */
-final class TankResource extends Resource
+#[ResourceAttribute('id', column: TanksEntity::ID)]
+#[ResourceAttribute('number', column: TanksEntity::NUMBER, required: self::INSERT)]
+#[ResourceAttribute('fuel_type', column: TanksEntity::FUEL_TYPE, required: self::INSERT)]
+#[ResourceAttribute('capacity', column: TanksEntity::CAPACITY, required: self::INSERT)]
+final class TankResource extends AbstractResource
 {
-    public const string TYPE = 'tank';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'tank';
+    }
 
-    public const int METHODS = self::INSERT;
-
-    public const string ID = 'id';
-    public const string NUMBER = 'number';
-    public const string FUEL_TYPE = 'fuel_type';
-    public const string CAPACITY = 'capacity';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => TanksEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::NUMBER => ['column' => TanksEntity::NUMBER, 'type' => self::INT, 'required' => self::INSERT],
-        self::FUEL_TYPE => ['column' => TanksEntity::FUEL_TYPE, 'type' => self::STRING, 'required' => self::INSERT],
-        self::CAPACITY => ['column' => TanksEntity::CAPACITY, 'type' => self::INT, 'required' => self::INSERT],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT;
+    }
 
     public static function getModel(): string
     {
@@ -491,26 +490,27 @@ final class TankResource extends Resource
 }
 
 /** `pump` — часть агрегата: только описание; у колонки должен быть хотя бы один пистолет. */
-final class PumpResource extends Resource
+#[ResourceAttribute('id', column: PumpsEntity::ID)]
+#[ResourceAttribute('number', column: PumpsEntity::NUMBER, required: self::INSERT)]
+final class PumpResource extends AbstractResource
 {
-    public const string TYPE = 'pump';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'pump';
+    }
 
-    public const int METHODS = self::INSERT;
-
-    public const string ID = 'id';
-    public const string NUMBER = 'number';
-    public const string NOZZLES = 'nozzles';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => PumpsEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::NUMBER => ['column' => PumpsEntity::NUMBER, 'type' => self::INT, 'required' => self::INSERT],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT;
+    }
 
     #[\Override]
     public static function getRelationships(): array
     {
         return [
-            self::NOZZLES => new OneToMany(
+            'nozzles' => new OneToMany(
                 resource: NozzleResource::class,
                 relation: [PumpsEntity::ID, NozzlesEntity::PUMP_ID],
                 required: self::INSERT,
@@ -529,21 +529,22 @@ final class PumpResource extends Resource
  * станции), а не связью: связь по внешнему ключу не принимает `lid` ресурса из того же документа. Колонка атрибута —
  * `tank_id`: в неё UseCase запишет id найденного резервуара.
  */
-final class NozzleResource extends Resource
+#[ResourceAttribute('id', column: NozzlesEntity::ID)]
+#[ResourceAttribute('fuel_type', column: NozzlesEntity::FUEL_TYPE, required: self::INSERT)]
+#[ResourceAttribute('tank_number', column: NozzlesEntity::TANK_ID, required: self::INSERT)]
+final class NozzleResource extends AbstractResource
 {
-    public const string TYPE = 'nozzle';
+    #[\Override]
+    public static function getType(): string
+    {
+        return 'nozzle';
+    }
 
-    public const int METHODS = self::INSERT;
-
-    public const string ID = 'id';
-    public const string FUEL_TYPE = 'fuel_type';
-    public const string TANK_NUMBER = 'tank_number';
-
-    public const array ATTRIBUTES = [
-        self::ID => ['column' => NozzlesEntity::ID, 'type' => self::INT, 'constraint' => self::PRIMARY],
-        self::FUEL_TYPE => ['column' => NozzlesEntity::FUEL_TYPE, 'type' => self::STRING, 'required' => self::INSERT],
-        self::TANK_NUMBER => ['column' => NozzlesEntity::TANK_ID, 'type' => self::INT, 'required' => self::INSERT],
-    ];
+    #[\Override]
+    public static function getMethods(): int
+    {
+        return self::INSERT;
+    }
 
     public static function getModel(): string
     {
@@ -620,7 +621,7 @@ function run(string $title, array $document, bool $explain = false): void
 
     $pdo->beginTransaction();
     try {
-        // Движок: весь документ проверен до первого запроса — форма, типы, lid, METHODS, required
+        // Движок: весь документ проверен до первого запроса — форма, типы, lid, getMethods(), required
         $roots = new WriteDocumentParser()->insert(document: $document, resource: StationResource::class);
         // Дерево агрегата: лист с методом корня, узлов связей нет — детей движок не вставляет
         $writer = new WriteRootWriter(

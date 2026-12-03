@@ -8,7 +8,7 @@ use InvalidArgumentException;
 use OutOfBoundsException;
 
 /**
- * Resource object JSON:API: один ресурс с id, type, attributes и relationships.
+ * AbstractResource object JSON:API: один ресурс с id, type, attributes и relationships.
  *
  * Кроме того, хранит служебные ключи плана выполнения (keys) — целые числа, нужные узлам
  * для соединения и сортировки (например, внешний ключ certificate_id домена для HashNestJoinReader).
@@ -164,7 +164,7 @@ class ResourceRecord implements \JsonSerializable
     }
 
     /**
-     * Resource identifier object для ссылок в relationships
+     * AbstractResource identifier object для ссылок в relationships
      */
     public function getIdentifier(): array
     {
