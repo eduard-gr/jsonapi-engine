@@ -12,7 +12,7 @@ use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
  */
 final class ArrayColumnsEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'array_columns';
+    public const array TABLE = ['array_columns'];
 
     public const string ID = 'id';
     public const string TITLE = 'title';

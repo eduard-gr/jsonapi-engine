@@ -257,7 +257,7 @@ final class RegisterStationUseCase
 
 final class StationsEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'stations';
+    public const array TABLE = ['stations'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
@@ -271,7 +271,7 @@ final class StationsEntity extends DatabaseEntitySource
 
 final class StationAddressesEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'station_addresses';
+    public const array TABLE = ['station_addresses'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string STATION_ID = 'station_id';
@@ -282,7 +282,7 @@ final class StationAddressesEntity extends DatabaseEntitySource
 
 final class TanksEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'tanks';
+    public const array TABLE = ['tanks'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
@@ -302,7 +302,7 @@ final class TanksEntity extends DatabaseEntitySource
 
 final class PumpsEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'pumps';
+    public const array TABLE = ['pumps'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
@@ -316,7 +316,7 @@ final class PumpsEntity extends DatabaseEntitySource
 
 final class NozzlesEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'nozzles';
+    public const array TABLE = ['nozzles'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';

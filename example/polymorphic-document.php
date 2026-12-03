@@ -153,7 +153,7 @@ SQL;
  */
 final class CertificateValidationsEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'certificate_validations';
+    public const array TABLE = ['certificate_validations'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
@@ -174,7 +174,7 @@ final class CertificateValidationsEntity extends DatabaseEntitySource
  */
 final class ValidationEmailsEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'validation_emails';
+    public const array TABLE = ['validation_emails'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string VALIDATION_ID = 'validation_id';
@@ -188,7 +188,7 @@ final class ValidationEmailsEntity extends DatabaseEntitySource
  */
 final class ValidationDnsRecordsEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'validation_dns_records';
+    public const array TABLE = ['validation_dns_records'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string VALIDATION_ID = 'validation_id';
@@ -205,7 +205,7 @@ final class ValidationDnsRecordsEntity extends DatabaseEntitySource
  */
 final class ValidationHttpFilesEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'validation_http_files';
+    public const array TABLE = ['validation_http_files'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string VALIDATION_ID = 'validation_id';

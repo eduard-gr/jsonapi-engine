@@ -35,9 +35,6 @@ abstract class DataSource implements MetadataInterface
     /** @var list<string> допустимые ключи описания колонки; `DatabaseEntitySource` добавляет свои */
     protected const array COLUMN_KEYS = ['type', 'constraint', 'references', 'unique', 'nullable', 'mode', 'class'];
 
-    /** @var list<string> строковые константы наследников, которые не являются именами колонок (`TABLE` у сущности) */
-    protected const array RESERVED_CONSTANTS = [];
-
     /** @var array<class-string, array<string, array<string, mixed>>> класс → колонки, прочитанные из PHP-атрибутов */
     private static array $attribute_columns = [];
 
@@ -188,10 +185,10 @@ abstract class DataSource implements MetadataInterface
             $errors[] = 'exactly one PRIMARY column is required, found ' . \count($primary);
         }
 
-        // строковые константы самого класса, кроме служебных, — имена колонок
+        // строковые константы самого класса — имена колонок
         array_push($errors, ...self::getNamedConstantErrors(
             array_fill_keys(array_keys(static::getColumns()), 'column'),
-            static::RESERVED_CONSTANTS,
+            [],
             'COLUMNS',
         ));
 

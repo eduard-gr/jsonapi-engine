@@ -58,7 +58,7 @@ final readonly class EntityRouteParentWriter
             ?? throw new LogicException("{$this->parent}: invalid model");
         $primary = $entity::getPrimaryKeyColumnName();
         $select = new Select(new TargetList([new TargetElement(new ColumnReference($entity::getColumn($primary)))]));
-        $select->from[] = new RelationReference(new QualifiedName($entity::TABLE));
+        $select->from[] = new RelationReference(new QualifiedName(...$entity::TABLE));
         $select->where->and(new OperatorExpression(
             '=',
             new ColumnReference($entity::getColumn($primary)),

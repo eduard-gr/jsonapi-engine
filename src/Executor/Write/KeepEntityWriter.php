@@ -61,7 +61,7 @@ final readonly class KeepEntityWriter implements PushExecutorInterface
         $entity = $this->getEntity();
         $primary = $this->resource::getPrimaryKeyColumnName();
         $statement = new Select(new TargetList([new TargetElement(new ColumnReference($entity::getColumn($primary)))]));
-        $statement->from[] = new RelationReference(new QualifiedName($entity::TABLE));
+        $statement->from[] = new RelationReference(new QualifiedName(...$entity::TABLE));
         $statement->where->and(new OperatorExpression(
             '=',
             new ColumnReference($entity::getColumn($primary)),
@@ -101,6 +101,6 @@ final readonly class KeepEntityWriter implements PushExecutorInterface
     #[\Override]
     public function explain(): array
     {
-        return ['node' => static::class, 'resource' => $this->resource, 'table' => $this->getEntity()::TABLE];
+        return ['node' => static::class, 'resource' => $this->resource, 'table' => $this->getEntity()::getTableName()];
     }
 }

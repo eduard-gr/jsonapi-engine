@@ -15,7 +15,7 @@ use Ggs\JsonApiEngine\Model\EntityAttribute;
  */
 final class DomainConfigsEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'domain_configs';
+    public const array TABLE = ['domain_configs'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string DOMAIN_ID = 'domain_id';

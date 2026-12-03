@@ -18,7 +18,7 @@ trait NamedConstants
      * константа без имени — опечатка или остаток, имя без константы — на него не сослаться.
      *
      * @param array<string, string> $names  имя → что это (`column`, `attribute`, `relationship`) для сообщений
-     * @param list<string>          $except константы класса, которые не являются именами (`TABLE`)
+     * @param list<string>          $except константы класса, которые не являются именами
      * @param string                $source где объявлены имена, для сообщений
      *
      * @return list<string> ошибки

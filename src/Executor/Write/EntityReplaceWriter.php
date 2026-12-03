@@ -89,7 +89,7 @@ readonly class EntityReplaceWriter implements PushExecutorInterface
      */
     protected function remove(string $entity, int $parent_key, array $listed): void
     {
-        $delete = new Delete(new UpdateOrDeleteTarget(new QualifiedName($entity::TABLE)));
+        $delete = new Delete(new UpdateOrDeleteTarget(new QualifiedName(...$entity::TABLE)));
         $parameters = $this->addConditions(statement: $delete, entity: $entity, parent_key: $parent_key, listed: $listed);
         StatementRunner::run(pdo: $this->pdo, statement: $delete, parameters: $parameters);
     }

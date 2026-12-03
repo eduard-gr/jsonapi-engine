@@ -249,7 +249,7 @@ function getText(string $value, int $max_length, string $name): string
  */
 final class DriverEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'driver';
+    public const array TABLE = ['driver'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY, class: DriverIdentifier::class)]
     public const string DRIVER_ID = 'driver_id';

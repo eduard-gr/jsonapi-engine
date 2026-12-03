@@ -33,11 +33,11 @@ final class InsertPlannerTest extends TestCase
         self::assertInstanceOf(InsertEntityJoinNode::class, $tables);
         self::assertSame(['id', 'certificate_id'], $tables->relation);
         self::assertInstanceOf(InsertEntityNode::class, $tables->parent);
-        self::assertSame('certificates', $tables->parent->entity::TABLE);
+        self::assertSame(['certificates'], $tables->parent->entity::TABLE);
         // certificate_details — правая сторона LeftJoin: необязательна
         self::assertInstanceOf(InsertOptionalEntityNode::class, $tables->child);
         self::assertInstanceOf(InsertEntityNode::class, $tables->child->input);
-        self::assertSame('certificate_details', $tables->child->input->entity::TABLE);
+        self::assertSame(['certificate_details'], $tables->child->input->entity::TABLE);
     }
 
     public function testNotInsertableResourceFails(): void

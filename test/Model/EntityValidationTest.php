@@ -47,8 +47,17 @@ final class EntityValidationTest extends TestCase
     public static function getInvalidEntities(): iterable
     {
         yield 'no primary' => [Invalid\NoPrimaryEntity::class, [
-            'TABLE must be a non-empty string',
+            'TABLE must be a list of one to three non-empty strings',
             'exactly one PRIMARY column is required, found 0',
+        ]];
+        yield 'empty table part' => [Invalid\EmptyTablePartEntity::class, [
+            'TABLE must be a list of one to three non-empty strings',
+        ]];
+        yield 'too many table parts' => [Invalid\LongTableEntity::class, [
+            'TABLE must be a list of one to three non-empty strings',
+        ]];
+        yield 'keyed table' => [Invalid\KeyedTableEntity::class, [
+            'TABLE must be a list of one to three non-empty strings',
         ]];
         yield 'bad columns' => [Invalid\BadEntity::class, [
             'column name: unknown key colum',

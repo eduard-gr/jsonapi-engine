@@ -86,7 +86,7 @@ require __DIR__ . '/source-document.php';
  */
 final class UserProfilesEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'user_profiles';
+    public const array TABLE = ['user_profiles'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
@@ -126,7 +126,7 @@ final class UserProfilesEntity extends DatabaseEntitySource
  */
 final class UserMapEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'user_components';
+    public const array TABLE = ['user_components'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string USER_PROFILE_ID = 'user_profile_id';
@@ -143,7 +143,7 @@ final class UserMapEntity extends DatabaseEntitySource
  */
 final class UserTrackingEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'user_components';
+    public const array TABLE = ['user_components'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string USER_PROFILE_ID = 'user_profile_id';
@@ -160,7 +160,7 @@ final class UserTrackingEntity extends DatabaseEntitySource
  */
 final class UserPackageOverviewEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'user_components';
+    public const array TABLE = ['user_components'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string USER_PROFILE_ID = 'user_profile_id';

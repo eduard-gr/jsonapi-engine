@@ -15,7 +15,7 @@ use Ggs\JsonApiEngine\Model\EntityAttribute;
 /** Колонки записаны и массивом `COLUMNS`, и PHP-атрибутом. */
 final class DescribedTwiceEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'components';
+    public const array TABLE = ['components'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
@@ -28,7 +28,7 @@ final class DescribedTwiceEntity extends DatabaseEntitySource
 /** Строковая константа без `#[EntityAttribute]` — колонкой она не стала. */
 final class DescribedLooseConstantEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'components';
+    public const array TABLE = ['components'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';

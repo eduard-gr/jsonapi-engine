@@ -123,7 +123,7 @@ final readonly class CreateFuelStationUseCase
  */
 final class AssetEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'asset';
+    public const array TABLE = ['asset'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ASSET_ID = 'asset_id';
@@ -140,7 +140,7 @@ final class AssetEntity extends DatabaseEntitySource
  */
 final class VehicleEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'vehicle';
+    public const array TABLE = ['vehicle'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ASSET_ID = 'asset_id';
@@ -169,7 +169,7 @@ final class VehicleEntity extends DatabaseEntitySource
  */
 final class FuelStationEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'fuel_station';
+    public const array TABLE = ['fuel_station'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ASSET_ID = 'asset_id';

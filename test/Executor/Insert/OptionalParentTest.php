@@ -49,9 +49,9 @@ final class OptionalParentTest extends TestCase
         // vendors — правая сторона LeftJoin, но на неё ссылается vouchers.vendor_id: она родитель и вставляется первой
         self::assertInstanceOf(InsertOptionalEntityNode::class, $tables->parent);
         self::assertInstanceOf(InsertEntityNode::class, $tables->parent->input);
-        self::assertSame('vendors', $tables->parent->input->entity::TABLE);
+        self::assertSame(['vendors'], $tables->parent->input->entity::TABLE);
         self::assertInstanceOf(InsertEntityNode::class, $tables->child);
-        self::assertSame('vouchers', $tables->child->entity::TABLE);
+        self::assertSame(['vouchers'], $tables->child->entity::TABLE);
     }
 
     public function testParentInsertedFirstWhenPresentAndSkippedWhenAbsent(): void

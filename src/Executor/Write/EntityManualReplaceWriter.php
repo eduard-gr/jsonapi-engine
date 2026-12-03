@@ -68,7 +68,7 @@ final readonly class EntityManualReplaceWriter extends EntityReplaceWriter
     {
         $primary = $this->child_resource::getPrimaryKeyColumnName();
         $select = new Select(new TargetList([new TargetElement(new ColumnReference($entity::getColumn($primary)))]));
-        $select->from[] = new RelationReference(new QualifiedName($entity::TABLE));
+        $select->from[] = new RelationReference(new QualifiedName(...$entity::TABLE));
         $parameters = $this->addConditions(statement: $select, entity: $entity, parent_key: $parent_key, listed: $listed);
         // Порядок удаления детей — по первичному ключу: один и тот же при каждом выполнении
         $select->order[] = new OrderByElement(new ColumnReference($entity::getColumn($primary)));

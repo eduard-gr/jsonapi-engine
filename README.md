@@ -1008,6 +1008,8 @@ WriteJoinWriter domains [id, certificate_id]
 
 PHP-класс, унаследованный от `Model\DatabaseEntitySource`, по одному на таблицу (`example/Entity/`). В нём только константы: `TABLE` и по строковой константе на колонку, над каждой — её описание PHP-атрибутом `#[EntityAttribute(…)]`.
 
+`TABLE` — имя таблицы списком частей: `['certificate_details']`, со схемой — `['billing', 'certificate_details']` (допустимо до трёх частей: база, схема, таблица). Каждая часть — отдельный идентификатор SQL, движок передаёт их как есть: `new QualifiedName(...$entity::TABLE)`; имя одной строкой для сообщений и `explain()` — `getTableName()`. Тесты — `test/SchemaTable/SchemaTableTest.php`.
+
 `DatabaseEntitySource` наследует `Model\DataSource` — базовый класс источника данных. `DataSource` описывает только табличную структуру (колонки, первичный и уникальные ключи, `validate()`) и не говорит, где лежат данные; `DatabaseEntitySource` добавляет таблицу БД: `TABLE` и параметр `column` (имя колонки в БД). Второй вид источника — чужой: он наследует `Model\ForeignDataSource` и читает данные своим кодом. Классы, которые работают только с одним видом, называются по нему: `Entity…` (`EntityScanNode`, `InsertEntityWriter`) и `ForeignData…` (`ForeignDataScanReader`); без приставки — те, кому вид источника безразличен (`HashNestJoinNode`, `SerializeReader`). Чужой источник может быть только моделью целиком: в `Join` допускаются одни сущности, `ModelTree::getFrom()` для него бросает `LogicException`, `getRootEntity()` возвращает null (`getRootDataSource()` — сам источник). Чтение чужих источников — в `src`. Источник реализует `Model\SelectForeignDataInterface` (`select(columns, conditions, order, arguments)` и статический `getReadOrientation()` — порядок, в котором он отдаёт строки). В плане ресурс над ним — отдельный лист `ForeignDataScanNode`:
 
 - связь 1-1 с чужим источником не входит в общую строку SQL: шаг `separate` делает её `HashOneJoinNode`;
@@ -1034,7 +1036,7 @@ PHP-класс, унаследованный от `Model\DatabaseEntitySource`, 
 ```php
 final class CertificateDetailsEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'certificate_details';
+    public const array TABLE = ['certificate_details'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string CERTIFICATE_ID = 'certificate_id';
@@ -1087,7 +1089,7 @@ public const array COLUMNS = [
 ```
 
 - Движок читает колонки только через `DataSource::getColumns()`: это карта `имя => массив описания` в обеих записях. Атрибуты констант читаются через Reflection один раз на класс за процесс; источник с непустой `COLUMNS` отдаёт её.
-- Записи не смешиваются в одном классе: `COLUMNS` вместе с `#[EntityAttribute]` — ошибка `validate()`; строковая константа без атрибута (кроме `TABLE`) — тоже. Разные сущности могут быть описаны по-разному. Тесты — `test/Model/EntityAttributeTest.php`.
+- Записи не смешиваются в одном классе: `COLUMNS` вместе с `#[EntityAttribute]` — ошибка `validate()`; строковая константа без атрибута — тоже. Разные сущности могут быть описаны по-разному. Тесты — `test/Model/EntityAttributeTest.php`.
 
 - **Одна таблица — один класс.** Связь таблиц задаёт `getModel()` ресурса, а не сущность. Сущность может описывать не все колонки таблицы. Исключение — постоянная колонка: несколько сущностей над одной таблицей, по одной на вид записей.
 - **Постоянная колонка** (`mode: self::READ | self::FIXED, value: 70`). Сущность с ней — не вся таблица, а её строки с этим значением: одна таблица хранит записи нескольких видов, вид — константа (`user_components.component_id = 70`). Значение клиент не присылает и не меняет, его подставляет движок:
@@ -1101,7 +1103,7 @@ public const array COLUMNS = [
   Значение пишется в SQL литералом, а не параметром: оно из кода, и частичный индекс по нему PostgreSQL использует только при литерале. Колонку, уникальную лишь среди строк своего вида (`user_profile_id`), можно объявить `PRIMARY`. Пример — `example/user-profile.php`: три вида компонентов пользователя в одной таблице, профиль с компонентами читается одним запросом, атрибуты из JSON-колонки собирает сам ресурс (`serialize()`/`deserialize()`). Правила (`validate()`): `FIXED` и `value` только вместе; значение соответствует `type`; постоянная колонка не `PRIMARY`, не `WRITE` и не ключ связи; атрибут ресурса над ней — только `READ`; у чужого источника `FIXED` не объявляется (SQL для него движок не строит).
 - **Первичный ключ** — ровно одна колонка `PRIMARY`; составных нет. `FOREIGN` ссылается на первичный ключ сущности из `references`, `type` совпадает.
 - **Сущности верят.** Сущность — источник истины о таблице; с БД её никто не сверяет. Если таблица разошлась с сущностью (миграция без правки сущности), ошибки не будет: неверный `type` даст неверное приведение значения, колонка, объявленная `PRIMARY`/`unique`, но не уникальная в БД, — размноженные строки модели.
-- **Проверки в тестах, не в рантайме.** `DatabaseEntitySource::validate()` (общая часть — в `DataSource`) проверяет только согласованность описания (параметры колонок и их значения, один `PRIMARY`, `references` у `FOREIGN`, у каждой строковой константы, кроме `TABLE`, есть `#[EntityAttribute]`).
+- **Проверки в тестах, не в рантайме.** `DatabaseEntitySource::validate()` (общая часть — в `DataSource`) проверяет только согласованность описания (параметры колонок и их значения, один `PRIMARY`, `references` у `FOREIGN`, `TABLE` — от одной до трёх непустых строк, у каждой строковой константы есть `#[EntityAttribute]`).
 
 ### Класс ресурса
 

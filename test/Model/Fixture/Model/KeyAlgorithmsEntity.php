@@ -9,7 +9,7 @@ use Ggs\JsonApiEngine\Model\EntityAttribute;
 
 final class KeyAlgorithmsEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'key_algorithms';
+    public const array TABLE = ['key_algorithms'];
 
     #[EntityAttribute(type: self::INT, column: 'id', constraint: self::PRIMARY)]
     public const string KEY_ALGORITHM_ID = 'key_algorithm_id';

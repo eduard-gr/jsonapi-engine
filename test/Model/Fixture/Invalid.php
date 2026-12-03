@@ -19,7 +19,7 @@ use Ggs\JsonApiEngine\Test\Model\Fixture\Model\OrdersEntity;
 
 final class ThingsEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'things';
+    public const array TABLE = ['things'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string THING_ID = 'thing_id';
@@ -33,7 +33,7 @@ final class ThingsEntity extends DatabaseEntitySource
 
 final class DetailsEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'details';
+    public const array TABLE = ['details'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string DETAIL_ID = 'detail_id';
@@ -50,7 +50,7 @@ final class DetailsEntity extends DatabaseEntitySource
 
 final class NotesEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'notes';
+    public const array TABLE = ['notes'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string NOTE_ID = 'note_id';
@@ -87,15 +87,42 @@ final class BadModel
  */
 final class NoPrimaryEntity extends DatabaseEntitySource
 {
-    public const string TABLE = '';
+    public const array TABLE = [];
 
     #[EntityAttribute(type: self::STRING)]
     public const string NAME = 'name';
 }
 
+/** Имя таблицы с пустой частью. */
+final class EmptyTablePartEntity extends DatabaseEntitySource
+{
+    public const array TABLE = ['billing', ''];
+
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
+    public const string ID = 'id';
+}
+
+/** Имя таблицы из четырёх частей: больше, чем база, схема и таблица. */
+final class LongTableEntity extends DatabaseEntitySource
+{
+    public const array TABLE = ['server', 'database', 'billing', 'certificates'];
+
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
+    public const string ID = 'id';
+}
+
+/** Имя таблицы не списком, а картой. */
+final class KeyedTableEntity extends DatabaseEntitySource
+{
+    public const array TABLE = ['schema' => 'billing', 'table' => 'certificates'];
+
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
+    public const string ID = 'id';
+}
+
 final class BadEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'bad';
+    public const array TABLE = ['bad'];
 
     public const string ID = 'id';
     public const string NAME = 'name';

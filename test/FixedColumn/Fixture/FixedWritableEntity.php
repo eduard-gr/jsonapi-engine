@@ -12,7 +12,7 @@ use Ggs\JsonApiEngine\Model\EntityAttribute;
  */
 final class FixedWritableEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'components';
+    public const array TABLE = ['components'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string USER_PROFILE_ID = 'user_profile_id';

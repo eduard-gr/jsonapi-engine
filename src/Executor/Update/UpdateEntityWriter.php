@@ -74,7 +74,7 @@ final readonly class UpdateEntityWriter implements EntityWriterInterface
         $found = [];
         if ($values !== []) {
             $update = new Update(
-                new UpdateOrDeleteTarget(new QualifiedName($entity::TABLE)),
+                new UpdateOrDeleteTarget(new QualifiedName(...$entity::TABLE)),
                 new SetClauseList(array_map(
                     static fn(string $column): SingleSetClause => new SingleSetClause(
                         new SetTargetElement($entity::getColumn($column)),
@@ -108,7 +108,7 @@ final readonly class UpdateEntityWriter implements EntityWriterInterface
                 static fn(TargetElement $target): TargetElement => clone $target,
                 $targets,
             )));
-            $select->from[] = new RelationReference(new QualifiedName($entity::TABLE));
+            $select->from[] = new RelationReference(new QualifiedName(...$entity::TABLE));
             $found = StatementRunner::run(
                 pdo: $this->pdo,
                 statement: $select,
@@ -161,7 +161,7 @@ final readonly class UpdateEntityWriter implements EntityWriterInterface
     {
         return [
             'node' => static::class,
-            'table' => $this->entity::TABLE,
+            'table' => $this->entity::getTableName(),
             'key' => $this->key,
             'columns' => $this->columns,
             'returning' => $this->returning,

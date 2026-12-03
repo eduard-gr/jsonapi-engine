@@ -103,7 +103,7 @@ final readonly class InsertEntityWriter implements EntityWriterInterface
     private function getSql(array $names): string
     {
         $entity = $this->entity;
-        $insert = new Insert(new InsertTarget(new QualifiedName($entity::TABLE)));
+        $insert = new Insert(new InsertTarget(new QualifiedName(...$entity::TABLE)));
         if ($names !== []) {
             $insert->cols->replace(array_map(static fn(string $name): SetTargetElement => new SetTargetElement($name), $names));
             $insert->values = new Values(new RowList([
@@ -124,6 +124,6 @@ final readonly class InsertEntityWriter implements EntityWriterInterface
     #[\Override]
     public function explain(): array
     {
-        return ['node' => static::class, 'table' => $this->entity::TABLE, 'columns' => $this->columns];
+        return ['node' => static::class, 'table' => $this->entity::getTableName(), 'columns' => $this->columns];
     }
 }

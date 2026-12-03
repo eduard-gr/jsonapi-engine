@@ -58,7 +58,7 @@ final readonly class DeleteEntityWriter implements PushExecutorInterface
         }
         $entity = $this->getEntity();
         $primary = $this->resource::getPrimaryKeyColumnName();
-        $statement = new Delete(new UpdateOrDeleteTarget(new QualifiedName($entity::TABLE)));
+        $statement = new Delete(new UpdateOrDeleteTarget(new QualifiedName(...$entity::TABLE)));
         $statement->returning->replace([new TargetElement(new ColumnReference($entity::getColumn($primary)))]);
         $statement->where->and(new OperatorExpression(
             '=',
@@ -99,6 +99,6 @@ final readonly class DeleteEntityWriter implements PushExecutorInterface
     #[\Override]
     public function explain(): array
     {
-        return ['node' => static::class, 'resource' => $this->resource, 'table' => $this->getEntity()::TABLE];
+        return ['node' => static::class, 'resource' => $this->resource, 'table' => $this->getEntity()::getTableName()];
     }
 }

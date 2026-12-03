@@ -303,8 +303,8 @@ final class ModelTree
             if (!is_subclass_of($entity, DatabaseEntitySource::class)) {
                 throw new \LogicException("{$entity} is a foreign data source: it has no SQL");
             }
-            // TABLE может быть со схемой (`schema.table`): каждая часть — отдельный идентификатор
-            $table = new RelationReference(new QualifiedName(...explode('.', $entity::TABLE)));
+            // TABLE — части имени таблицы (`['schema', 'table']`): каждая — отдельный идентификатор
+            $table = new RelationReference(new QualifiedName(...$entity::TABLE));
             $conditions = self::getFixedValueExpressions(entity: $entity);
             if ($conditions === []) {
                 $table->setAlias(new Identifier(self::getAlias($alias, $node['leaf'])));

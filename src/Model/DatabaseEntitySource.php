@@ -8,8 +8,9 @@ namespace Ggs\JsonApiEngine\Model;
  * Базовый класс сущности — описания одной таблицы БД, из которых `getModel()` собирает модель данных. Сущность —
  * источник (`DataSource`), данные которого лежат в таблице: к описанию колонок она добавляет таблицу и имена колонок в БД.
  *
- * Наследник объявляет только константы: `TABLE` и по строковой константе на каждую колонку (значение — имя
- * колонки сущности) с её описанием над ней: `#[EntityAttribute(type: self::STRING)]` (см. `EntityAttribute`,
+ * Наследник объявляет только константы: `TABLE` — имя таблицы списком частей (`['certificates']`, со схемой —
+ * `['billing', 'certificates']`; каждая часть — отдельный идентификатор SQL, точка внутри части — часть имени) — и
+ * по строковой константе на каждую колонку (значение — имя колонки сущности) с её описанием над ней: `#[EntityAttribute(type: self::STRING)]` (см. `EntityAttribute`,
  * `DataSource::getColumns()`). Имя колонки сущности — это колонка модели, которая подключает таблицу; колонка
  * таблицы в БД задаётся параметром `column`, если отличается. Вторая запись — константа `COLUMNS` (карта
  * `имя колонки сущности => описание`) вместо атрибутов.
@@ -32,14 +33,25 @@ namespace Ggs\JsonApiEngine\Model;
  */
 abstract class DatabaseEntitySource extends DataSource
 {
-    /** таблица; наследник переопределяет */
-    public const string TABLE = '';
+    /**
+     * Имя таблицы по частям: `[таблица]`, `[схема, таблица]` или `[база, схема, таблица]`; наследник переопределяет.
+     * Движок передаёт части в SQL как есть: `new QualifiedName(...$entity::TABLE)`.
+     *
+     * @var list<string>
+     */
+    public const array TABLE = [];
 
     /** @var list<string> к ключам источника — имя колонки в БД и значение постоянной колонки */
     protected const array COLUMN_KEYS = [...parent::COLUMN_KEYS, 'column', 'value'];
 
-    /** @var list<string> `TABLE` — не имя колонки */
-    protected const array RESERVED_CONSTANTS = ['TABLE'];
+    /**
+     * Имя таблицы одной строкой, части через точку (`billing.certificates`) — для сообщений и `explain()`; в SQL
+     * идёт не оно, а части `TABLE`.
+     */
+    public static function getTableName(): string
+    {
+        return implode('.', static::TABLE);
+    }
 
     /**
      * Колонка таблицы в БД.
@@ -68,15 +80,15 @@ abstract class DatabaseEntitySource extends DataSource
     }
 
     /**
-     * К проверкам источника добавляет свои: `TABLE` не пуст, `column` — строка, постоянная колонка описана полностью
+     * К проверкам источника добавляет свои: `TABLE` — от одной до трёх непустых строк, `column` — строка, постоянная колонка описана полностью
      * (`FIXED` и `value` только вместе, значение соответствует `type`, колонка не `PRIMARY` и не `WRITE`).
      */
     #[\Override]
     protected static function getValidationErrors(): array
     {
         $errors = [];
-        if (static::TABLE === '') {
-            $errors[] = 'TABLE must be a non-empty string';
+        if (!self::isTableName(table: static::TABLE)) {
+            $errors[] = 'TABLE must be a list of one to three non-empty strings';
         }
         foreach (static::getColumns() as $name => $description) {
             if (!\is_array($description)) {
@@ -106,6 +118,19 @@ abstract class DatabaseEntitySource extends DataSource
         }
 
         return [...$errors, ...parent::getValidationErrors()];
+    }
+
+    /**
+     * Годится ли `TABLE` в имя таблицы: список из одной–трёх непустых строк (таблица, схема, база).
+     *
+     * @param array<array-key, mixed> $table
+     */
+    private static function isTableName(array $table): bool
+    {
+        return array_is_list($table)
+            && \count($table) >= 1
+            && \count($table) <= 3
+            && !array_any($table, static fn(mixed $part): bool => !\is_string($part) || $part === '');
     }
 
     /**

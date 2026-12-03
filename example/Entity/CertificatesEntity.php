@@ -15,7 +15,7 @@ use Ggs\JsonApiEngine\Model\EntityAttribute;
  */
 final class CertificatesEntity extends DatabaseEntitySource
 {
-    public const string TABLE = 'certificates';
+    public const array TABLE = ['certificates'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
