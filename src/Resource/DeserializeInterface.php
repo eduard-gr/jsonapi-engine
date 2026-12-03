@@ -33,6 +33,9 @@ interface DeserializeInterface
      * решает, что её трогать (`null` — это NULL в колонку). Первичный ключ и колонки связи с родителем метод не
      * пишет: их добавляют писатели; `$id` и `$link` даны только для чтения.
      *
+     * Вставка или изменение — по `$id`: у создаваемого ресурса (`InsertOperation`) id ещё нет, `$id === null`; у
+     * изменяемого (`UpdateOperation`) он есть всегда. Отдельного признака операции нет.
+     *
      * Контекст вызова передаётся отдельными аргументами (решение 2026-11-20: без объекта контекста, пока не станет
      * видно, насколько это удобно). То, что относится к запросу или приложению (пользователь, локаль, сервисы),
      * ресурс получает через конструктор из контейнера зависимостей.
@@ -40,15 +43,13 @@ interface DeserializeInterface
      * @param array<string, mixed>                   $attributes присланные атрибуты: имя в API → значение
      * @param array<string, PersistentIdentity|null> $references присланные связи по внешнему ключу: имя → цель,
      *                                                           null — связь очищается
-     * @param bool                                   $is_insert  true — ресурс создаётся (`InsertOperation`), false —
-     *                                                           изменяется (`UpdateOperation`)
-     * @param int|null                               $id         id изменяемого ресурса; null при вставке — id даст
-     *                                                           база
+     * @param int|null                               $id         id изменяемого ресурса; null — ресурс создаётся
+     *                                                           (id даст база)
      * @param array<string, mixed>                   $link       колонки связи с родителем → значение
      *                                                           (`['certificate_id' => 1]`); пусто — родителя нет
      * @return array<string, mixed> колонка модели → значение; колонка не из модели ресурса — LogicException
      * @throws InvalidAttributeException если присланное значение атрибута разобрать нельзя: клиент получит 400
      *                                   с именем атрибута. Форму значения парсер не проверяет — это делает метод
      */
-    public function deserialize(array $attributes, array $references, bool $is_insert, ?int $id, array $link): array;
+    public function deserialize(array $attributes, array $references, ?int $id, array $link): array;
 }

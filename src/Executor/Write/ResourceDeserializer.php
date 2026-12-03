@@ -66,13 +66,12 @@ readonly class ResourceDeserializer
     /**
      * @param array<string, mixed>                   $attributes присланные атрибуты: имя в API → значение
      * @param array<string, PersistentIdentity|null> $references связи по внешнему ключу: имя → цель
-     * @param bool                                   $is_insert  ресурс создаётся (true) или изменяется (false)
-     * @param int|null                               $id         id изменяемого ресурса; null при вставке
+     * @param int|null                               $id         id изменяемого ресурса; null — ресурс создаётся
      * @param array<string, mixed>                   $link       колонки связи с родителем → значение
      * @return array<string, mixed> колонка модели → значение
      * @throws LogicException если атрибут неизвестен или составной, связь — не по внешнему ключу
      */
-    public function getRow(array $attributes, array $references, bool $is_insert, ?int $id, array $link): array
+    public function getRow(array $attributes, array $references, ?int $id, array $link): array
     {
         $resource = $this->resource;
         $class = $resource::class;

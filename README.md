@@ -1335,7 +1335,7 @@ public function serialize(array $tuple, array $fields): ResourceRecord
 - **Метод без интерфейса никто не вызовет:** `serialize()` у ресурса, который не реализует `SerializeInterface`, — ошибка `AbstractResource::validate()`.
 - **Дерево, собранное руками, выбирает узел само:** ошибиться молча нельзя — `SerializeReader` для ресурса с интерфейсом и `ManualSerializeReader` для ресурса без него бросают `LogicException` в конструкторе.
 
-**Ручная десериализация.** Зеркало для записи — `Resource\DeserializeInterface` с методом `deserialize(array $attributes, array $references, bool $is_insert, ?int $id, array $link): array`: ресурс сам строит строку «колонка модели → значение» из данных операции. Общая раскладка (`ResourceDeserializer`: атрибут → его колонка, связь по внешнему ключу → id цели) для такого ресурса не выполняется; по интерфейсу `WriterBuilder` даёт писателям ресурса (`InsertResourceWriter`, `UpdateResourceWriter`) его наследника `ManualResourceDeserializer`. Так записывается составной атрибут.
+**Ручная десериализация.** Зеркало для записи — `Resource\DeserializeInterface` с методом `deserialize(array $attributes, array $references, ?int $id, array $link): array`: ресурс сам строит строку «колонка модели → значение» из данных операции. Общая раскладка (`ResourceDeserializer`: атрибут → его колонка, связь по внешнему ключу → id цели) для такого ресурса не выполняется; по интерфейсу `WriterBuilder` даёт писателям ресурса (`InsertResourceWriter`, `UpdateResourceWriter`) его наследника `ManualResourceDeserializer`. Так записывается составной атрибут.
 
 ```php
 // ресурс с составным атрибутом price = {amount, currency} из колонок nominal и currency
@@ -1347,7 +1347,7 @@ final class PricedCertificateResource extends AbstractResource implements Serial
         return self::UPDATE;
     }
 
-    public function deserialize(array $attributes, array $references, bool $is_insert, ?int $id, array $link): array
+    public function deserialize(array $attributes, array $references, ?int $id, array $link): array
     {
         $row = [];
         if (\array_key_exists('price', $attributes)) {      // в строку — только присланное
@@ -1361,7 +1361,7 @@ final class PricedCertificateResource extends AbstractResource implements Serial
 ```
 
 - **Вход** — то, что уже проверил парсер: присланные атрибуты (имя в API → значение) и связи по внешнему ключу (имя → `PersistentIdentity` или `null`).
-- **Контекст операции** — отдельными аргументами: `$is_insert` (ресурс создаётся или изменяется), `$id` (id изменяемого ресурса, `null` при вставке), `$link` (колонки связи с родителем → значение). По ним метод может, например, подставить значение по умолчанию только при создании. Объекта контекста нет намеренно: сначала посмотрим, насколько удобны отдельные аргументы. Всё, что относится к запросу или приложению (пользователь, локаль), ресурс получает через конструктор.
+- **Контекст операции** — отдельными аргументами: `$id` (id изменяемого ресурса; `null` — ресурс создаётся, отдельного признака операции нет), `$link` (колонки связи с родителем → значение). По ним метод может, например, подставить значение по умолчанию только при создании. Объекта контекста нет намеренно: сначала посмотрим, насколько удобны отдельные аргументы. Всё, что относится к запросу или приложению (пользователь, локаль), ресурс получает через конструктор.
 - **На методе целиком:** все присланные атрибуты и связи по внешнему ключу, в том числе обычные. В строку кладётся только присланное: присутствие колонки, а не значение, решает, что её трогать.
 - **На писателях остаётся:** первичный ключ и колонки связи с родителем.
 - **Проверяется:** каждая колонка строки — колонка модели ресурса, иначе `LogicException`.
@@ -1483,7 +1483,7 @@ php example/insert-document.php                    # то же дерево ис
 php example/insert-route.php                       # вложенный маршрут POST /certificates/1/domains: EntityRouteParentNode → EntityRouteParentWriter
 php example/resource-methods.php                   # ресурс пишет себя сам (InsertInterface, UpdateInterface, DeleteInterface): POST, PATCH, DELETE по вложенному маршруту через планировщик, с UseCase и без
 php example/aggregate-usecase.php                  # ПРОТОТИП: один UseCase на весь агрегат (топливная станция): корень получает операцию с детьми и создаёт всё сам; дерево собрано руками, своя схема в SQLite в памяти
-php example/asset-resource.php                     # ПРОТОТИП, один файл: один полиморфный ресурс `AssetResource` (asset LEFT JOIN vehicle, fuel_station): читается типами `vehicle`/`fuel-station` по колонке `class`, пишет себя сам (InsertInterface, UpdateInterface) — вид объекта выбирает набор атрибутов и UseCase; значения проверяют классы полей слоя данных example/DataSource (копия ../php-tests/src/DataSource); один запрос POST /assets, своя схема в SQLite в памяти
+php example/asset-resource.php                     # ПРОТОТИП, один файл: объект наблюдения — три обычных ресурса и их связи вместо полиморфного. `asset` (только чтение и изменение, `class` только читается) со связями 1:1 `vehicle` и `fuel_station`; создание — через ресурс вида (`POST /assets/vehicles`): его `insert()` (InsertInterface) вызывает UseCase, который пишет обе строки; значения при создании проверяют классы полей слоя данных example/DataSource; изменение части в `PATCH /assets/{id}` делает движок по связи
 php example/table-description.php                  # НАБРОСОК: одна гипотетическая таблица `driver` (10 колонок) описана тремя слоями — классы атрибутов, сущность с ключом `class`, ресурс без своей записи; две функции показывают, что движок мог бы делать по ключу `class` (сверка описаний, проверка значений); src не тронут
 php example/update-document.php                    # PATCH /certificates/{id}: дерево исполнителей изменения, собранное руками; пять сценариев
 php example/source-document.php                    # чужие источники данных (в памяти): чтение и запись через SelectPlanner/WritePlanner, десять сценариев; вызовы источников — в stderr

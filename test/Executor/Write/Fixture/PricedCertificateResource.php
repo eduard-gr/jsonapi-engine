@@ -71,13 +71,14 @@ final class PricedCertificateResource extends AbstractResource implements Serial
 
     /**
      * В строку идёт только присланное: `code` — в свою колонку, `price` — в две. Контекст операции: при создании
-     * без `price` валюта получает значение по умолчанию — правило, которое действует только для вставки.
+     * без `price` валюта получает значение по умолчанию — правило, которое действует только для вставки (вставку
+     * метод узнаёт по `$id === null`).
      */
     #[\Override]
-    public function deserialize(array $attributes, array $references, bool $is_insert, ?int $id, array $link): array
+    public function deserialize(array $attributes, array $references, ?int $id, array $link): array
     {
         $row = [];
-        if ($is_insert && !\array_key_exists('price', $attributes)) {
+        if ($id === null && !\array_key_exists('price', $attributes)) {
             // валюта нового сертификата, если цена не прислана (строковая константа класса считалась бы именем атрибута)
             $row[CertificatesEntity::CURRENCY] = 'RUB';
         }

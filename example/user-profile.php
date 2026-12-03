@@ -226,10 +226,10 @@ abstract class UserComponentResource extends AbstractResource implements Seriali
     }
 
     #[\Override]
-    public function deserialize(array $attributes, array $references, bool $is_insert, ?int $id, array $link): array
+    public function deserialize(array $attributes, array $references, ?int $id, array $link): array
     {
         // Изменение без атрибутов — компонент только ищется; у нового компонента JSON есть всегда (колонка NOT NULL)
-        if ($attributes === [] && !$is_insert) {
+        if ($attributes === [] && $id !== null) {
             return [];
         }
 
