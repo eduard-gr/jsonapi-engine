@@ -19,29 +19,36 @@ declare(strict_types=1);
  *     запрос                          ресурс          кто исполняет
  *     GET   /assets                   `asset`         движок: один SQL-запрос, части — в `included`
  *     PATCH /assets/{id}              `asset`         движок: изменение корня, по связи — изменение части
- *     POST  /assets/vehicles          `vehicle`       ресурс: `insert()` вызывает UseCase «зарегистрировать машину»
- *     POST  /assets/fuel-stations     `fuel-station`  ресурс: `insert()` вызывает UseCase «зарегистрировать станцию»
+ *     POST  /assets/vehicles          `vehicle`       ресурс: `insert()` вызывает UseCase «создать машину»
+ *     POST  /assets/fuel-stations     `fuel-station`  ресурс: `insert()` вызывает UseCase «создать топливную станцию»
  *
  * `/assets` — только чтение и изменение: у `asset` нет `INSERT`, пустой объект без части создать нельзя. Вид объекта
  * (`class`) клиент только читает; сменить его нельзя — у частей нет `DELETE`, поэтому парсер не даст ни удалить
  * часть (`null`), ни заменить её (`lid`).
  *
- * Создание — через ресурс своего вида: он объявляет `InsertInterface`, его `insert()` превращает атрибуты в поля
- * слоя данных `example/DataSource` (правило значения — в конструкторе поля) и вызывает UseCase, который пишет обе
- * строки: `asset` с нужным `class` и строку вида. Подпись объекта при создании клиент шлёт атрибутом `label` части:
- * модель части — её таблица с `asset`, `label` — колонка `asset.caption` (у корня тот же текст — `caption`).
+ * Создание — через ресурс своего вида: он объявляет `InsertInterface`, и вместо записи движка вызывается его
+ * `insert()`, а тот — UseCase приложения. UseCase и должен записать обе строки: `asset` с нужным `class` и строку
+ * вида. Подпись объекта при создании клиент шлёт атрибутом `label` части: модель части — её таблица с `asset`,
+ * `label` — колонка `asset.caption` (у корня тот же текст — `caption`).
  *
- * Что стоит знать:
- *  - изменение пишет движок по описанию: правила полей слоя данных (формат `vin`, границы одометра) действуют только
- *    при создании; исключение — `location` машины: составной атрибут разбирает сам ресурс, и при изменении тоже;
+ * Это каркас: показано, где вызывается свой код, а сам код — заглушки.
+ *  - UseCase ничего не пишет и возвращает id 123; атрибуты операции `insert()` в него не передаёт;
+ *  - `VehicleResource::serialize()` собирает по-настоящему только `location`, остальным атрибутам ставит `'value'`;
+ *  - `VehicleResource::deserialize()` возвращает пустую строку: движок понимает это как «менять нечего» и только
+ *    проверяет, что машина есть.
+ *
+ * Что стоит знать о схеме:
+ *  - изменение пишет движок по описанию, без правил приложения к значениям; своё правило при изменении — только
+ *    через `deserialize()` (так должен разбираться составной `location`);
  *  - `label` части можно и менять — тогда подпись объекта меняется двумя путями: `asset.caption` и `vehicle.label`;
  *  - удаления нет.
  *
- * Пример: `POST /assets/vehicles` создаёт машину, `PATCH /assets/1` меняет подпись и поля части; до, между и после
- * — `GET /assets?include=vehicle,fuel_station`. Обе записи идут через весь конвейер: парсер → `WritePlanner` →
- * `WriterBuilder`.
+ * Пример: `POST /assets/vehicles`, затем `PATCH /assets/1`; до, между и после —
+ * `GET /assets?include=vehicle,fuel_station`. Обе записи идут через весь конвейер: парсер → `WritePlanner` →
+ * `WriterBuilder`. Из-за заглушек `POST` в базе ничего не создаёт (ключ в ответе — 123), а `PATCH` меняет только
+ * `caption` корня.
  *
- * Запуск: php example/asset-resource.php   # SQL — в stderr
+ * Запуск: php example/asset-resource.php   # SQL движка — в stderr
  */
 
 namespace Ggs\JsonApiEngine\Example\AssetResource;
@@ -49,22 +56,7 @@ namespace Ggs\JsonApiEngine\Example\AssetResource;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Document\ResourceRecord;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\AssetAttribute;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\AssetClassAttribute;
 use Ggs\JsonApiEngine\Example\DataSource\Asset\AssetIdentifier;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\AssetRepository;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\CaptionAttribute;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\FuelStation\AddressAttribute;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\FuelStation\FuelStationAttribute;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\FuelStation\FuelStationRepository;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\FuelStation\PumpCountAttribute;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\Vehicle\LineColorAttribute;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\Vehicle\LocationAttribute;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\Vehicle\StartOdometerAttribute;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\Vehicle\VehicleAttribute;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\Vehicle\VehicleRepository;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\Vehicle\VehicleTypeAttribute;
-use Ggs\JsonApiEngine\Example\DataSource\Asset\Vehicle\VinAttribute;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
@@ -77,13 +69,10 @@ use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
-use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 use PDO;
-use RuntimeException;
-use sad_spirit\pg_builder\StatementFactory;
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -92,36 +81,35 @@ require __DIR__ . '/../vendor/autoload.php';
 // ============================================================================================================
 
 /**
- * UseCase «зарегистрировать машину»: строка объекта в `asset` (вид `VEHICLE`), затем строка машины в `vehicle` с
- * тем же `asset_id`. Получает готовые значения полей: каждое уже отвечает своему правилу. Работает в транзакции
- * вызывающего.
+ * UseCase «создать машину». Его дело — записать обе строки: объект в `asset` (вид `VEHICLE`) и машину в `vehicle` с
+ * тем же `asset_id` — и вернуть id объекта.
+ *
+ * Заглушка: в базу не пишет, возвращает id 123.
  */
 final readonly class CreateVehicleUseCase
 {
     public function create(
-        //only required attributes
+        // только обязательные атрибуты
     ): AssetIdentifier
     {
-        /**
-         * Просто тестовый меод
-         */
+        // просто тестовый метод
         return new AssetIdentifier(123);
     }
 }
 
 /**
- * UseCase «зарегистрировать топливную станцию»: строка объекта в `asset` (вид `FUEL_STATION`), затем строка
- * станции в `fuel_station` с тем же `asset_id`.
+ * UseCase «создать топливную станцию». Его дело — записать обе строки: объект в `asset` (вид `FUEL_STATION`) и
+ * станцию в `fuel_station` с тем же `asset_id` — и вернуть id объекта.
+ *
+ * Заглушка: в базу не пишет, возвращает id 123.
  */
-final readonly class RegisterFuelStationUseCase
+final readonly class CreateFuelStationUseCase
 {
-    public function execute(
-        //only required attributes
+    public function create(
+        // только обязательные атрибуты
     ): AssetIdentifier
     {
-        /**
-         * Просто тестовый меод
-         */
+        // просто тестовый метод
         return new AssetIdentifier(123);
     }
 }
@@ -249,19 +237,17 @@ final class AssetResource extends AbstractResource
  * `vehicle`, машина — часть объекта наблюдения (`asset.vehicle`) и ресурс, которым машину создают:
  * `POST /assets/vehicles`.
  *
- * Модель — строка машины со строкой её объекта: `label` — это `asset.caption`. Читает и изменяет ресурс движок.
+ * Модель — строка машины со строкой её объекта: `label` — это `asset.caption`.
  *
- * Вставка своя (`InsertInterface`): `insert()` превращает атрибуты в поля слоя данных `example/DataSource` и
- * вызывает UseCase «зарегистрировать машину», который создаёт и объект (`class = VEHICLE`), и машину.
- * `vehicle_type` обязателен — это проверит парсер. Парсер значения ресурса со своей вставкой не проверяет: вид
- * значения (строка, целое, число) проверяет ресурс, правило значения — конструктор класса поля; любой отказ —
- * `InvalidAttributeException` с именем атрибута, наверху это 400.
+ * Вставка своя (`InsertInterface`): движок строку не пишет, а вызывает `insert()`, тот — UseCase «создать машину».
+ * `vehicle_type` обязателен — это проверит парсер до вызова. Значения атрибутов парсер у ресурса со своей вставкой
+ * не проверяет: это дело `insert()`.
  *
- * `location` — составной атрибут: в документе объект `{"lat": …, "lon": …}`, в базе две колонки, в слое данных одно
- * поле `LocationAttribute`. Составной атрибут движок по описанию не соберёт и не разберёт, поэтому у ресурса свои
- * `serialize()` (чтение: все атрибуты ресурса, `location` — объект либо `null`) и `deserialize()` (изменение,
- * которое пишет движок: атрибут → колонки; `location` проходит правило `LocationAttribute`, остальные значения — как
- * есть). При вставке `deserialize()` не вызывается: её целиком делает `insert()`.
+ * `location` — составной атрибут: в документе объект `{"lat": …, "lon": …}`, в базе две колонки. Составной атрибут
+ * движок по описанию не соберёт и не разберёт, поэтому ресурс объявляет `SerializeInterface` (чтение) и
+ * `DeserializeInterface` (изменение, которое пишет движок). Общая сборка и раскладка по описанию для такого ресурса
+ * выключены целиком: оба метода отвечают за все атрибуты, не только за `location`. При вставке `deserialize()` не
+ * вызывается: её целиком делает `insert()`.
  *
  * `DELETE` нет: часть нельзя ни удалить, ни заменить — вид объекта не меняется.
  */
@@ -275,7 +261,7 @@ final class AssetResource extends AbstractResource
 final class VehicleResource extends AbstractResource implements InsertInterface, SerializeInterface, DeserializeInterface
 {
     public function __construct(
-        private readonly CreateVehicleUseCase $register_vehicle,
+        private readonly CreateVehicleUseCase $create_vehicle,
     ) {}
 
     #[\Override]
@@ -300,7 +286,9 @@ final class VehicleResource extends AbstractResource implements InsertInterface,
     }
 
     /**
-     * Вставка машины: объект и машина — одним UseCase.
+     * Вставка машины: объект и машина — одним UseCase. Движку нужны только ключи созданной строки.
+     *
+     * Каркас: атрибуты операции (`$operation->attributes`) в UseCase не передаются.
      */
     #[\Override]
     public function insert(
@@ -308,13 +296,15 @@ final class VehicleResource extends AbstractResource implements InsertInterface,
         array $link
     ): array
     {
-        $asset_id = $this->register_vehicle->create();
+        $asset_id = $this->create_vehicle->create();
         return [VehicleEntity::ASSET_ID => $asset_id->value];
     }
 
     /**
-     * Чтение: запрошенные атрибуты (`$fields`, в его порядке) из колонок строки. `location` — две колонки в один
-     * объект; координат нет — `null`. Значения из базы через классы полей не проходят.
+     * Чтение: строка модели (`$tuple`: колонка → значение) → ресурс с запрошенными атрибутами (`$fields`, в его
+     * порядке). `location` — две колонки в один объект; координат нет — `null`.
+     *
+     * Каркас: остальные атрибуты получают `'value'` вместо значения своей колонки.
      */
     #[\Override]
     public function serialize(
@@ -333,9 +323,7 @@ final class VehicleResource extends AbstractResource implements InsertInterface,
                 continue;
             }
 
-            /**
-             * При кастомной сериализации нам надо самочтоятельно проходить по полям из источника
-             */
+            // при своей сериализации по колонкам источника надо пройти самостоятельно
             $attributes[$name] = 'value';
         }
 
@@ -348,10 +336,10 @@ final class VehicleResource extends AbstractResource implements InsertInterface,
     }
 
     /**
-     * Изменение, которое пишет движок: присланные атрибуты → колонки модели. `location` — в две колонки, `null`
-     * стирает обе; остальные атрибуты — в свою колонку как есть.
+     * Изменение, которое пишет движок: присланные атрибуты (имя в API → значение) → строка «колонка модели →
+     * значение»; в строку кладётся только присланное. `location` должен разойтись в две колонки.
      *
-     * @throws InvalidAttributeException `location` не объект `{lat, lon}` либо координаты вне границ
+     * Каркас: строка всегда пуста — движок ничего не меняет и только проверяет, что машина есть.
      */
     #[\Override]
     public function deserialize(
@@ -362,19 +350,17 @@ final class VehicleResource extends AbstractResource implements InsertInterface,
     ): array
     {
         $row = [];
-        /**
-         * Трансформация из ресурса в тупле
-         */
+        // преобразование атрибутов ресурса в строку модели
+
         return $row;
     }
-
-
 }
 
 /**
  * `fuel-station`, топливная станция — часть объекта наблюдения (`asset.fuel_station`) и ресурс, которым станцию
  * создают: `POST /assets/fuel-stations`. Устроен как `vehicle`: модель — строка станции со строкой её объекта,
- * вставка своя — UseCase «зарегистрировать топливную станцию». `address` обязателен.
+ * вставка своя — UseCase «создать топливную станцию». `address` обязателен. Составных атрибутов нет, поэтому читает
+ * и изменяет ресурс движок по описанию.
  */
 #[ResourceAttribute('id', column: FuelStationEntity::ASSET_ID)]
 #[ResourceAttribute('label', column: AssetEntity::CAPTION)]
@@ -383,7 +369,7 @@ final class VehicleResource extends AbstractResource implements InsertInterface,
 final class FuelStationResource extends AbstractResource implements InsertInterface
 {
     public function __construct(
-        private readonly RegisterFuelStationUseCase $register_fuel_station,
+        private readonly CreateFuelStationUseCase $create_fuel_station,
     ) {}
 
     #[\Override]
@@ -409,11 +395,13 @@ final class FuelStationResource extends AbstractResource implements InsertInterf
 
     /**
      * Вставка станции: объект и станция — одним UseCase.
+     *
+     * Каркас: атрибуты операции в UseCase не передаются.
      */
     #[\Override]
     public function insert(InsertOperation $operation, array $link): array
     {
-        $asset_id = $this->register_fuel_station->execute();
+        $asset_id = $this->create_fuel_station->create();
         return [FuelStationEntity::ASSET_ID => $asset_id->value];
     }
 }
@@ -476,17 +464,16 @@ $pdo = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EX
 $pdo->exec('pragma foreign_keys = on');
 $pdo->exec(SCHEMA);
 
-// Контейнер зависимостей приложения: части — со своим UseCase создания (→ репозитории), `asset` — без зависимостей
-$factory = new StatementFactory(PDOCompatible: true);
-$asset_repository = new AssetRepository($pdo, $factory);
+// Контейнер зависимостей приложения: `vehicle` и `fuel-station` — со своим UseCase создания, `asset` — без
+// зависимостей
 $container = new ArrayContainer(
     services: [
         new AssetResource(),
         new VehicleResource(
-            register_vehicle: new CreateVehicleUseCase(),
+            create_vehicle: new CreateVehicleUseCase(),
         ),
         new FuelStationResource(
-            register_fuel_station: new RegisterFuelStationUseCase(),
+            create_fuel_station: new CreateFuelStationUseCase(),
         ),
     ],
 );
@@ -495,7 +482,7 @@ echo "GET /assets?include=vehicle,fuel_station\n";
 printAssets(pdo: $pdo, container: $container);
 
 // ---- POST /assets/vehicles: корень документа — ресурс `vehicle`. Вид объекта документ не называет: его знает
-// UseCase; подпись объекта — атрибут `label`
+// UseCase; подпись объекта — атрибут `label`. UseCase — заглушка: в базе ничего не появится, ключ — 123
 $document = [
     'data' => [
         'type' => 'vehicle',
@@ -526,8 +513,9 @@ echo 'keys: ', json_encode($keys), "\n";
 echo "\nGET /assets?include=vehicle,fuel_station\n";
 printAssets(pdo: $pdo, container: $container);
 
-// ---- PATCH /assets/1: корень документа — ресурс `asset`, часть названа по `id` и лежит в `included`. Своего
-// кода нет: корень изменяет движок, изменение части он передаёт её ресурсу по связи
+// ---- PATCH /assets/1: корень документа — ресурс `asset`, часть названа по `id` и лежит в `included`. Корень
+// изменяет движок, изменение части он передаёт её ресурсу по связи. `deserialize()` машины — заглушка: поля части
+// не изменятся
 $document = [
     'data' => [
         'type' => 'asset',
