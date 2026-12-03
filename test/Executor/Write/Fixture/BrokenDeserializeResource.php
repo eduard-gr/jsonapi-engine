@@ -41,7 +41,7 @@ final class BrokenDeserializeResource extends AbstractResource implements Deseri
     }
 
     #[\Override]
-    public function deserialize(array $attributes, array $references, ?int $id, array $link): array
+    public function deserialize(array $attributes, array $references, array $link, ?int $id): array
     {
         return ['no_such_column' => 1];
     }

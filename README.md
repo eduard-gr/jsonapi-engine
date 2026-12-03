@@ -1335,7 +1335,7 @@ public function serialize(array $tuple, array $fields): ResourceRecord
 - **Метод без интерфейса никто не вызовет:** `serialize()` у ресурса, который не реализует `SerializeInterface`, — ошибка `AbstractResource::validate()`.
 - **Дерево, собранное руками, выбирает узел само:** ошибиться молча нельзя — `SerializeReader` для ресурса с интерфейсом и `ManualSerializeReader` для ресурса без него бросают `LogicException` в конструкторе.
 
-**Ручная десериализация.** Зеркало для записи — `Resource\DeserializeInterface` с методом `deserialize(array $attributes, array $references, ?int $id, array $link): array`: ресурс сам строит строку «колонка модели → значение» из данных операции. Общая раскладка (`ResourceDeserializer`: атрибут → его колонка, связь по внешнему ключу → id цели) для такого ресурса не выполняется; по интерфейсу `WriterBuilder` даёт писателям ресурса (`InsertResourceWriter`, `UpdateResourceWriter`) его наследника `ManualResourceDeserializer`. Так записывается составной атрибут.
+**Ручная десериализация.** Зеркало для записи — `Resource\DeserializeInterface` с методом `deserialize(array $attributes, array $references, array $link, ?int $id): array`: ресурс сам строит строку «колонка модели → значение» из данных операции. Общая раскладка (`ResourceDeserializer`: атрибут → его колонка, связь по внешнему ключу → id цели) для такого ресурса не выполняется; по интерфейсу `WriterBuilder` даёт писателям ресурса (`InsertResourceWriter`, `UpdateResourceWriter`) его наследника `ManualResourceDeserializer`. Так записывается составной атрибут.
 
 ```php
 // ресурс с составным атрибутом price = {amount, currency} из колонок nominal и currency
@@ -1347,7 +1347,7 @@ final class PricedCertificateResource extends AbstractResource implements Serial
         return self::UPDATE;
     }
 
-    public function deserialize(array $attributes, array $references, ?int $id, array $link): array
+    public function deserialize(array $attributes, array $references, array $link, ?int $id): array
     {
         $row = [];
         if (\array_key_exists('price', $attributes)) {      // в строку — только присланное
@@ -1361,7 +1361,7 @@ final class PricedCertificateResource extends AbstractResource implements Serial
 ```
 
 - **Вход** — то, что уже проверил парсер: присланные атрибуты (имя в API → значение) и связи по внешнему ключу (имя → `PersistentIdentity` или `null`).
-- **Контекст операции** — отдельными аргументами: `$id` (id изменяемого ресурса; `null` — ресурс создаётся, отдельного признака операции нет), `$link` (колонки связи с родителем → значение). По ним метод может, например, подставить значение по умолчанию только при создании. Объекта контекста нет намеренно: сначала посмотрим, насколько удобны отдельные аргументы. Всё, что относится к запросу или приложению (пользователь, локаль), ресурс получает через конструктор.
+- **Контекст операции** — отдельными аргументами: `$link` (колонки связи с родителем → значение), `$id` (id изменяемого ресурса; `null` — ресурс создаётся, отдельного признака операции нет). По ним метод может, например, подставить значение по умолчанию только при создании. Объекта контекста нет намеренно: сначала посмотрим, насколько удобны отдельные аргументы. Всё, что относится к запросу или приложению (пользователь, локаль), ресурс получает через конструктор.
 - **На методе целиком:** все присланные атрибуты и связи по внешнему ключу, в том числе обычные. В строку кладётся только присланное: присутствие колонки, а не значение, решает, что её трогать.
 - **На писателях остаётся:** первичный ключ и колонки связи с родителем.
 - **Проверяется:** каждая колонка строки — колонка модели ресурса, иначе `LogicException`.

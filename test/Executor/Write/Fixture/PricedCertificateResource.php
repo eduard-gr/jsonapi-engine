@@ -75,7 +75,7 @@ final class PricedCertificateResource extends AbstractResource implements Serial
      * метод узнаёт по `$id === null`).
      */
     #[\Override]
-    public function deserialize(array $attributes, array $references, ?int $id, array $link): array
+    public function deserialize(array $attributes, array $references, array $link, ?int $id): array
     {
         $row = [];
         if ($id === null && !\array_key_exists('price', $attributes)) {

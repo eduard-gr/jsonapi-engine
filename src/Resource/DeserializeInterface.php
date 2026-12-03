@@ -31,7 +31,7 @@ interface DeserializeInterface
      * На методе целиком: все присланные атрибуты и связи по внешнему ключу — общая раскладка по `getAttributes()` для
      * этого ресурса не выполняется. В строку кладётся только присланное: присутствие колонки, а не значение,
      * решает, что её трогать (`null` — это NULL в колонку). Первичный ключ и колонки связи с родителем метод не
-     * пишет: их добавляют писатели; `$id` и `$link` даны только для чтения.
+     * пишет: их добавляют писатели; `$link` и `$id` даны только для чтения.
      *
      * Вставка или изменение — по `$id`: у создаваемого ресурса (`InsertOperation`) id ещё нет, `$id === null`; у
      * изменяемого (`UpdateOperation`) он есть всегда. Отдельного признака операции нет.
@@ -43,13 +43,13 @@ interface DeserializeInterface
      * @param array<string, mixed>                   $attributes присланные атрибуты: имя в API → значение
      * @param array<string, PersistentIdentity|null> $references присланные связи по внешнему ключу: имя → цель,
      *                                                           null — связь очищается
-     * @param int|null                               $id         id изменяемого ресурса; null — ресурс создаётся
-     *                                                           (id даст база)
      * @param array<string, mixed>                   $link       колонки связи с родителем → значение
      *                                                           (`['certificate_id' => 1]`); пусто — родителя нет
+     * @param int|null                               $id         id изменяемого ресурса; null — ресурс создаётся
+     *                                                           (id даст база)
      * @return array<string, mixed> колонка модели → значение; колонка не из модели ресурса — LogicException
      * @throws InvalidAttributeException если присланное значение атрибута разобрать нельзя: клиент получит 400
      *                                   с именем атрибута. Форму значения парсер не проверяет — это делает метод
      */
-    public function deserialize(array $attributes, array $references, ?int $id, array $link): array;
+    public function deserialize(array $attributes, array $references, array $link, ?int $id): array;
 }

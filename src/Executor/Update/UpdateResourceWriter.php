@@ -54,8 +54,8 @@ final readonly class UpdateResourceWriter implements PushExecutorInterface
         $row = $this->deserializer->getRow(
             attributes: $operation->attributes,
             references: $operation->references,
-            id: $id,
             link: $link,
+            id: $id,
         );
 
         return $this->input->push($row, [...$link, $primary => $id]);

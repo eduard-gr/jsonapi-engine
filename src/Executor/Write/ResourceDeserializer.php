@@ -20,8 +20,9 @@ use LogicException;
  *
  * Поток: присланные атрибуты (по колонке из описания атрибута, `getAttribute()->column`) и связи по внешнему ключу (`provider` → `provider_id`:
  * id цели, `null` → NULL) → строка. В строке только присланное: присутствие ключа, а не значение, решает, что колонку
- * трогать. Значение атрибута идёт в его колонку как есть. Остальные аргументы `getRow()` (вставка или изменение,
- * id, колонки связи с родителем) — контекст для ручной десериализации; раскладке по описанию они не нужны.
+ * трогать. Значение атрибута идёт в его колонку как есть. Остальные аргументы `getRow()` (колонки связи с
+ * родителем, id — у создаваемого ресурса `null`) — контекст для ручной десериализации; раскладке по описанию они
+ * не нужны.
  *
  * Объект создаётся на ресурс: его строит `WriterBuilder` и отдаёт писателям ресурса. С ресурса читается только
  * описание, методов экземпляра этот класс не вызывает.
@@ -66,12 +67,12 @@ readonly class ResourceDeserializer
     /**
      * @param array<string, mixed>                   $attributes присланные атрибуты: имя в API → значение
      * @param array<string, PersistentIdentity|null> $references связи по внешнему ключу: имя → цель
-     * @param int|null                               $id         id изменяемого ресурса; null — ресурс создаётся
      * @param array<string, mixed>                   $link       колонки связи с родителем → значение
+     * @param int|null                               $id         id изменяемого ресурса; null — ресурс создаётся
      * @return array<string, mixed> колонка модели → значение
      * @throws LogicException если атрибут неизвестен или составной, связь — не по внешнему ключу
      */
-    public function getRow(array $attributes, array $references, ?int $id, array $link): array
+    public function getRow(array $attributes, array $references, array $link, ?int $id): array
     {
         $resource = $this->resource;
         $class = $resource::class;

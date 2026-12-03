@@ -15,8 +15,8 @@ use LogicException;
  * `ResourceDeserializer`: тот раскладывает атрибуты по описанию (`getAttributes()`), этот отдаёт данные ресурсу.
  * Зеркало `Executor\Select\ManualSerializeReader`.
  *
- * Поток: присланные атрибуты и связи по внешнему ключу + контекст операции (id ресурса — у создаваемого `null`,
- * колонки связи с родителем) → `deserialize($attributes, $references, $id, $link)` на экземпляре ресурса → строка
+ * Поток: присланные атрибуты и связи по внешнему ключу + контекст операции (колонки связи с родителем, id ресурса
+ * — у создаваемого `null`) → `deserialize($attributes, $references, $link, $id)` на экземпляре ресурса → строка
  * «колонка модели → значение».
  *
  * Когда ставится: ресурс реализует `Resource\DeserializeInterface`. `WriterBuilder` проверяет это по классу ресурса из
@@ -63,9 +63,9 @@ final readonly class ManualResourceDeserializer extends ResourceDeserializer
      * @throws InvalidAttributeException если ресурс не принял присланное значение (наверху — 400)
      */
     #[\Override]
-    public function getRow(array $attributes, array $references, ?int $id, array $link): array
+    public function getRow(array $attributes, array $references, array $link, ?int $id): array
     {
-        $row = $this->manual->deserialize($attributes, $references, $id, $link);
+        $row = $this->manual->deserialize($attributes, $references, $link, $id);
         $class = $this->resource::class;
         $tree = ModelTree::of($class);
         foreach (array_keys($row) as $column) {

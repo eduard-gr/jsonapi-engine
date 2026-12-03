@@ -345,8 +345,8 @@ final class VehicleResource extends AbstractResource implements InsertInterface,
     public function deserialize(
         array $attributes,
         array $references,
-        ?int $id,
-        array $link
+        array $link,
+        ?int $id
     ): array
     {
         $row = [];

@@ -51,8 +51,8 @@ final readonly class InsertResourceWriter implements PushExecutorInterface
             $this->deserializer->getRow(
                 attributes: $operation->attributes,
                 references: $operation->references,
-                id: null,
                 link: $link,
+                id: null,
             ),
             $link,
         );
