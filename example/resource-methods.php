@@ -262,8 +262,8 @@ final class DomainResource extends AbstractResource implements InsertInterface, 
             // UseCase делает всё сам, включая INSERT; аргументы — из операции и связи с родителем
             $domain_id = $this->add_domain->execute(
                 certificate_id: (int) $link[DomainsEntity::CERTIFICATE_ID],
-                domain_name: (string) ($operation->attributes['domain_name'] ?? ''),
-                is_primary: (bool) ($operation->attributes['is_primary'] ?? false),
+                domain_name: $operation->attributes->has('domain_name') ? $operation->attributes->getString('domain_name') : '',
+                is_primary: $operation->attributes->has('is_primary') && $operation->attributes->getBool('is_primary'),
             );
         } catch (InvalidArgumentException $exception) {
             // Отказ UseCase → ошибка атрибута для клиента (400)
@@ -280,13 +280,13 @@ final class DomainResource extends AbstractResource implements InsertInterface, 
     #[\Override]
     public function update(UpdateOperation $operation, array $link): array
     {
-        $domain_name = $operation->attributes['domain_name'] ?? null;
+        $domain_name = $operation->attributes->has('domain_name') ? $operation->attributes->getNullableString('domain_name') : null;
         try {
             // Принадлежность сертификату из $link проверяет UseCase: чужой домен он не найдёт
             $found = $this->rename_domain->execute(
                 certificate_id: (int) $link[DomainsEntity::CERTIFICATE_ID],
                 domain_id: $operation->identity->id,
-                domain_name: $domain_name === null ? null : (string) $domain_name,
+                domain_name: $domain_name,
             );
         } catch (InvalidArgumentException $exception) {
             throw new InvalidAttributeException(

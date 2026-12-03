@@ -33,7 +33,7 @@ final class RequiredTest extends TestCase
             resource: RequiredStationResource::class,
             id: '1',
         );
-        self::assertSame(['status' => 'ACTIVE'], $update->attributes);
+        self::assertSame(['status' => 'ACTIVE'], $update->attributes->toArray());
 
         // PATCH может обнулить `currency`: он `nullable`, а обязателен только при вставке
         $update = $parser->update(
@@ -41,7 +41,7 @@ final class RequiredTest extends TestCase
             resource: RequiredStationResource::class,
             id: '1',
         );
-        self::assertNull($update->attributes['currency']);
+        self::assertNull($update->attributes->getValue('currency'));
 
         // PATCH может удалить последнего ребёнка: связь обязательна только при вставке
         $update = $parser->update(

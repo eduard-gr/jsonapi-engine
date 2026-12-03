@@ -7,6 +7,8 @@ namespace Ggs\JsonApiEngine\Test\Executor\Write\Fixture;
 use Ggs\JsonApiEngine\Document\ResourceRecord;
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
+use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
@@ -75,18 +77,18 @@ final class PricedCertificateResource extends AbstractResource implements Serial
      * метод узнаёт по `$id === null`).
      */
     #[\Override]
-    public function deserialize(array $attributes, array $references, array $link, ?int $id): array
+    public function deserialize(AttributeValues $attributes, ReferenceValues $references, array $link, ?int $id): array
     {
         $row = [];
-        if ($id === null && !\array_key_exists('price', $attributes)) {
+        if ($id === null && !$attributes->has('price')) {
             // валюта нового сертификата, если цена не прислана (строковая константа класса считалась бы именем атрибута)
             $row[CertificatesEntity::CURRENCY] = 'RUB';
         }
-        if (\array_key_exists('code', $attributes)) {
-            $row[CertificatesEntity::CODE] = $attributes['code'];
+        if ($attributes->has('code')) {
+            $row[CertificatesEntity::CODE] = $attributes->getValue('code');
         }
-        if (\array_key_exists('price', $attributes)) {
-            $price = $attributes['price'];
+        if ($attributes->has('price')) {
+            $price = $attributes->getValue('price');
             // Форму значения парсер не проверяет: плохое значение — ошибка клиента, а не ресурса
             if (!\is_array($price) || !isset($price['amount'], $price['currency'])) {
                 throw new InvalidAttributeException(

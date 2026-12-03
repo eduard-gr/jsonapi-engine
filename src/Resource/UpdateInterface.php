@@ -39,7 +39,8 @@ use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 interface UpdateInterface
 {
     /**
-     * @param UpdateOperation      $operation операция в терминах ресурса: `identity->id`, `attributes`, `references`
+     * @param UpdateOperation      $operation операция в терминах ресурса: `identity->id`, `attributes`
+     *                                        (`AttributeValues`), `references` (`ReferenceValues`)
      *                                        (только присланное; `null` — записать NULL или снять связь)
      * @param array<string, mixed> $link      колонки связи с родителем (`certificate_id => 1`), у корня — пусто;
      *                                        это условие принадлежности, проверить его — дело метода

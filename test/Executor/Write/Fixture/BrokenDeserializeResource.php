@@ -6,6 +6,8 @@ namespace Ggs\JsonApiEngine\Test\Executor\Write\Fixture;
 
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
+use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
@@ -41,7 +43,7 @@ final class BrokenDeserializeResource extends AbstractResource implements Deseri
     }
 
     #[\Override]
-    public function deserialize(array $attributes, array $references, array $link, ?int $id): array
+    public function deserialize(AttributeValues $attributes, ReferenceValues $references, array $link, ?int $id): array
     {
         return ['no_such_column' => 1];
     }

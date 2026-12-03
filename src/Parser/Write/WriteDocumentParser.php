@@ -347,8 +347,12 @@ final class WriteDocumentParser
                     lid: (string) $item['lid'],
                 )
                 : null,
-            attributes: $content['attributes'],
-            references: $content['references'],
+            attributes: new AttributeValues(
+                values: $content['attributes'],
+            ),
+            references: new ReferenceValues(
+                values: $content['references'],
+            ),
             relationships: $content['relationships'],
         );
     }
@@ -376,8 +380,12 @@ final class WriteDocumentParser
             identity: new PersistentIdentity(
                 id: (int) $item['id'],
             ),
-            attributes: $content['attributes'],
-            references: $content['references'],
+            attributes: new AttributeValues(
+                values: $content['attributes'],
+            ),
+            references: new ReferenceValues(
+                values: $content['references'],
+            ),
             relationships: $content['relationships'],
         );
     }

@@ -17,16 +17,16 @@ final readonly class UpdateOperation extends WriteOperation
 {
     /**
      * @param class-string<AbstractResource>                 $resource      описание ресурса (по `type` документа)
-     * @param array<string, mixed>                   $attributes    присланные атрибуты: имя → значение
-     * @param array<string, PersistentIdentity|null> $references    связи по внешнему ключу: имя → цель (только
+     * @param AttributeValues                        $attributes    присланные атрибуты: имя → значение
+     * @param ReferenceValues                        $references    связи по внешнему ключу: имя → цель (только
      *                                                              существующий ресурс), null — снять связь
      * @param array<string, RelationshipOperation>   $relationships связи по владению: имя → операции над детьми
      */
     public function __construct(
         string $resource,
         public PersistentIdentity $identity,
-        public array $attributes,
-        public array $references,
+        public AttributeValues $attributes,
+        public ReferenceValues $references,
         public array $relationships,
     ) {
         parent::__construct(

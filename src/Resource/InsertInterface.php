@@ -39,7 +39,8 @@ use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 interface InsertInterface
 {
     /**
-     * @param InsertOperation      $operation операция в терминах ресурса: `attributes`, `references`
+     * @param InsertOperation      $operation операция в терминах ресурса: `attributes` (`AttributeValues`),
+     *                                        `references` (`ReferenceValues`)
      * @param array<string, mixed> $link      колонки связи с родителем (`certificate_id => 1`), у корня — пусто;
      *                                        записать их — дело метода
      * @return array<string, mixed> ключи созданной строки, колонка модели → значение: первичный ключ и колонки, по

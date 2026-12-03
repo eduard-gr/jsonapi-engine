@@ -1346,7 +1346,7 @@ public function serialize(array $tuple, array $fields): ResourceRecord
 - **Метод без интерфейса никто не вызовет:** `serialize()` у ресурса, который не реализует `SerializeInterface`, — ошибка `AbstractResource::validate()`.
 - **Дерево, собранное руками, выбирает узел само:** ошибиться молча нельзя — `SerializeReader` для ресурса с интерфейсом и `ManualSerializeReader` для ресурса без него бросают `LogicException` в конструкторе.
 
-**Ручная десериализация.** Зеркало для записи — `Resource\DeserializeInterface` с методом `deserialize(array $attributes, array $references, array $link, ?int $id): array`: ресурс сам строит строку «колонка модели → значение» из данных операции. Общая раскладка (`ResourceDeserializer`: атрибут → его колонка, связь по внешнему ключу → id цели) для такого ресурса не выполняется; по интерфейсу `WriterBuilder` даёт писателям ресурса (`InsertResourceWriter`, `UpdateResourceWriter`) его наследника `ManualResourceDeserializer`. Так записывается составной атрибут.
+**Ручная десериализация.** Зеркало для записи — `Resource\DeserializeInterface` с методом `deserialize(AttributeValues $attributes, ReferenceValues $references, array $link, ?int $id): array`: ресурс сам строит строку «колонка модели → значение» из данных операции. Общая раскладка (`ResourceDeserializer`: атрибут → его колонка, связь по внешнему ключу → id цели) для такого ресурса не выполняется; по интерфейсу `WriterBuilder` даёт писателям ресурса (`InsertResourceWriter`, `UpdateResourceWriter`) его наследника `ManualResourceDeserializer`. Так записывается составной атрибут.
 
 ```php
 // ресурс с составным атрибутом price = {amount, currency} из колонок nominal и currency
@@ -1358,12 +1358,13 @@ final class PricedCertificateResource extends AbstractResource implements Serial
         return self::UPDATE;
     }
 
-    public function deserialize(array $attributes, array $references, array $link, ?int $id): array
+    public function deserialize(AttributeValues $attributes, ReferenceValues $references, array $link, ?int $id): array
     {
         $row = [];
-        if (\array_key_exists('price', $attributes)) {      // в строку — только присланное
-            $row[CertificatesEntity::NOMINAL] = $attributes['price']['amount'];
-            $row[CertificatesEntity::CURRENCY] = $attributes['price']['currency'];
+        if ($attributes->has('price')) {                    // в строку — только присланное
+            $price = $attributes->getArray('price');        // не объект — InvalidAttributeException, клиенту 400
+            $row[CertificatesEntity::NOMINAL] = $price['amount'];
+            $row[CertificatesEntity::CURRENCY] = $price['currency'];
         }
 
         return $row;
@@ -1371,7 +1372,8 @@ final class PricedCertificateResource extends AbstractResource implements Serial
 }
 ```
 
-- **Вход** — то, что уже проверил парсер: присланные атрибуты (имя в API → значение) и связи по внешнему ключу (имя → `PersistentIdentity` или `null`).
+- **Вход** — то, что уже проверил парсер: присланные атрибуты (`Parser\Write\AttributeValues`, имя в API → значение) и связи по внешнему ключу (`Parser\Write\ReferenceValues`, имя → `PersistentIdentity` или `null`). Те же объекты лежат в операции (`$operation->attributes`, `$operation->references`) и приходят в `insert()`/`update()` ресурса.
+- **Чтение значений:** `has(имя)` — прислано ли (хотя бы и `null`); `getString()`, `getInt()`, `getFloat()`, `getBool()`, `getArray()` и их пары `getNullable…()` проверяют тип и сами бросают `InvalidAttributeException` с именем атрибута; `getValue()` — как прислано. Типы — как в JSON, без приведения (`getFloat()` принимает и целое). У связей — `getIdentity()` и `getId()`. Спросить неприсланное — `LogicException`: сначала `has()`. Движку для перебора — `toArray()`.
 - **Контекст операции** — отдельными аргументами: `$link` (колонки связи с родителем → значение), `$id` (id изменяемого ресурса; `null` — ресурс создаётся, отдельного признака операции нет). По ним метод может, например, подставить значение по умолчанию только при создании. Объекта контекста нет намеренно: сначала посмотрим, насколько удобны отдельные аргументы. Всё, что относится к запросу или приложению (пользователь, локаль), ресурс получает через конструктор.
 - **На методе целиком:** все присланные атрибуты и связи по внешнему ключу, в том числе обычные. В строку кладётся только присланное: присутствие колонки, а не значение, решает, что её трогать.
 - **На писателях остаётся:** первичный ключ и колонки связи с родителем.
@@ -1516,6 +1518,7 @@ php example/db/seed.php [количество сертификатов]  # пе�
 | `test/Executor/Select/RegisterReaderTest.php` | `RegisterReader`: повторный `type:id` даёт зарегистрированный объект, `null` проходит на своём месте, ресурсы попадают в реестр. |
 | `test/Executor/Select/AscendingKeyReaderTest.php` | `AscendingKeyReader`: упорядоченный поток проходит без изменений (с `null`), строгий порядок отвергает повтор ключа, нестрогий — убывание; неупорядоченный `outer` слияния — исключение. |
 | `test/Parser/Write/WriteDocumentParserTest.php` | Парсер записи: дерево операций для `POST`, `PATCH` и `DELETE` (классы операций, порядок детей, признак замены), ошибки клиента со статусом и указателем. |
+| `test/Parser/Write/OperationValuesTest.php` | Присланные значения операции: `AttributeValues` (присутствие имени, методы с проверкой типа, 400 на значение не того типа, `LogicException` на неприсланное) и `ReferenceValues`. |
 | `test/Parser/Write/RequiredTest.php` | Обязательные атрибуты и связи (`required`): полный документ принимается, неполный — 400 с указателем (атрибут, `null` в обязательном атрибуте при вставке, связь по внешнему ключу, связь по владению, ресурс из `included`, обязательное при изменении); `PATCH` может не присылать и удалять обязательное только при вставке; правила `validate()` для маски. |
 | `test/Plan/Write/WritePlannerTest.php` | Планировщик записи: ветви места только для встреченных операций, связи в порядке объявления, узел замены под узлом связи и без него, объединение по корням, родитель вложенного маршрута. |
 | `test/Plan/Insert/InsertPlannerTest.php`, `test/Plan/Update/UpdatePlannerTest.php` | Поддеревья таблиц вставки и изменения по модели: одна таблица, модель из двух таблиц, ресурс без `INSERT` в `getMethods()`. |

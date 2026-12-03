@@ -390,24 +390,24 @@ final class StationResource extends AbstractResource implements InsertAggregateI
         // Обязательные атрибуты и связи уже проверил парсер: здесь они есть и не пусты
         $address = self::getChildren(operation: $operation, relationship: 'address')[0];
         $station = new StationDraft(
-            name: (string) $operation->attributes['name'],
-            code: (string) $operation->attributes['code'],
-            city: (string) $address->attributes['city'],
+            name: $operation->attributes->getString('name'),
+            code: $operation->attributes->getString('code'),
+            city: $address->attributes->getString('city'),
             tanks: array_map(
                 static fn(InsertOperation $tank): TankDraft => new TankDraft(
-                    number: (int) $tank->attributes['number'],
-                    fuel_type: (string) $tank->attributes['fuel_type'],
-                    capacity: (int) $tank->attributes['capacity'],
+                    number: $tank->attributes->getInt('number'),
+                    fuel_type: $tank->attributes->getString('fuel_type'),
+                    capacity: $tank->attributes->getInt('capacity'),
                 ),
                 self::getChildren(operation: $operation, relationship: 'tanks'),
             ),
             pumps: array_map(
                 static fn(InsertOperation $pump): PumpDraft => new PumpDraft(
-                    number: (int) $pump->attributes['number'],
+                    number: $pump->attributes->getInt('number'),
                     nozzles: array_map(
                         static fn(InsertOperation $nozzle): NozzleDraft => new NozzleDraft(
-                            tank_number: (int) $nozzle->attributes['tank_number'],
-                            fuel_type: (string) $nozzle->attributes['fuel_type'],
+                            tank_number: $nozzle->attributes->getInt('tank_number'),
+                            fuel_type: $nozzle->attributes->getString('fuel_type'),
                         ),
                         self::getChildren(operation: $pump, relationship: 'nozzles'),
                     ),

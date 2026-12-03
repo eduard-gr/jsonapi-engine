@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Executor\Write;
 
-use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
+use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
+use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use LogicException;
@@ -15,7 +16,7 @@ use LogicException;
  * ресурс из строки (сериализация), этот — строку из ресурса (десериализация).
  *
  * Документ JSON:API класс не разбирает: это делает `Parser\Write\WriteDocumentParser`, а сюда приходят уже данные
- * операции (`attributes`, `references`). Десериализация здесь — вторая половина пути «документ → строка»: имена
+ * операции (`Parser\Write\AttributeValues`, `Parser\Write\ReferenceValues`). Десериализация здесь — вторая половина пути «документ → строка»: имена
  * API → колонки модели.
  *
  * Поток: присланные атрибуты (по колонке из описания атрибута, `getAttribute()->column`) и связи по внешнему ключу (`provider` → `provider_id`:
@@ -65,19 +66,19 @@ readonly class ResourceDeserializer
     }
 
     /**
-     * @param array<string, mixed>                   $attributes присланные атрибуты: имя в API → значение
-     * @param array<string, PersistentIdentity|null> $references связи по внешнему ключу: имя → цель
-     * @param array<string, mixed>                   $link       колонки связи с родителем → значение
-     * @param int|null                               $id         id изменяемого ресурса; null — ресурс создаётся
+     * @param AttributeValues      $attributes присланные атрибуты: имя в API → значение
+     * @param ReferenceValues      $references связи по внешнему ключу: имя → цель
+     * @param array<string, mixed> $link       колонки связи с родителем → значение
+     * @param int|null             $id         id изменяемого ресурса; null — ресурс создаётся
      * @return array<string, mixed> колонка модели → значение
      * @throws LogicException если атрибут неизвестен или составной, связь — не по внешнему ключу
      */
-    public function getRow(array $attributes, array $references, array $link, ?int $id): array
+    public function getRow(AttributeValues $attributes, ReferenceValues $references, array $link, ?int $id): array
     {
         $resource = $this->resource;
         $class = $resource::class;
         $row = [];
-        foreach ($attributes as $name => $value) {
+        foreach ($attributes->toArray() as $name => $value) {
             $attribute = $resource::getAttribute($name)
                 ?? throw new LogicException("{$class}: unknown attribute {$name}");
             if ($attribute->isComposite()) {
@@ -87,7 +88,7 @@ readonly class ResourceDeserializer
             }
             $row[$attribute->column ?? $name] = $value;
         }
-        foreach ($references as $name => $target) {
+        foreach ($references->toArray() as $name => $target) {
             $foreign = $resource::getForeignRelationship($name)
                 ?? throw new LogicException("{$class}: {$name} is not a foreign-key relationship");
             $row[(string) $foreign->relation[0]] = $target?->id;

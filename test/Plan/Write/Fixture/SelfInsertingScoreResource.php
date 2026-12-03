@@ -44,7 +44,7 @@ final class SelfInsertingScoreResource extends AbstractResource implements Inser
     #[\Override]
     public function insert(InsertOperation $operation, array $link): array
     {
-        $this->calls[] = ['attributes' => $operation->attributes, 'link' => $link];
+        $this->calls[] = ['attributes' => $operation->attributes->toArray(), 'link' => $link];
 
         return [RatingsSource::CERTIFICATE_ID => 40 + \count($this->calls)];
     }

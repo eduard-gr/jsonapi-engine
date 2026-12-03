@@ -9,8 +9,10 @@ use Ggs\JsonApiEngine\Example\Resource\CertificateWithDetailResource;
 use Ggs\JsonApiEngine\Example\Resource\DeliveryResource;
 use Ggs\JsonApiEngine\Example\Resource\DomainResource;
 use Ggs\JsonApiEngine\Example\Resource\ProviderResource;
+use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteEntityNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
 use Ggs\JsonApiEngine\Plan\Insert\InsertResourceNode;
@@ -141,8 +143,12 @@ final class WritePlannerTest extends TestCase
         $root = new UpdateOperation(
             resource: BrokenLinkResource::class,
             identity: new PersistentIdentity(id: 1),
-            attributes: [],
-            references: [],
+            attributes: new AttributeValues(
+                values: [],
+            ),
+            references: new ReferenceValues(
+                values: [],
+            ),
             relationships: [
                 'logs' => new RelationshipOperation(
                     replace: false,
@@ -239,8 +245,12 @@ final class WritePlannerTest extends TestCase
             new InsertOperation(
                 resource: ProviderResource::class,
                 identity: null,
-                attributes: [],
-                references: [],
+                attributes: new AttributeValues(
+                    values: [],
+                ),
+                references: new ReferenceValues(
+                    values: [],
+                ),
                 relationships: [],
             ),
         ]);

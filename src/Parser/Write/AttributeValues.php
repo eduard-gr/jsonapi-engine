@@ -1,0 +1,219 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Ggs\JsonApiEngine\Parser\Write;
+
+use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
+use LogicException;
+
+/**
+ * Присланные атрибуты одного ресурса документа: имя в API → значение. Лежит в операции (`InsertOperation::$attributes`,
+ * `UpdateOperation::$attributes`) и приходит в код ресурса: в `deserialize()` (`Resource\DeserializeInterface`)
+ * аргументом, в `insert()`/`update()` (`Resource\InsertInterface`, `Resource\UpdateInterface`) — в операции. Пара —
+ * `ReferenceValues` (связи по внешнему ключу).
+ *
+ * Зачем класс, а не массив: значение атрибута парсер не проверяет (только имя, право записи и `null` без
+ * `nullable`), его тип — дело ресурса. Методы `getString()`, `getInt()`… проверяют тип и сами бросают
+ * `Resource\InvalidAttributeException` с именем атрибута — клиент получает 400. «Не прислан» и «прислан `null`» не
+ * путаются: первое — `has()`, второе — значение метода `getNullable…()`.
+ *
+ * Здесь только присланное: присутствие имени, а не значение, решает, что атрибут трогать. Спросить значение
+ * неприсланного атрибута — ошибка кода ресурса, `LogicException`: сначала `has()`. Так опечатка в имени не
+ * превращается молча в `null`.
+ *
+ * Типы — как в JSON, без приведения: строка `"5"` — не целое, `1` — не `true`. Одно исключение: `getFloat()` принимает
+ * целое (`1000` и `1000.0` в JSON — одно число). Описание ресурса класс не знает: что тип совпадает с `type` атрибута,
+ * он не проверяет.
+ *
+ * Движок значения не читает по одному: `Executor\Write\ResourceDeserializer` перебирает `toArray()`.
+ */
+final readonly class AttributeValues
+{
+    /**
+     * @param array<string, mixed> $values имя атрибута в API → присланное значение
+     */
+    public function __construct(
+        private array $values = [],
+    ) {}
+
+    /**
+     * Атрибут прислан — хотя бы и со значением `null`.
+     */
+    public function has(string $name): bool
+    {
+        return array_key_exists($name, $this->values);
+    }
+
+    /**
+     * Не прислано ни одного атрибута.
+     */
+    public function isEmpty(): bool
+    {
+        return $this->values === [];
+    }
+
+    /**
+     * @return list<string> имена присланных атрибутов в порядке документа
+     */
+    public function getNames(): array
+    {
+        return array_keys($this->values);
+    }
+
+    /**
+     * @return array<string, mixed> имя → значение, как прислано
+     */
+    public function toArray(): array
+    {
+        return $this->values;
+    }
+
+    /**
+     * Значение как прислано, без проверки типа.
+     *
+     * @throws LogicException если атрибут не прислан
+     */
+    public function getValue(string $name): mixed
+    {
+        if (!array_key_exists($name, $this->values)) {
+            throw new LogicException("attribute {$name} is not sent: check has() first");
+        }
+
+        return $this->values[$name];
+    }
+
+    /**
+     * @throws InvalidAttributeException если значение — не строка (в том числе `null`)
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getString(string $name): string
+    {
+        $value = $this->getValue($name);
+        if (!is_string($value)) {
+            throw new InvalidAttributeException(
+                attribute: $name,
+                detail: "{$name} must be a string",
+            );
+        }
+
+        return $value;
+    }
+
+    /**
+     * @throws InvalidAttributeException если значение — не целое (в том числе `null`)
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getInt(string $name): int
+    {
+        $value = $this->getValue($name);
+        if (!is_int($value)) {
+            throw new InvalidAttributeException(
+                attribute: $name,
+                detail: "{$name} must be an integer",
+            );
+        }
+
+        return $value;
+    }
+
+    /**
+     * Целое тоже принимается: `1000` и `1000.0` в JSON — одно число.
+     *
+     * @throws InvalidAttributeException если значение — не число (в том числе `null`)
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getFloat(string $name): float
+    {
+        $value = $this->getValue($name);
+        if (!is_int($value) && !is_float($value)) {
+            throw new InvalidAttributeException(
+                attribute: $name,
+                detail: "{$name} must be a number",
+            );
+        }
+
+        return (float) $value;
+    }
+
+    /**
+     * @throws InvalidAttributeException если значение — не `true`/`false` (в том числе `null`)
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getBool(string $name): bool
+    {
+        $value = $this->getValue($name);
+        if (!is_bool($value)) {
+            throw new InvalidAttributeException(
+                attribute: $name,
+                detail: "{$name} must be a boolean",
+            );
+        }
+
+        return $value;
+    }
+
+    /**
+     * Значение составного атрибута: объект или список JSON. Что внутри, разбирает ресурс.
+     *
+     * @throws InvalidAttributeException если значение — не объект и не список (в том числе `null`)
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getArray(string $name): array
+    {
+        $value = $this->getValue($name);
+        if (!is_array($value)) {
+            throw new InvalidAttributeException(
+                attribute: $name,
+                detail: "{$name} must be an object or a list",
+            );
+        }
+
+        return $value;
+    }
+
+    /**
+     * @throws InvalidAttributeException если значение — не строка и не `null`
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getNullableString(string $name): ?string
+    {
+        return $this->getValue($name) === null ? null : $this->getString($name);
+    }
+
+    /**
+     * @throws InvalidAttributeException если значение — не целое и не `null`
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getNullableInt(string $name): ?int
+    {
+        return $this->getValue($name) === null ? null : $this->getInt($name);
+    }
+
+    /**
+     * @throws InvalidAttributeException если значение — не число и не `null`
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getNullableFloat(string $name): ?float
+    {
+        return $this->getValue($name) === null ? null : $this->getFloat($name);
+    }
+
+    /**
+     * @throws InvalidAttributeException если значение — не `true`/`false` и не `null`
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getNullableBool(string $name): ?bool
+    {
+        return $this->getValue($name) === null ? null : $this->getBool($name);
+    }
+
+    /**
+     * @throws InvalidAttributeException если значение — не объект, не список и не `null`
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getNullableArray(string $name): ?array
+    {
+        return $this->getValue($name) === null ? null : $this->getArray($name);
+    }
+}

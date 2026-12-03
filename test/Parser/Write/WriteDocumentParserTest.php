@@ -10,11 +10,13 @@ use Ggs\JsonApiEngine\Example\Resource\DomainResource;
 use Ggs\JsonApiEngine\Example\Resource\ProviderResource;
 use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\ResourceNotFoundException;
+use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\LocalIdentity;
 use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
+use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Parser\Write\RelationshipOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
@@ -50,8 +52,12 @@ final class WriteDocumentParserTest extends TestCase
             new InsertOperation(
                 resource: CertificateWithDetailResource::class,
                 identity: null,
-                attributes: ['code' => 'P-1', 'buyer_email' => 'b@t.test'],
-                references: ['provider' => new PersistentIdentity(id: 2)],
+                attributes: new AttributeValues(
+                    values: ['code' => 'P-1', 'buyer_email' => 'b@t.test'],
+                ),
+                references: new ReferenceValues(
+                    values: ['provider' => new PersistentIdentity(id: 2)],
+                ),
                 relationships: [
                     'delivery' => new RelationshipOperation(replace: false, children: [
                         self::insert(DeliveryResource::class, 'del1', ['delivery_channel' => 'EMAIL']),
@@ -107,8 +113,12 @@ final class WriteDocumentParserTest extends TestCase
         self::assertEquals(new UpdateOperation(
             resource: CertificateWithDetailResource::class,
             identity: new PersistentIdentity(id: 1),
-            attributes: ['recipient_name' => null],
-            references: ['provider' => null],
+            attributes: new AttributeValues(
+                values: ['recipient_name' => null],
+            ),
+            references: new ReferenceValues(
+                values: ['provider' => null],
+            ),
             relationships: [
                 // to-one через lid — замена: текущий ребёнок удаляется
                 'delivery' => new RelationshipOperation(replace: true, children: [
@@ -120,8 +130,12 @@ final class WriteDocumentParserTest extends TestCase
                     new UpdateOperation(
                         resource: DomainResource::class,
                         identity: new PersistentIdentity(id: 3),
-                        attributes: ['is_primary' => true],
-                        references: [],
+                        attributes: new AttributeValues(
+                            values: ['is_primary' => true],
+                        ),
+                        references: new ReferenceValues(
+                            values: [],
+                        ),
                         relationships: [],
                     ),
                     new KeepOperation(resource: DomainResource::class, identity: new PersistentIdentity(id: 5)),
@@ -363,8 +377,12 @@ final class WriteDocumentParserTest extends TestCase
         return new InsertOperation(
             resource: $resource,
             identity: $lid === null ? null : new LocalIdentity(lid: $lid),
-            attributes: $attributes,
-            references: [],
+            attributes: new AttributeValues(
+                values: $attributes,
+            ),
+            references: new ReferenceValues(
+                values: [],
+            ),
             relationships: [],
         );
     }

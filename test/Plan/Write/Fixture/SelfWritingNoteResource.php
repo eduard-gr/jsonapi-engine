@@ -59,7 +59,7 @@ final class SelfWritingNoteResource extends AbstractResource implements InsertIn
         $this->rows[$id] = [
             WritableNotesSource::ID => $id,
             WritableNotesSource::CERTIFICATE_ID => $link[WritableNotesSource::CERTIFICATE_ID] ?? null,
-            WritableNotesSource::TEXT => $operation->attributes['text'] ?? '',
+            WritableNotesSource::TEXT => $operation->attributes->has('text') ? $operation->attributes->getValue('text') : '',
         ];
 
         return [WritableNotesSource::ID => $id];
@@ -73,8 +73,8 @@ final class SelfWritingNoteResource extends AbstractResource implements InsertIn
         if (!$this->isOwned(id: $id, link: $link)) {
             return [];
         }
-        if (\array_key_exists('text', $operation->attributes)) {
-            $this->rows[$id][WritableNotesSource::TEXT] = $operation->attributes['text'];
+        if ($operation->attributes->has('text')) {
+            $this->rows[$id][WritableNotesSource::TEXT] = $operation->attributes->getValue('text');
         }
 
         return [WritableNotesSource::ID => $id];

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Executor\Write;
 
 use Ggs\JsonApiEngine\Model\ModelTree;
+use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
+use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
@@ -15,7 +17,7 @@ use LogicException;
  * `ResourceDeserializer`: тот раскладывает атрибуты по описанию (`getAttributes()`), этот отдаёт данные ресурсу.
  * Зеркало `Executor\Select\ManualSerializeReader`.
  *
- * Поток: присланные атрибуты и связи по внешнему ключу + контекст операции (колонки связи с родителем, id ресурса
+ * Поток: присланные атрибуты (`AttributeValues`) и связи по внешнему ключу (`ReferenceValues`) + контекст операции (колонки связи с родителем, id ресурса
  * — у создаваемого `null`) → `deserialize($attributes, $references, $link, $id)` на экземпляре ресурса → строка
  * «колонка модели → значение».
  *
@@ -63,7 +65,7 @@ final readonly class ManualResourceDeserializer extends ResourceDeserializer
      * @throws InvalidAttributeException если ресурс не принял присланное значение (наверху — 400)
      */
     #[\Override]
-    public function getRow(array $attributes, array $references, array $link, ?int $id): array
+    public function getRow(AttributeValues $attributes, ReferenceValues $references, array $link, ?int $id): array
     {
         $row = $this->manual->deserialize($attributes, $references, $link, $id);
         $class = $this->resource::class;

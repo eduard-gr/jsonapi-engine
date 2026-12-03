@@ -7,8 +7,10 @@ namespace Ggs\JsonApiEngine\Test\Plan\Write;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Insert\ManualInsertResourceWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
+use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
@@ -89,8 +91,12 @@ final class ManualInsertTest extends TestCase
                 new InsertOperation(
                     resource: SelfInsertingWithoutPostResource::class,
                     identity: null,
-                    attributes: ['score' => 5],
-                    references: [],
+                    attributes: new AttributeValues(
+                        values: ['score' => 5],
+                    ),
+                    references: new ReferenceValues(
+                        values: [],
+                    ),
                     relationships: [],
                 ),
             ],

@@ -87,10 +87,10 @@ function operations(WriteOperation $operation, string $indent = ''): string
         throw new LogicException('Unknown operation ' . $operation::class);
     }
     $output .= ' ' . ($operation->identity === null ? 'new' : $operation->identity->getKey());
-    $output .= $operation->attributes === [] ? '' : ' ' . json_encode($operation->attributes, JSON_UNESCAPED_UNICODE);
+    $output .= $operation->attributes->isEmpty() ? '' : ' ' . json_encode($operation->attributes->toArray(), JSON_UNESCAPED_UNICODE);
     $output .= "\n";
     $references = [];
-    foreach ($operation->references as $name => $target) {
+    foreach ($operation->references->toArray() as $name => $target) {
         $references[] = "{$name} → " . ($target === null ? 'null' : $target->getKey());
     }
     if ($references !== []) {

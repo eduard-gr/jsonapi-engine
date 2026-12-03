@@ -63,7 +63,9 @@ use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Model\InnerJoin;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
+use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
@@ -343,8 +345,8 @@ final class VehicleResource extends AbstractResource implements InsertInterface,
      */
     #[\Override]
     public function deserialize(
-        array $attributes,
-        array $references,
+        AttributeValues $attributes,
+        ReferenceValues $references,
         array $link,
         ?int $id
     ): array

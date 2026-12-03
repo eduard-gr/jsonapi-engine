@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Resource;
 
-use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
+use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
+use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 
 /**
  * Ручная десериализация: ресурс сам превращает данные операции записи в строку «колонка модели → значение».
@@ -29,8 +30,8 @@ interface DeserializeInterface
      * `Executor\Write\ManualResourceDeserializer`.
      *
      * На методе целиком: все присланные атрибуты и связи по внешнему ключу — общая раскладка по `getAttributes()` для
-     * этого ресурса не выполняется. В строку кладётся только присланное: присутствие колонки, а не значение,
-     * решает, что её трогать (`null` — это NULL в колонку). Первичный ключ и колонки связи с родителем метод не
+     * этого ресурса не выполняется. В строку кладётся только присланное (`$attributes->has()`,
+     * `$references->has()`): присутствие колонки, а не значение, решает, что её трогать (`null` — это NULL в колонку). Первичный ключ и колонки связи с родителем метод не
      * пишет: их добавляют писатели; `$link` и `$id` даны только для чтения.
      *
      * Вставка или изменение — по `$id`: у создаваемого ресурса (`InsertOperation`) id ещё нет, `$id === null`; у
@@ -40,16 +41,15 @@ interface DeserializeInterface
      * видно, насколько это удобно). То, что относится к запросу или приложению (пользователь, локаль, сервисы),
      * ресурс получает через конструктор из контейнера зависимостей.
      *
-     * @param array<string, mixed>                   $attributes присланные атрибуты: имя в API → значение
-     * @param array<string, PersistentIdentity|null> $references присланные связи по внешнему ключу: имя → цель,
-     *                                                           null — связь очищается
-     * @param array<string, mixed>                   $link       колонки связи с родителем → значение
-     *                                                           (`['certificate_id' => 1]`); пусто — родителя нет
-     * @param int|null                               $id         id изменяемого ресурса; null — ресурс создаётся
-     *                                                           (id даст база)
+     * @param AttributeValues      $attributes присланные атрибуты: имя в API → значение; типизированные методы
+     *                                         (`getString()`, `getInt()`…) сами бросают `InvalidAttributeException`
+     * @param ReferenceValues      $references присланные связи по внешнему ключу: имя → цель, null — связь очищается
+     * @param array<string, mixed> $link       колонки связи с родителем → значение (`['certificate_id' => 1]`);
+     *                                         пусто — родителя нет
+     * @param int|null             $id         id изменяемого ресурса; null — ресурс создаётся (id даст база)
      * @return array<string, mixed> колонка модели → значение; колонка не из модели ресурса — LogicException
      * @throws InvalidAttributeException если присланное значение атрибута разобрать нельзя: клиент получит 400
      *                                   с именем атрибута. Форму значения парсер не проверяет — это делает метод
      */
-    public function deserialize(array $attributes, array $references, array $link, ?int $id): array;
+    public function deserialize(AttributeValues $attributes, ReferenceValues $references, array $link, ?int $id): array;
 }

@@ -335,7 +335,7 @@ final class HostileDocumentTest extends TestCase
             resource: PricedCertificateResource::class,
             id: '1',
         );
-        self::assertSame(['amount' => '10.00', 'currency' => 'EUR'], $update->attributes['price']);
+        self::assertSame(['amount' => '10.00', 'currency' => 'EUR'], $update->attributes->getArray('price'));
     }
 
     /**

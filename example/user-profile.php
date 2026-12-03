@@ -53,6 +53,8 @@ use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
+use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
@@ -226,14 +228,14 @@ abstract class UserComponentResource extends AbstractResource implements Seriali
     }
 
     #[\Override]
-    public function deserialize(array $attributes, array $references, array $link, ?int $id): array
+    public function deserialize(AttributeValues $attributes, ReferenceValues $references, array $link, ?int $id): array
     {
         // Изменение без атрибутов — компонент только ищется; у нового компонента JSON есть всегда (колонка NOT NULL)
-        if ($attributes === [] && $id !== null) {
+        if ($attributes->isEmpty() && $id !== null) {
             return [];
         }
 
-        return [static::getModel()::DATA => compactJson($attributes === [] ? new \stdClass() : $attributes)];
+        return [static::getModel()::DATA => compactJson($attributes->isEmpty() ? new \stdClass() : $attributes->toArray())];
     }
 }
 
