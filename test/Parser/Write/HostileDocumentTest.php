@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Parser\Write;
 
 use Ggs\JsonApiEngine\Example\Resource\CertificateWithDetailResource;
-use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
-use Ggs\JsonApiEngine\Parser\ResourceNotFoundException;
+use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
+use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\PricedCertificateResource;

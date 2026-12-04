@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Executor\Write;
 
+use Ggs\JsonApiEngine\Executor\Exception\WriteConstraintException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteInvalidAttributeException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\PushExecutorInterface;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
@@ -11,7 +14,7 @@ use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\AbstractResource;
-use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use LogicException;
 
 /**
@@ -28,7 +31,7 @@ use LogicException;
  *
  * Ошибка значения: `deserialize()` ресурса (`Resource\DeserializeInterface`) или его метод своей записи — `insert()`,
  * `update()` (`Resource\InsertInterface`, `Resource\UpdateInterface`; узлы `Manual…ResourceWriter`) — бросил
- * `Resource\InvalidAttributeException` — развилка превращает его в `WriteInvalidAttributeException` (400) с типом и
+ * `Resource\Exception\InvalidAttributeException` — развилка превращает его в `WriteInvalidAttributeException` (400) с типом и
  * именем ресурса (`id` или `lid`): ресурс знает только атрибут, а место — единственное, где известна и операция,
  * и то, что ветвь пишет именно её ресурс (детей пишет `WriteJoinWriter` выше).
  *

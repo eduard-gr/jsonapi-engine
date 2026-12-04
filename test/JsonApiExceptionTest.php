@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test;
 
-use Ggs\JsonApiEngine\ErrorReason;
-use Ggs\JsonApiEngine\Executor\Select\SelectNotFoundException;
-use Ggs\JsonApiEngine\Executor\Write\WriteConstraintException;
-use Ggs\JsonApiEngine\Executor\Write\WriteInvalidAttributeException;
-use Ggs\JsonApiEngine\Executor\Write\WriteNotFoundException;
-use Ggs\JsonApiEngine\JsonApiExceptionInterface;
-use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
-use Ggs\JsonApiEngine\Parser\InvalidQueryException;
-use Ggs\JsonApiEngine\Parser\ResourceNotFoundException;
-use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
+use Ggs\JsonApiEngine\Exception\ErrorReason;
+use Ggs\JsonApiEngine\Executor\Exception\SelectNotFoundException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteConstraintException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteInvalidAttributeException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
+use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
+use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
+use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
+use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;

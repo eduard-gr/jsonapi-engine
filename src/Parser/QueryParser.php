@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Parser;
 
+use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToMany;

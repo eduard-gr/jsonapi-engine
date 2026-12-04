@@ -8,7 +8,7 @@ use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
-use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use LogicException;
 
 /**
@@ -24,7 +24,7 @@ use LogicException;
  * id цели, `null` → NULL) → строка. В строке только присланное: присутствие ключа, а не значение, решает, что колонку
  * трогать. Значение атрибута идёт в его колонку как есть. Перед этим проверяется значение атрибута типа `date`
  * (`ГГГГ-ММ-ДД`) и `datetime` (RFC 3339 со смещением) — теми же правилами, что `AttributeValues::getDate()` и
- * `getDateTime()`; не подошло — `Resource\InvalidAttributeException` (наверху 400 с именем атрибута), а не ошибка
+ * `getDateTime()`; не подошло — `Resource\Exception\InvalidAttributeException` (наверху 400 с именем атрибута), а не ошибка
  * базы. В колонку идёт присланная строка, не объект. Значение атрибута типа `json` (объект, список или скаляр
  * документа) идёт в колонку текстом JSON (`json_encode`), целиком: колонка заменяется, ключи не сливаются; `null` —
  * NULL колонки, а не JSON `null`. Остальные типы не проверяются. Остальные аргументы `getRow()` (колонки связи с

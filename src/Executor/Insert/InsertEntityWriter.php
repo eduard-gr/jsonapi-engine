@@ -6,7 +6,7 @@ namespace Ggs\JsonApiEngine\Executor\Insert;
 
 use Ggs\JsonApiEngine\Executor\EntityWriterInterface;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
-use Ggs\JsonApiEngine\Executor\Write\WriteConstraintException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteConstraintException;
 use PDO;
 use PDOException;
 use sad_spirit\pg_builder\Insert;
@@ -43,7 +43,7 @@ use sad_spirit\pg_builder\Values;
  * недостающие значения — `DEFAULT` в `VALUES` (pg_builder `SetToDefault`; SQLite `DEFAULT` в `VALUES` не понимает).
  *
  * Ограничения: первичный ключ — одна целочисленная колонка (`RETURNING` читается как int); нарушение ограничения
- * базы — `Executor\Write\WriteConstraintException` (внешний ключ, цели ссылки нет, — 404; уникальность — 409;
+ * базы — `Executor\Exception\WriteConstraintException` (внешний ключ, цели ссылки нет, — 404; уникальность — 409;
  * `NOT NULL` — 400), остальные ошибки базы — исключения PDO как есть; запрос с ошибкой тоже пишется в `error_log()`.
  */
 final readonly class InsertEntityWriter implements EntityWriterInterface

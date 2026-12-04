@@ -1396,7 +1396,7 @@ final class PricedCertificateResource extends AbstractResource implements Serial
 - **На писателях остаётся:** первичный ключ и колонки связи с родителем.
 - **Проверяется:** каждая колонка строки — колонка модели ресурса, иначе `LogicException`.
 - **Не проверяется:** метод, который не положил в строку присланный атрибут, молча его теряет.
-- **Плохое значение от клиента** метод отклоняет исключением `Resource\InvalidAttributeException(attribute, detail)`: форму значения парсер не проверяет. Развилка места (`WriteOperationWriter`) превращает его в `WriteInvalidAttributeException` — 400 с `meta: {type, id | lid, attribute}`. Любое другое исключение метода дойдёт до клиента как 500.
+- **Плохое значение от клиента** метод отклоняет исключением `Resource\Exception\InvalidAttributeException(attribute, detail)`: форму значения парсер не проверяет. Развилка места (`WriteOperationWriter`) превращает его в `WriteInvalidAttributeException` — 400 с `meta: {type, id | lid, attribute}`. Любое другое исключение метода дойдёт до клиента как 500.
 - **Общий класс такой ресурс не принимает:** `ResourceDeserializer` для ресурса с интерфейсом — `LogicException` в конструкторе, как и `ManualResourceDeserializer` для ресурса без него.
 - **Разрешений интерфейс не даёт:** можно ли ресурс создавать и менять, говорит маска `getMethods()` (`INSERT`, `UPDATE`).
 
@@ -1457,7 +1457,7 @@ $plan = new SelectPlanner()->plan(tree: $tree, id: 88, parent: AssetResource::cl
 $document = $builder->getDocument(plan: $plan);
 ```
 
-- **Один ресурс** (`id`). Корневому ресурсу добавляется условие `<первичный ключ> = id`; объявлять у ресурса фильтр по `id` не нужно (и клиент им воспользоваться не сможет). Над планом встаёт `SingleResourceNode` → `SingleResourceReader`: в документе `data` — объект, а не список; нет ресурса — `Executor\Select\SelectNotFoundException` (404).
+- **Один ресурс** (`id`). Корневому ресурсу добавляется условие `<первичный ключ> = id`; объявлять у ресурса фильтр по `id` не нужно (и клиент им воспользоваться не сможет). Над планом встаёт `SingleResourceNode` → `SingleResourceReader`: в документе `data` — объект, а не список; нет ресурса — `Executor\Exception\SelectNotFoundException` (404).
 - **Под родителем** (`parent`, `relationship`, `parent_id`). Запрос строки родителя по id становится дальним предком корневой строки — тем же механизмом, что [цепочка предков](#цепочка-предков): `WITH p1 AS (select id from assets where id = :id) … WHERE t0.asset_id IN (select id from p1)`. Условие доходит и до запросов подключённых ресурсов. Атрибут родителя у ребёнка (`asset_id`) для этого не нужен: колонка связи берётся из `relation` связи. Над планом встаёт `EntityRouteParentCheckNode` → `EntityRouteParentCheckReader`: сначала запрос строки родителя (через его модель — с постоянными колонками, view, RLS), нет строки — `SelectNotFoundException` (404), а не пустой список; есть родитель без детей — пустой список.
 - **Вместе.** Ребёнок другого родителя по этому адресу не находится (404 ребёнка); неизвестный родитель — 404 родителя, он проверяется первым.
 
@@ -1505,7 +1505,7 @@ $document = $builder->getDocument(plan: $plan);
 
 ```php
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
-use Ggs\JsonApiEngine\JsonApiExceptionInterface;
+use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 
@@ -1526,13 +1526,13 @@ try {
 
 | Исключение | Когда | Статус | `getReason()` |
 |---|---|---|---|
-| `Parser\InvalidQueryException` | разбор запроса | 400 | `InvalidQuery` |
-| `Parser\InvalidDocumentException` | разбор документа записи | 400 / 403 / 409 | `InvalidDocument` / `Forbidden` / `Conflict` |
-| `Parser\ResourceNotFoundException` | разбор: id из адреса не число | 404 | `NotFound` |
-| `Executor\Select\SelectNotFoundException` | чтение: нет ресурса или родителя из адреса | 404 | `NotFound` |
-| `Executor\Write\WriteNotFoundException` | запись: нет ресурса, чужой ребёнок, нет родителя | 404 | `NotFound` |
-| `Executor\Write\WriteInvalidAttributeException` | запись: значение атрибута не принято | 400 | `InvalidAttribute` |
-| `Executor\Write\WriteConstraintException` | запись: ограничение базы | 404 / 409 / 400 | `RelatedNotFound`, `StillReferenced`, `NotUnique`, `MissingValue`, `CheckFailed` |
+| `Parser\Exception\InvalidQueryException` | разбор запроса | 400 | `InvalidQuery` |
+| `Parser\Exception\InvalidDocumentException` | разбор документа записи | 400 / 403 / 409 | `InvalidDocument` / `Forbidden` / `Conflict` |
+| `Parser\Exception\ResourceNotFoundException` | разбор: id из адреса не число | 404 | `NotFound` |
+| `Executor\Exception\SelectNotFoundException` | чтение: нет ресурса или родителя из адреса | 404 | `NotFound` |
+| `Executor\Exception\WriteNotFoundException` | запись: нет ресурса, чужой ребёнок, нет родителя | 404 | `NotFound` |
+| `Executor\Exception\WriteInvalidAttributeException` | запись: значение атрибута не принято | 400 | `InvalidAttribute` |
+| `Executor\Exception\WriteConstraintException` | запись: ограничение базы | 404 / 409 / 400 | `RelatedNotFound`, `StillReferenced`, `NotUnique`, `MissingValue`, `CheckFailed` |
 
 Всё остальное (`LogicException`, исключения PDO, исключение контейнера) отказом клиенту не является — это 500. У `WriteConstraintException` вид ограничения — в `$constraint` (`FOREIGN_KEY`, `UNIQUE`, `NOT_NULL`, `CHECK`), а имя ограничения, как его назвала база (у `NOT NULL` — колонка), — в `$name`: по нему приложение может дать свой текст; клиенту (`toError()`) оно не отдаётся, а при сообщениях базы не на английском остаётся `null`.
 
@@ -1542,7 +1542,7 @@ try {
 
 ```php
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
-use Ggs\JsonApiEngine\JsonApiExceptionInterface;
+use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 

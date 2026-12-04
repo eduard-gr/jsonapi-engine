@@ -10,7 +10,7 @@ use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
-use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 

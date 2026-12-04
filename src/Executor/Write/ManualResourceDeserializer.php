@@ -9,7 +9,7 @@ use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
-use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use LogicException;
 
 /**
@@ -31,7 +31,7 @@ use LogicException;
  * Проверка результата: каждая колонка строки должна быть колонкой модели ресурса, иначе LogicException — писатели
  * таблиц берут из строки только свои колонки, и лишняя пропала бы молча.
  *
- * Ошибка клиента: значение, которое ресурс не смог разобрать, он отклоняет `Resource\InvalidAttributeException` —
+ * Ошибка клиента: значение, которое ресурс не смог разобрать, он отклоняет `Resource\Exception\InvalidAttributeException` —
  * оно проходит наверх как есть, `WriteOperationWriter` превращает его в 400. Любое другое исключение метода — 500.
  *
  * Тихий отказ: метод, который не положил в строку присланный атрибут, молча его теряет; метод, который положил

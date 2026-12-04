@@ -9,7 +9,7 @@ use Ggs\JsonApiEngine\Executor\Delete\DeleteForeignDataWriter;
 use Ggs\JsonApiEngine\Executor\Insert\InsertForeignDataWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateForeignDataWriter;
 use Ggs\JsonApiEngine\Executor\Write\KeepForeignDataWriter;
-use Ggs\JsonApiEngine\Executor\Write\WriteNotFoundException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;

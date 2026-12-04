@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Parser;
+namespace Ggs\JsonApiEngine\Parser\Exception;
 
-use Ggs\JsonApiEngine\ErrorReason;
-use Ggs\JsonApiEngine\JsonApiExceptionInterface;
+use Ggs\JsonApiEngine\Exception\ErrorReason;
+use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
 
 /**
  * Запрос на запись (`POST`, `PATCH`, `DELETE`) не прошёл разбор по ресурсу точки входа. Бросается только
@@ -16,8 +16,8 @@ use Ggs\JsonApiEngine\JsonApiExceptionInterface;
  * использованный ресурс `included`…); 403 — метод записи ресурсу не разрешён (`AbstractResource::getMethods()`:
  * `INSERT`, `UPDATE`, `DELETE`) или прислан клиентский `id`; 409 — `type` или `id` корня не совпали с маршрутом.
  *
- * Ошибки выполнения (ресурса нет, ребёнок чужой) — `Executor\Write\WriteNotFoundException`, нарушение ограничения
- * базы (внешний ключ, уникальность, `NOT NULL`) — `Executor\Write\WriteConstraintException`: у операций указателя нет.
+ * Ошибки выполнения (ресурса нет, ребёнок чужой) — `Executor\Exception\WriteNotFoundException`, нарушение ограничения
+ * базы (внешний ключ, уникальность, `NOT NULL`) — `Executor\Exception\WriteConstraintException`: у операций указателя нет.
  */
 final class InvalidDocumentException extends \RuntimeException implements JsonApiExceptionInterface
 {

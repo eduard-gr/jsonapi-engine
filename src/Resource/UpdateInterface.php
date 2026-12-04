@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Resource;
 
+use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 
 /**

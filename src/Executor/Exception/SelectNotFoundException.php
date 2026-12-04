@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Executor\Select;
+namespace Ggs\JsonApiEngine\Executor\Exception;
 
-use Ggs\JsonApiEngine\ErrorReason;
-use Ggs\JsonApiEngine\JsonApiExceptionInterface;
+use Ggs\JsonApiEngine\Exception\ErrorReason;
+use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
 
 /**
  * Ресурс, названный в адресе, не найден при чтении: нет самого ресурса (`GET /assets/{id}`, `SingleResourceReader`)
@@ -14,7 +14,7 @@ use Ggs\JsonApiEngine\JsonApiExceptionInterface;
  * несуществующего не отличается.
  *
  * Бросается при выполнении, то есть внутри `json_encode()` документа: до этого запросов нет. Пара при записи —
- * `Executor\Write\WriteNotFoundException`.
+ * `Executor\Exception\WriteNotFoundException`.
  */
 final class SelectNotFoundException extends \RuntimeException implements JsonApiExceptionInterface
 {

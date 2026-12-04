@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Executor\Select;
 
+use Ggs\JsonApiEngine\Executor\Exception\SelectNotFoundException;
 use Generator;
 use Ggs\JsonApiEngine\Executor\PullExecutorInterface;
 

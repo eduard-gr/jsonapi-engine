@@ -29,7 +29,7 @@ use sad_spirit\pg_builder\nodes\range\UpdateOrDeleteTarget;
  * Потомков удаляет база, а не движок: строки присоединённых таблиц, которые ссылаются на главную
  * (`certificate_details`, а через неё `certificate_delivery_meta`), детей по владению (`domains` → `domain_logs`) и
  * таблицы без ресурса (`domain_configs`) — `ON DELETE CASCADE`. Без каскада — нарушение внешнего ключа:
- * `Executor\Write\WriteConstraintException` (409, на ресурс ещё ссылаются). Присоединённая таблица, на которую ссылается главная (`vouchers.vendor_id → vendors`), остаётся: её строку
+ * `Executor\Exception\WriteConstraintException` (409, на ресурс ещё ссылаются). Присоединённая таблица, на которую ссылается главная (`vouchers.vendor_id → vendors`), остаётся: её строку
  * могут разделять другие. Метод `DELETE` (`AbstractResource::getMethods()`) проверяется только у ресурса, которого удаляет документ; что уходит вместе с ним,
  * задаёт схема базы.
  *

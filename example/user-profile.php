@@ -45,13 +45,13 @@ namespace Ggs\JsonApiEngine\Example\UserProfile;
 
 use Ggs\JsonApiEngine\Document\ResourceRecord;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
-use Ggs\JsonApiEngine\Executor\Write\WriteNotFoundException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Operator;
-use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
+use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;

@@ -2,19 +2,19 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine;
+namespace Ggs\JsonApiEngine\Exception;
 
 /**
  * Отказ клиенту: общее у всех исключений движка, которые значат «запрос плохой», а не «код сломан». Приложению
  * достаточно одной ветки `catch (JsonApiExceptionInterface $exception)`, чтобы перевести отказ в свой формат ответа.
  *
- * Реализуют: `Parser\InvalidQueryException`, `Parser\InvalidDocumentException`, `Parser\ResourceNotFoundException`
- * (разбор, до первого запроса), `Executor\Select\SelectNotFoundException` (чтение), `Executor\Write\
- * WriteNotFoundException`, `Executor\Write\WriteInvalidAttributeException`, `Executor\Write\WriteConstraintException`
+ * Реализуют: `Parser\Exception\InvalidQueryException`, `Parser\Exception\InvalidDocumentException`, `Parser\Exception\ResourceNotFoundException`
+ * (разбор, до первого запроса), `Executor\Exception\SelectNotFoundException` (чтение),
+ * `Executor\Exception\WriteNotFoundException`, `Executor\Exception\WriteInvalidAttributeException`, `Executor\Exception\WriteConstraintException`
  * (запись). Всё остальное из движка — `LogicException` (ошибка описания или кода), исключения PDO (ошибка базы, не
  * узнанная как нарушение ограничения), исключение контейнера — отказом клиенту не является: это 500.
  *
- * `Resource\InvalidAttributeException` интерфейс не реализует: его бросает код ресурса, а до приложения оно доходит
+ * `Resource\Exception\InvalidAttributeException` интерфейс не реализует: его бросает код ресурса, а до приложения оно доходит
  * уже как `WriteInvalidAttributeException` с типом и именем ресурса.
  *
  * Подробности, которых нет в интерфейсе (тип и id ресурса, вид и имя ограничения базы), — в свойствах самих классов.

@@ -6,7 +6,7 @@ namespace Ggs\JsonApiEngine\Parser\Write;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use LogicException;
 
 /**
@@ -17,7 +17,7 @@ use LogicException;
  *
  * Зачем класс, а не массив: значение атрибута парсер не проверяет (только имя, право записи и `null` без
  * `nullable`), его тип — дело ресурса. Методы `getString()`, `getInt()`… проверяют тип и сами бросают
- * `Resource\InvalidAttributeException` с именем атрибута — клиент получает 400. «Не прислан» и «прислан `null`» не
+ * `Resource\Exception\InvalidAttributeException` с именем атрибута — клиент получает 400. «Не прислан» и «прислан `null`» не
  * путаются: первое — `has()`, второе — значение метода `getNullable…()`.
  *
  * Здесь только присланное: присутствие имени, а не значение, решает, что атрибут трогать. Спросить значение

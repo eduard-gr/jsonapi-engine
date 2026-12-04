@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Executor\Write;
 
+use Ggs\JsonApiEngine\Executor\Exception\WriteConstraintException;
 use PDO;
 use PDOException;
 use sad_spirit\pg_builder\Delete;

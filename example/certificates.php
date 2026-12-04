@@ -19,8 +19,8 @@ declare(strict_types=1);
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Example\Container\ExampleResources;
 use Ggs\JsonApiEngine\Example\Controller\CertificatesController;
-use Ggs\JsonApiEngine\Parser\InvalidQueryException;
-use Ggs\JsonApiEngine\Parser\ResourceNotFoundException;
+use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
+use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
 
 require __DIR__ . '/../vendor/autoload.php';

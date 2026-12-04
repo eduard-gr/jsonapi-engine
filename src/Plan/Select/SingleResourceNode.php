@@ -14,7 +14,7 @@ use Ggs\JsonApiEngine\AbstractResource;
  * `<первичный ключ> = id` планировщик добавил корневому ресурсу как фильтр — оно стоит в его запросе и в цепочке
  * предков запросов детей. Объявлять фильтр по `id` у ресурса для этого не нужно. Узел отвечает за форму ответа:
  * исполнитель `Executor\Select\SingleResourceReader` отдаёт ровно один ресурс или бросает
- * `Executor\Select\SelectNotFoundException` (404), а `ReaderBuilder::getDocument()` по этому узлу создаёт документ с
+ * `Executor\Exception\SelectNotFoundException` (404), а `ReaderBuilder::getDocument()` по этому узлу создаёт документ с
  * `data`-объектом.
  *
  * Источник любой: у ресурса над чужим источником условие приходит в `select()` обычным условием `eq`.

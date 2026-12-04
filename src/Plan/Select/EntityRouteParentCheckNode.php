@@ -15,7 +15,7 @@ namespace Ggs\JsonApiEngine\Plan\Select;
  *
  * `parent` — запрос строки родителя по id: модель родителя (с её постоянными колонками, view, RLS), в списке только
  * первичный ключ. Невидимый пользователю родитель не найдётся так же, как несуществующий. Исполнитель —
- * `Executor\Select\EntityRouteParentCheckReader`: нет строки — `Executor\Select\SelectNotFoundException` (404).
+ * `Executor\Select\EntityRouteParentCheckReader`: нет строки — `Executor\Exception\SelectNotFoundException` (404).
  *
  * Только сущности: родитель или ребёнок над чужим источником (`Model\ForeignDataSource`) — `LogicException`
  * планировщика, аргументы маршрута такому источнику передаются как есть.

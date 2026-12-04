@@ -6,8 +6,8 @@ namespace Ggs\JsonApiEngine\Test\Route;
 
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
-use Ggs\JsonApiEngine\Executor\Select\SelectNotFoundException;
-use Ggs\JsonApiEngine\Parser\InvalidQueryException;
+use Ggs\JsonApiEngine\Executor\Exception\SelectNotFoundException;
+use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Plan\Select\EntityRouteParentCheckNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;

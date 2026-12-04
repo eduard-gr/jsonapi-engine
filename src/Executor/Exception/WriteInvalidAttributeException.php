@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Executor\Write;
+namespace Ggs\JsonApiEngine\Executor\Exception;
 
-use Ggs\JsonApiEngine\ErrorReason;
-use Ggs\JsonApiEngine\JsonApiExceptionInterface;
-use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
+use Ggs\JsonApiEngine\Exception\ErrorReason;
+use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 
 /**
  * Значение атрибута не принял сам ресурс при выполнении записи: его `deserialize()` (`Resource\DeserializeInterface`)
- * бросил `Resource\InvalidAttributeException`. Бросает `WriteOperationWriter`, добавляя то, чего ресурс не знает, —
+ * бросил `Resource\Exception\InvalidAttributeException`. Бросает `WriteOperationWriter`, добавляя то, чего ресурс не знает, —
  * какой это ресурс документа. Превращается в ошибку JSON:API со статусом 400. Пара к `WriteNotFoundException` (404).
  *
  * Места в документе у ошибки нет: у операций указателя нет. Ресурс назван в `meta` ошибки типом и своим именем

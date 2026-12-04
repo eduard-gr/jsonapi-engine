@@ -15,9 +15,9 @@
 declare(strict_types=1);
 
 use Ggs\JsonApiEngine\Example\Resource\CertificateResource;
-use Ggs\JsonApiEngine\Parser\InvalidQueryException;
+use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
-use Ggs\JsonApiEngine\Parser\ResourceNotFoundException;
+use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
 use Ggs\JsonApiEngine\AbstractResource;
 
 require __DIR__ . '/../vendor/autoload.php';

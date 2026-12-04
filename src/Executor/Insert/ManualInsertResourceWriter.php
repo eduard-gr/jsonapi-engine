@@ -22,7 +22,7 @@ use LogicException;
  * `LogicException`. Колонки, по которым привязываются дети ресурса, метод тоже возвращает сам; их отсутствие узел не
  * замечает — оно всплывёт у ребёнка.
  *
- * `Resource\InvalidAttributeException` из метода узел не перехватывает: в ошибку 400 её превращает
+ * `Resource\Exception\InvalidAttributeException` из метода узел не перехватывает: в ошибку 400 её превращает
  * `WriteOperationWriter` над ним, как у `deserialize()`.
  *
  * Ресурс — экземпляр (из контейнера зависимостей или созданный руками). Ресурс без `INSERT` в `getMethods()` —

@@ -9,7 +9,7 @@ use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
 use Ggs\JsonApiEngine\Executor\Delete\ManualDeleteResourceWriter;
 use Ggs\JsonApiEngine\Executor\Update\ManualUpdateResourceWriter;
 use Ggs\JsonApiEngine\Executor\Write\EntityManualReplaceWriter;
-use Ggs\JsonApiEngine\Executor\Write\WriteNotFoundException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;

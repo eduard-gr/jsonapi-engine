@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Executor\Write;
+namespace Ggs\JsonApiEngine\Executor\Exception;
 
-use Ggs\JsonApiEngine\ErrorReason;
-use Ggs\JsonApiEngine\JsonApiExceptionInterface;
+use Ggs\JsonApiEngine\Exception\ErrorReason;
+use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
 use PDOException;
 
 /**

@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Parser;
+namespace Ggs\JsonApiEngine\Parser\Exception;
 
-use Ggs\JsonApiEngine\ErrorReason;
-use Ggs\JsonApiEngine\JsonApiExceptionInterface;
+use Ggs\JsonApiEngine\Exception\ErrorReason;
+use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
 
 /**
  * Запрос клиента не прошёл валидацию по ресурсу endpoint'а. Превращается в документ ошибки JSON:API со статусом 400.

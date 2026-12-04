@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Parser\Write;
 
-use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
-use Ggs\JsonApiEngine\Parser\ResourceNotFoundException;
+use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
+use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\AttributeObjectBuilder;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
-use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
@@ -81,7 +81,7 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  *
  * Не проверяет: типы скалярных значений атрибутов (строка в числовой колонке — ошибка базы); размер документа; то,
  * что цель связи по внешнему ключу «своя» (ресурс можно связать с целью другого владельца — это правило
- * приложения). Три вещи знает только база, и они становятся `Executor\Write\WriteConstraintException` при
+ * приложения). Три вещи знает только база, и они становятся `Executor\Exception\WriteConstraintException` при
  * выполнении: атрибут без `required`, которому база значения не даст (`NOT NULL` без значения по умолчанию, 400),
  * существование цели связи по внешнему ключу (404), занятость уникального значения (409).
  *

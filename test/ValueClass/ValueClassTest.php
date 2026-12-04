@@ -6,11 +6,11 @@ namespace Ggs\JsonApiEngine\Test\ValueClass;
 
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
-use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
+use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\DistanceUnit;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\EngineVehicleResource;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\LicenseEndAttribute;

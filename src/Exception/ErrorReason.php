@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine;
+namespace Ggs\JsonApiEngine\Exception;
 
 /**
  * Причина отказа клиенту — машинный код, по которому приложение решает, что делать с исключением движка

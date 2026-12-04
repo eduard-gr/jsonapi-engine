@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Resource;
+namespace Ggs\JsonApiEngine\Resource\Exception;
 
 /**
  * Значение атрибута, присланное клиентом, не подходит ресурсу: бросает метод `deserialize()` ресурса
@@ -12,7 +12,7 @@ namespace Ggs\JsonApiEngine\Resource;
  * присланные значения.
  *
  * Ресурс называет только атрибут и причину: какой это ресурс документа, он не знает. `Executor\Write\
- * WriteOperationWriter` ловит исключение и бросает `Executor\Write\WriteInvalidAttributeException` с типом и именем
+ * WriteOperationWriter` ловит исключение и бросает `Executor\Exception\WriteInvalidAttributeException` с типом и именем
  * ресурса — оно превращается в ошибку JSON:API со статусом 400. Любое другое исключение из `deserialize()`
  * (в том числе ошибка PHP на значении неожиданной формы) до клиента дойдёт как 500.
  *

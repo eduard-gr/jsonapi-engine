@@ -7,7 +7,7 @@ namespace Ggs\JsonApiEngine\Test\FixedColumn;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
-use Ggs\JsonApiEngine\Executor\Write\WriteNotFoundException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;

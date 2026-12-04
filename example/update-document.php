@@ -51,10 +51,10 @@ use Ggs\JsonApiEngine\Executor\Update\UpdateResourceWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateEntityJoinWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateEntityWriter;
 use Ggs\JsonApiEngine\Executor\Write\ResourceDeserializer;
-use Ggs\JsonApiEngine\Executor\Write\WriteNotFoundException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\WriteOperationWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
-use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
+use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use PDO;
 

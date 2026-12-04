@@ -702,7 +702,7 @@ delete from domains where id = :key_id and certificate_id = :link_certificate_id
              "meta": {"type": "domain", "id": "4"}}]}
 ```
 
-Исключение — `Executor\Write\WriteNotFoundException`; документ ошибки собирает вызывающий из его `toError()`.
+Исключение — `Executor\Exception\WriteNotFoundException`; документ ошибки собирает вызывающий из его `toError()`.
 
 Здесь до ошибки ничего не изменено: у корня был только поиск. Но если в том же запросе прислать атрибуты сертификата,
 его `UPDATE` выполнятся раньше, чем дойдёт очередь до домена (родитель пишется первым). Откатить их должна транзакция
@@ -733,7 +733,7 @@ WriteOperationNode (DomainResource)             WriteOperationNode (DomainResour
 | таблицы модели, постоянные колонки | пишет движок | пишет метод |
 | принадлежность родителю | условие в `WHERE` | метод ищет строку по id и `$link` |
 | «не найдено» | запрос не вернул строку | метод вернул пустые ключи → 404 |
-| отказ в значении | — | `Resource\InvalidAttributeException` → 400 с `meta: {type, id \| lid, attribute}` |
+| отказ в значении | — | `Resource\Exception\InvalidAttributeException` → 400 с `meta: {type, id \| lid, attribute}` |
 | ключи наверх | из `RETURNING` | из ответа метода: первичный ключ и колонки, за которые держатся дети |
 
 Каждый интерфейс заменяет только свою ветвь; поиск (`keep`) всегда выполняет движок. Узлы связей над местом те же:
@@ -776,18 +776,18 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 | разбор | 400 | не прислан обязательный атрибут или связь ресурса для его операции (`required` — маска `AbstractResource::INSERT`/`UPDATE`), либо обязательная связь пуста; указатель — на `attributes`/`relationships` ресурса |
 | разбор | 403 | в `getMethods()` ресурса нет метода (`INSERT` / `UPDATE` / `DELETE`) для запрошенной операции; `id` у корня POST (клиентские id не поддерживаются) |
 | разбор | 409 | `data.type` или `data.id` не совпали с маршрутом |
-| разбор | 404 | `PATCH` или `DELETE` с id не в канонической записи (не из цифр, ведущие нули, больше `PHP_INT_MAX`): такого ресурса быть не может (`Parser\ResourceNotFoundException`) |
+| разбор | 404 | `PATCH` или `DELETE` с id не в канонической записи (не из цифр, ведущие нули, больше `PHP_INT_MAX`): такого ресурса быть не может (`Parser\Exception\ResourceNotFoundException`) |
 | выполнение | 404 | ресурса нет; ребёнок принадлежит другому родителю; родителя из вложенного маршрута нет |
 | выполнение | 400 | значение не принял метод ресурса: `deserialize()`, `insert()` или `update()` (отказ UseCase) |
-| выполнение | 404 | вставка или изменение ссылаются на ресурс, которого нет: нарушение внешнего ключа базы (`Executor\Write\WriteConstraintException`) |
+| выполнение | 404 | вставка или изменение ссылаются на ресурс, которого нет: нарушение внешнего ключа базы (`Executor\Exception\WriteConstraintException`) |
 | выполнение | 409 | удаление (в том числе неназванных детей при полной замене) упёрлось в строку, которая ещё ссылается на удаляемую, а каскада нет; уникальное значение уже занято другой строкой (то же исключение) |
 | выполнение | 400 | колонка `NOT NULL` без значения по умолчанию осталась без значения: клиент не прислал атрибут, не объявленный `required` (то же исключение) |
 | выполнение | 500 | другая ошибка базы как есть: `CHECK`, значение не того типа (строка в числовой колонке) |
 
-Ошибки разбора — `Parser\InvalidDocumentException` со статусом, они указывают место в документе (`source.pointer`).
-Ошибка 404 при выполнении — `Executor\Write\WriteNotFoundException`, она называет ресурс в `meta` (`{type, id}`), в
+Ошибки разбора — `Parser\Exception\InvalidDocumentException` со статусом, они указывают место в документе (`source.pointer`).
+Ошибка 404 при выполнении — `Executor\Exception\WriteNotFoundException`, она называет ресурс в `meta` (`{type, id}`), в
 том числе родителя из вложенного маршрута: места в документе у неё нет. Так же устроена ошибка 400 при выполнении —
-`Executor\Write\WriteInvalidAttributeException`: значение не принял метод самого ресурса — `deserialize()`
+`Executor\Exception\WriteInvalidAttributeException`: значение не принял метод самого ресурса — `deserialize()`
 (`Resource\DeserializeInterface`), `insert()` или `update()` (`Resource\InsertInterface`, `UpdateInterface`), в `meta` —
 `{type, id | lid, attribute}`.
 
