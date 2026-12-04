@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Parser;
 
+use Ggs\JsonApiEngine\ErrorReason;
+use Ggs\JsonApiEngine\JsonApiExceptionInterface;
+
 /**
  * Запрос на запись (`POST`, `PATCH`, `DELETE`) не прошёл разбор по ресурсу точки входа. Бросается только
  * `Parser\Write\WriteDocumentParser`, до первого запроса в базу; дальше дерево операций считается корректным, и
@@ -16,7 +19,7 @@ namespace Ggs\JsonApiEngine\Parser;
  * Ошибки выполнения (ресурса нет, ребёнок чужой) — `Executor\Write\WriteNotFoundException`, нарушение ограничения
  * базы (внешний ключ, уникальность, `NOT NULL`) — `Executor\Write\WriteConstraintException`: у операций указателя нет.
  */
-final class InvalidDocumentException extends \RuntimeException
+final class InvalidDocumentException extends \RuntimeException implements JsonApiExceptionInterface
 {
     /**
      * @param string|null $pointer JSON Pointer на место ошибки в документе (`/data/relationships/domains/data/1`);
@@ -31,9 +34,35 @@ final class InvalidDocumentException extends \RuntimeException
         parent::__construct($detail);
     }
 
+    #[\Override]
+    public function getStatus(): int
+    {
+        return (int) $this->status;
+    }
+
+    #[\Override]
+    public function getReason(): ErrorReason
+    {
+        if ($this->status === '403') {
+            return ErrorReason::Forbidden;
+        }
+        if ($this->status === '409') {
+            return ErrorReason::Conflict;
+        }
+
+        return ErrorReason::InvalidDocument;
+    }
+
+    #[\Override]
+    public function getPointer(): ?string
+    {
+        return $this->pointer;
+    }
+
     /**
      * @return array{status: string, title: string, detail: string, source?: array{pointer: string}}
      */
+    #[\Override]
     public function toError(): array
     {
         $title = 'Invalid document';

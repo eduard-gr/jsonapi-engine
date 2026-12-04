@@ -198,6 +198,12 @@ abstract class MemoryForeignDataSource extends ForeignDataSource implements Sele
                 }
                 continue;
             }
+            if ($condition['operator'] === Operator::IsNull) {
+                if (($actual === null) !== $expected) {
+                    return false;
+                }
+                continue;
+            }
             $order = $actual <=> self::getScalar(value: $expected);
             $passed = match ($condition['operator']) {
                 Operator::Eq => $order === 0,

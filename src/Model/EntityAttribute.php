@@ -31,7 +31,8 @@ final readonly class EntityAttribute
      * @param bool              $unique     значение уникально в таблице
      * @param bool              $nullable   в колонке бывает NULL
      * @param int|null          $mode       маска `READ`, `WRITE`, `FIXED`; null — по умолчанию (`READ_WRITE`)
-     * @param mixed             $value      значение фиксированной колонки (`FIXED`)
+     * @param mixed             $value      значение фиксированной колонки (`FIXED`) либо условие
+     *                                      `MetadataInterface::IS_NULL` / `IS_NOT_NULL` (`FixedCondition`)
      * @param class-string|null $class      класс атрибута приложения, которым проверяется значение колонки (правило
      *                                      в его конструкторе); движок его пока не читает — только хранит
      */

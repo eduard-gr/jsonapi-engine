@@ -47,8 +47,8 @@ final class EntityValidationTest extends TestCase
     public static function getInvalidEntities(): iterable
     {
         yield 'no primary' => [Invalid\NoPrimaryEntity::class, [
+            // отсутствие первичного ключа — не ошибка сущности: это связка, ключ требует тот, кто её использует
             'TABLE must be a list of one to three non-empty strings',
-            'exactly one PRIMARY column is required, found 0',
         ]];
         yield 'empty table part' => [Invalid\EmptyTablePartEntity::class, [
             'TABLE must be a list of one to three non-empty strings',

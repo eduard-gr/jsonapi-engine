@@ -145,6 +145,63 @@ final class OperationValuesTest extends TestCase
         ];
     }
 
+    public function testDateAndDateTime(): void
+    {
+        $attributes = new AttributeValues(
+            values: [
+                'license_end' => '2028-02-29',
+                'created_at' => '2026-12-03T16:56:16.25+02:00',
+                'seen_at' => '2026-12-03T14:56:16Z',
+                'note' => null,
+            ],
+        );
+
+        // дата — полночь UTC этого дня
+        self::assertSame('2028-02-29T00:00:00+00:00', $attributes->getDate('license_end')->format(DATE_ATOM));
+        // момент хранит присланное смещение
+        self::assertSame('2026-12-03T16:56:16.250000+02:00', $attributes->getDateTime('created_at')->format('Y-m-d\TH:i:s.uP'));
+        self::assertSame('2026-12-03T14:56:16+00:00', $attributes->getDateTime('seen_at')->format(DATE_ATOM));
+        self::assertNull($attributes->getNullableDate('note'));
+        self::assertNull($attributes->getNullableDateTime('note'));
+        self::assertNotNull($attributes->getNullableDate('license_end'));
+        self::assertNotNull($attributes->getNullableDateTime('created_at'));
+    }
+
+    /**
+     * @return iterable<string, array{string, mixed}>
+     */
+    public static function getInvalidDates(): iterable
+    {
+        yield 'date: not a string' => ['getDate', 20261203];
+        yield 'date: null' => ['getDate', null];
+        yield 'date: no such day' => ['getDate', '2026-02-30'];
+        yield 'date: another notation' => ['getDate', '03.12.2026'];
+        yield 'date: with time' => ['getDate', '2026-12-03T10:00:00Z'];
+        yield 'datetime: database text' => ['getDateTime', '2026-12-03 16:56:16+02'];
+        yield 'datetime: no offset' => ['getDateTime', '2026-12-03T16:56:16'];
+        yield 'datetime: date only' => ['getDateTime', '2026-12-03'];
+        yield 'datetime: no such day' => ['getDateTime', '2026-02-30T10:00:00Z'];
+        yield 'datetime: no such hour' => ['getDateTime', '2026-12-03T25:00:00Z'];
+        yield 'datetime: timestamp' => ['getDateTime', 1764773776];
+        yield 'nullable date: bad value' => ['getNullableDate', 'tomorrow'];
+        yield 'nullable datetime: bad value' => ['getNullableDateTime', 'now'];
+    }
+
+    #[DataProvider('getInvalidDates')]
+    public function testInvalidDateIsClientError(string $method, mixed $value): void
+    {
+        $attributes = new AttributeValues(
+            values: ['moment' => $value],
+        );
+
+        try {
+            $attributes->$method('moment');
+            self::fail('InvalidAttributeException expected');
+        } catch (InvalidAttributeException $exception) {
+            self::assertSame('moment', $exception->attribute);
+        }
+    }
+
     public function testReferences(): void
     {
         $provider = new PersistentIdentity(

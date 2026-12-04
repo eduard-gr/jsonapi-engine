@@ -26,6 +26,10 @@ namespace Ggs\JsonApiEngine\Plan\Select;
  * (withKeys()). Цепочка предков на нём обрывается: inner соединения, чей outer приходит из чужого источника,
  * получает пустую цепочку — запроса, который ребёнок мог бы повторить, у источника нет.
  *
+ * Родитель вложенного маршрута (`GET /assets/{id}/tags`) — тоже предок, только без узла в дереве: его запрос
+ * приходит в конструктор начальной цепочкой и становится дальним предком корневой строки, а через неё — каждого
+ * запроса под корнем (кроме справочников `PreloadNode`).
+ *
  * Последний шаг: Select появляется в узлах только здесь, когда дерево уже окончательное.
  * Запускается после EntityScanNodeDraftPass: голый ResourceNode вне строки — ошибка порядка шагов, LogicException.
  *
@@ -33,13 +37,22 @@ namespace Ggs\JsonApiEngine\Plan\Select;
  */
 final class BuildSqlPass implements PassInterface
 {
+    /**
+     * @param list<Ancestor> $ancestors цепочка предков корня плана: родитель вложенного маршрута
+     *                                  (`SelectPlanner::plan()` с `parent`). Корневая строка и все запросы под ней
+     *                                  получают её как свою дальнюю часть; пусто — корень читается без родителя
+     */
+    public function __construct(
+        private readonly array $ancestors = [],
+    ) {}
+
     #[\Override]
     public function __invoke(ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $plan): ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode
     {
         return $this->build(
             node: $plan,
             keys: [],
-            ancestors: []);
+            ancestors: $this->ancestors);
     }
 
     /**

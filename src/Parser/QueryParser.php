@@ -18,8 +18,9 @@ use Ggs\JsonApiEngine\AbstractResource;
  *  - `include` — любая связь из `getRelationships()` ресурса-родителя, на любую глубину;
  *  - `fields` — публичные атрибуты ресурса (`getPublicAttributes()`); без `fields` клиент получает набор по
  *    умолчанию (`getDefaultAttributes()`): те же атрибуты, кроме объявленных `OPTIONAL` — они только по запросу;
- *  - `filter` — атрибуты, у которых ресурс объявил `filter`, и только эти операторы; оператор `in` временно
- *    отключён: даже объявленный в ресурсе, он отклоняется (400), потому что план не строит для него условие;
+ *  - `filter` — атрибуты, у которых ресурс объявил `filter`, и только эти операторы; значение оператора `in` —
+ *    непустой список через запятую (`filter[id][in]=12,15,48`), каждое значение приводится по типу атрибута;
+ *    значение оператора `null` (`Operator::IsNull`) — `true`/`false` при любом типе атрибута, в дереве оно bool;
  *  - `sort` — атрибуты, у которых ресурс объявил `sort`.
  * Схемы endpoint'а, которая сужала бы это, пока нет (решение пользователя: сначала всё на ресурсах, ограничения —
  * потом).
@@ -253,11 +254,6 @@ final class QueryParser
                 if ($allowed === null || !\in_array($allowed, $operators, true)) {
                     throw new InvalidQueryException("Operator {$operator} is not allowed for filter {$name}", $parameter);
                 }
-                // Оператор in временно отключён: условие для него план пока не строит, поэтому запрос отклоняется
-                // здесь, ошибкой клиенту, а не LogicException при построении SQL
-                if ($allowed === Operator::In) {
-                    throw new InvalidQueryException("Operator in is not supported yet for filter {$name}", $parameter);
-                }
                 $node['filters'][] = [
                     'attribute' => $name,
                     'operator' => $operator,
@@ -347,6 +343,10 @@ final class QueryParser
 
     private function operand(string $operator, mixed $operand, ?string $type, string $parameter): mixed
     {
+        // Оператор null спрашивает, пуста ли колонка: его значение — да/нет, а не значение типа атрибута
+        if ($operator === Operator::IsNull->value) {
+            return $this->value($operand, AbstractResource::BOOL, $parameter);
+        }
         if ($operator === 'in') {
             $values = \is_string($operand) ? explode(',', $operand) : $operand;
             if (!\is_array($values) || !array_is_list($values) || $values === []) {

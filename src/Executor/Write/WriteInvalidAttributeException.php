@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Executor\Write;
 
+use Ggs\JsonApiEngine\ErrorReason;
+use Ggs\JsonApiEngine\JsonApiExceptionInterface;
 use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 
 /**
@@ -18,7 +20,7 @@ use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
  * нет. Часть запроса к этому моменту могла выполниться (родитель пишется раньше детей) — откатить её должна
  * транзакция вызывающего.
  */
-final class WriteInvalidAttributeException extends \RuntimeException
+final class WriteInvalidAttributeException extends \RuntimeException implements JsonApiExceptionInterface
 {
     /**
      * @param string                $type      JSON:API type ресурса
@@ -35,9 +37,28 @@ final class WriteInvalidAttributeException extends \RuntimeException
         parent::__construct($detail, 0, $previous);
     }
 
+    #[\Override]
+    public function getStatus(): int
+    {
+        return 400;
+    }
+
+    #[\Override]
+    public function getReason(): ErrorReason
+    {
+        return ErrorReason::InvalidAttribute;
+    }
+
+    #[\Override]
+    public function getPointer(): ?string
+    {
+        return $this->attribute;
+    }
+
     /**
      * @return array{status: string, title: string, detail: string, meta: array<string, string>}
      */
+    #[\Override]
     public function toError(): array
     {
         return [

@@ -17,11 +17,22 @@ final class SelectPlanPrinter
     /**
      * Дерево в читаемом виде: подпись узла, порядок у владельца и входы по именам.
      *
-     * @param ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $node   корень поддерева
+     * @param SingleResourceNode|EntityRouteParentCheckNode|ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $node   корень поддерева
      * @param string                                           $indent отступ текущего уровня
      */
-    public static function getTree(ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $node, string $indent = ''): string
+    public static function getTree(SingleResourceNode|EntityRouteParentCheckNode|ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $node, string $indent = ''): string
     {
+        // Обёртки маршрута в корне плана: подпись и план под ними
+        if ($node instanceof SingleResourceNode) {
+            return "{$indent}SingleResourceNode " . self::getShortClassName(class: $node->resource) . " {$node->id}\n"
+                . "{$indent}  input:\n" . self::getTree(node: $node->input, indent: "{$indent}    ");
+        }
+        if ($node instanceof EntityRouteParentCheckNode) {
+            return "{$indent}EntityRouteParentCheckNode "
+                . self::getShortClassName(class: $node->parent->getRootResourceNode()->resource) . " {$node->id} {$node->name}\n"
+                . "{$indent}  input:\n" . self::getTree(node: $node->input, indent: "{$indent}    ");
+        }
+
         // $label — подпись узла, $inputs — его входы по именам для вывода ниже
         if ($node instanceof ResourceNode) {
             // Источник: подпись — ресурс, входов нет
@@ -62,12 +73,20 @@ final class SelectPlanPrinter
      * каждый владелец — EntityScanNode. Запросы веток внутри строки печатаются сразу после запроса
      * строки (getEntityScanBranches()).
      *
-     * @param ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $node корень поддерева вне строк
+     * @param SingleResourceNode|EntityRouteParentCheckNode|ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $node корень поддерева вне строк
      * @throws \LogicException если владелец — ещё EntityScanNodeDraft (дерево не прошло шаг sql),
      *                                     или вне строки встретился ResourceNode без владельца
      */
-    public static function getQueries(ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $node): string
+    public static function getQueries(SingleResourceNode|EntityRouteParentCheckNode|ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $node): string
     {
+        // Обёртки маршрута: у одного ресурса своего запроса нет, у проверки родителя — запрос его строки, первым
+        if ($node instanceof SingleResourceNode) {
+            return self::getQueries(node: $node->input);
+        }
+        if ($node instanceof EntityRouteParentCheckNode) {
+            return 'route parent ' . self::getQueries(node: $node->parent) . self::getQueries(node: $node->input);
+        }
+
         // Соединение своего запроса не имеет — запросы у владельцев в обеих сторонах
         if ($node instanceof JoinNode) {
             return self::getQueries(node: $node->outer) . self::getQueries(node: $node->inner);

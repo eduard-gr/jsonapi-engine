@@ -6,6 +6,7 @@ namespace Ggs\JsonApiEngine\Executor\Update;
 
 use Ggs\JsonApiEngine\Executor\EntityWriterInterface;
 use Ggs\JsonApiEngine\Executor\Write\StatementRunner;
+use Ggs\JsonApiEngine\Model\MetadataInterface;
 use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use LogicException;
@@ -37,7 +38,8 @@ use sad_spirit\pg_builder\nodes\range\UpdateOrDeleteTarget;
  *
  * Колонки связи этой таблицы — колонки `$link` из её колонок модели, кроме `key`: колонка связи с родителем
  * (`domains.certificate_id`), по ней чужой ребёнок не найдётся. NULL в присланной колонке пишется как значение;
- * IS DISTINCT FROM сравнивает NULL как значение, неизменённая строка не перезаписывается.
+ * IS DISTINCT FROM сравнивает NULL как значение, неизменённая строка не перезаписывается. Исключение — колонка типа
+ * `json` среди присланных: её значение не сравнить, условия IS DISTINCT FROM тогда нет вовсе и строка пишется всегда.
  */
 final readonly class UpdateEntityWriter implements EntityWriterInterface
 {
@@ -88,17 +90,26 @@ final readonly class UpdateEntityWriter implements EntityWriterInterface
                 'key' => $key_value,
                 ...$this->getWhere(statement: $update, conditions: $conditions),
             ];
-            // Только если хоть одно присланное значение отличается от записанного; NULL сравнивается как значение
-            $update->where->and(new LogicalExpression(
-                array_map(
-                    static fn(string $column): IsDistinctFromExpression => new IsDistinctFromExpression(
-                        new ColumnReference($entity::getColumn($column)),
-                        new NamedParameter($column),
+            // Только если хоть одно присланное значение отличается от записанного; NULL сравнивается как значение.
+            // Значение колонки json не сравнить (у типа json в PostgreSQL нет равенства): с такой колонкой строка
+            // пишется всегда
+            $description = $entity::getColumns();
+            $is_comparable = !array_any(
+                array_keys($values),
+                static fn(string $column): bool => ($description[$column]['type'] ?? null) === MetadataInterface::JSON,
+            );
+            if ($is_comparable) {
+                $update->where->and(new LogicalExpression(
+                    array_map(
+                        static fn(string $column): IsDistinctFromExpression => new IsDistinctFromExpression(
+                            new ColumnReference($entity::getColumn($column)),
+                            new NamedParameter($column),
+                        ),
+                        array_keys($values),
                     ),
-                    array_keys($values),
-                ),
-                LogicalOperator::OR,
-            ));
+                    LogicalOperator::OR,
+                ));
+            }
             $update->returning->replace($targets);
             $found = StatementRunner::run(pdo: $this->pdo, statement: $update, parameters: $parameters);
         }

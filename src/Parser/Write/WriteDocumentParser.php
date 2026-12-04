@@ -69,7 +69,7 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  *    (`meta` строкой, `op: null`) — 400, а не «пометки нет»: иначе список молча стал бы полной заменой;
  *  - значение атрибута — скаляр или `null` (400), если его раскладывает по колонкам движок. Составное значение
  *    (список, объект) принимается только у ресурса со своим кодом для этой операции: `DeserializeInterface`, а при
- *    вставке и изменении — `InsertInterface` и `UpdateInterface` соответственно.
+ *    вставке и изменении — `InsertInterface` и `UpdateInterface` соответственно, — и у атрибута типа `json`.
  *
  * Не проверяет: типы скалярных значений атрибутов (строка в числовой колонке — ошибка базы); размер документа; то,
  * что цель связи по внешнему ключу «своя» (ресурс можно связать с целью другого владельца — это правило
@@ -450,8 +450,10 @@ final class WriteDocumentParser
                 );
             }
             // Значение раскладывает по колонкам движок — оно обязано быть скаляром: массив дошёл бы до базы строкой
-            // `Array`. Составное значение принимает только ресурс со своим кодом для этой операции
-            if (!is_scalar($attributes[$name]) && $attributes[$name] !== null && !$own_values) {
+            // `Array`. Составное значение принимает только ресурс со своим кодом для этой операции и атрибут типа
+            // `json`: его движок пишет в колонку текстом JSON
+            $is_json = $class::getAttributeType($name) === AbstractResource::JSON;
+            if (!is_scalar($attributes[$name]) && $attributes[$name] !== null && !$own_values && !$is_json) {
                 throw new InvalidDocumentException(
                     status: '400',
                     pointer: "{$pointer}/attributes/{$name}",

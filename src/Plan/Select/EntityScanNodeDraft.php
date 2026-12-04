@@ -14,6 +14,7 @@ use sad_spirit\pg_builder\enums\OrderByDirection;
 use sad_spirit\pg_builder\nodes\ColumnReference;
 use sad_spirit\pg_builder\nodes\CommonTableExpression;
 use sad_spirit\pg_builder\nodes\expressions\InExpression;
+use sad_spirit\pg_builder\nodes\lists\ExpressionList;
 use sad_spirit\pg_builder\nodes\expressions\IsDistinctFromExpression;
 use sad_spirit\pg_builder\nodes\expressions\IsExpression;
 use sad_spirit\pg_builder\nodes\expressions\LogicalExpression;
@@ -130,11 +131,13 @@ final class EntityScanNodeDraft
      *    строка без этого ресурса остаётся, а строка, где ресурс есть, но не прошёл фильтр, выпадает;
      *  - колонка — AbstractResource::getFilterColumn() (у связи по внешнему ключу — колонка ключа), выражение —
      *    ModelTree::getExpression(); операторы eq, lt, gt, lte, gte — =, <, >, <=, >=; ne — IS DISTINCT FROM (а не <>:
-     *    строка с NULL в колонке тоже считается «не равной» значению и остаётся);
+     *    строка с NULL в колонке тоже считается «не равной» значению и остаётся); null (Operator::IsNull) —
+     *    IS NULL при значении true и IS NOT NULL при false, без параметра;
      *  - значение — именованный параметр :<алиас>_<колонка>_<номер> (номер — по порядку в запросе, поэтому
      *    два условия на одну колонку не совпадают); значения — в parameters, уже скаляры: date — 'Y-m-d',
      *    datetime — 'Y-m-d H:i:s.uP'.
-     * TODO: оператор in (Operator::In) — LogicException (от парсера не приходит: он отклоняет in сам, 400).
+     *  - in (Operator::In) — <колонка> IN (:p, :p, …): по параметру на каждое значение списка, номера подряд;
+     *    строка с NULL в колонке под условие не попадает. Пустой список (парсер его не пропускает) — LogicException.
      *
      * Каждый вызов строит новые объекты pg_builder: узел pg_builder принадлежит одному дереву.
      * Запросы веток внутри строки (их inner) сюда не входят — у них свои владельцы.
@@ -395,7 +398,28 @@ final class EntityScanNodeDraft
         $terms = [];
         foreach ($resource->filters as $filter) {
             $column = $class::getFilterColumn($filter['attribute']);
-            $sql = match (Operator::from($filter['operator'])) {
+            $operator = Operator::from($filter['operator']);
+            if ($operator === Operator::IsNull) {
+                // «колонка пуста» (true) или «заполнена» (false): условие без параметра
+                $terms[] = new IsExpression($tree->getExpression($column, $alias), IsPredicate::NULL, $filter['value'] !== true);
+                continue;
+            }
+            if ($operator === Operator::In) {
+                // Список значений: через PDO массив одним параметром не передать — по параметру на значение
+                $values = $filter['value'];
+                if (!\is_array($values) || $values === []) {
+                    throw new \LogicException("{$class}: filter operator in needs a non-empty list of values");
+                }
+                $items = [];
+                foreach ($values as $value) {
+                    $name = "{$prefix}{$alias}_{$column}_" . \count($parameters);
+                    $parameters[$name] = self::getParameter(value: $value, type: $class::getAttributeType($filter['attribute']));
+                    $items[] = new NamedParameter($name);
+                }
+                $terms[] = new InExpression($tree->getExpression($column, $alias), new ExpressionList($items));
+                continue;
+            }
+            $sql = match ($operator) {
                 Operator::Eq => '=',
                 // «не равно» — IS DISTINCT FROM, не <>: строка с NULL в колонке тоже «не равна» значению
                 Operator::Ne => null,
@@ -403,8 +427,7 @@ final class EntityScanNodeDraft
                 Operator::Gt => '>',
                 Operator::Lte => '<=',
                 Operator::Gte => '>=',
-                // TODO: список значений; через PDO массив одним параметром не передать
-                Operator::In => throw new \LogicException("{$class}: filter operator in is not supported yet"),
+                Operator::In, Operator::IsNull => throw new \LogicException("{$class}: filter operator {$operator->value} is built above"),
             };
             $name = "{$prefix}{$alias}_{$column}_" . \count($parameters);
             $parameters[$name] = self::getParameter(value: $filter['value'], type: $class::getAttributeType($filter['attribute']));

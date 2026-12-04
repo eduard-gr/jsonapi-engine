@@ -35,6 +35,8 @@ use Ggs\JsonApiEngine\Executor\Update\UpdateForeignDataWriter;
 use Ggs\JsonApiEngine\Model\DeleteForeignDataInterface;
 use Ggs\JsonApiEngine\Model\ForeignDataSource;
 use Ggs\JsonApiEngine\Model\InsertForeignDataInterface;
+use Ggs\JsonApiEngine\Model\ModelTree;
+use Ggs\JsonApiEngine\Model\RowLock;
 use Ggs\JsonApiEngine\Model\UpdateForeignDataInterface;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteEntityNode;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteForeignDataNode;
@@ -81,6 +83,13 @@ use Psr\Container\ContainerInterface;
  * Сам сборщик состояния выполнения не хранит; исполнители, которые выполняют SQL, получают его PDO, проверки
  * существования — флаг `lock`.
  *
+ * Блокировка: какую блокировку брать на строку таблицы, объявляет её сущность — `#[Entity(lock: …)]`, по умолчанию
+ * `FOR KEY SHARE` (`Model\RowLock`). `SELECT … FOR KEY SHARE` в PostgreSQL требует у роли права `UPDATE` на таблицу;
+ * сущность таблицы, на которую его нет, объявляет `RowLock::None`, и родитель вложенного маршрута над ней
+ * проверяется обычным `SELECT` (есть ли он и виден ли). Без блокировки родителя могут удалить между проверкой и
+ * вставкой — тогда вставку остановит внешний ключ базы (`WriteConstraintException`, 404), если он есть. Флаг `lock`
+ * сборщика — общий выключатель: false — база блокировок строк не знает (SQLite), объявления сущностей не действуют.
+ *
  * Контейнер зависимостей (PSR-11) — источник объектов клиентских классов, как у `ReaderBuilder`: объект по имени
  * класса даёт сборщик, создаёт его контейнер приложения. Так сборщик берёт ресурсы: в плане ресурс — имя класса,
  * а `InsertResourceWriter` и `UpdateResourceWriter` (они превращают данные операции в строку) получают объект
@@ -105,7 +114,8 @@ use Psr\Container\ContainerInterface;
 final readonly class WriterBuilder
 {
     /**
-     * @param bool $lock `FOR KEY SHARE` в проверках существования (PostgreSQL); false — SQLite
+     * @param bool $lock блокировка строк в проверках существования (PostgreSQL): true — как объявила сущность
+     *                   (`#[Entity(lock: …)]`, по умолчанию `FOR KEY SHARE`); false — блокировки нет нигде (SQLite)
      */
     public function __construct(
         private PDO $pdo,
@@ -134,9 +144,25 @@ final readonly class WriterBuilder
                 parent: $plan->route->parent,
                 relation: $plan->route->relation,
                 id: (int) $route_id,
-                lock: $this->lock,
+                lock: $this->isLocked(resource: $plan->route->parent),
             ),
         );
+    }
+
+    /**
+     * Блокируется ли строка ресурса при проверке существования: блокировка включена у сборщика и сущность главной
+     * таблицы его модели от неё не отказалась (`#[Entity(lock: RowLock::None)]`).
+     *
+     * @param class-string<AbstractResource> $resource
+     */
+    private function isLocked(string $resource): bool
+    {
+        if (!$this->lock) {
+            return false;
+        }
+        $entity = ModelTree::of($resource)->getRootEntity();
+
+        return $entity !== null && $entity::getLock() === RowLock::KeyShare;
     }
 
     /**

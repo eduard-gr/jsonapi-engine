@@ -11,8 +11,8 @@ use Ggs\JsonApiEngine\Executor\PullExecutorInterface;
 /**
  * Записывает главному ресурсу to-one связь на связанный ресурс из той же строки (связь 1:1).
  *
- * Поток: вход — $outer: ResourceRecord, $inner: ?ResourceRecord
- * (обычно SerializeReader на общем EntitySharedWindowReader) → выход — ResourceRecord главного.
+ * Поток: вход — $outer: ?ResourceRecord, $inner: ?ResourceRecord
+ * (обычно SerializeReader на общем EntitySharedWindowReader) → выход — ?ResourceRecord главного.
  *
  * Соединяет ресурсы, построенные из одной и той же общей строки (отсюда имя): Shared — узел
  * из семейства EntitySharedWindowReader/EntitySharedAdvanceReader, Row — соединяются ресурсы одной строки.
@@ -34,6 +34,11 @@ use Ggs\JsonApiEngine\Executor\PullExecutorInterface;
  * Главному ресурсу в relationships[$name].data записывается {id, type} связанного ресурса,
  * или null, если для этой строки связанного ресурса нет (связь to-one). Сам связанный ресурс
  * никуда не копируется: в included его соберёт Document по этой связи.
+ *
+ * Главного ресурса в строке тоже может не быть (null): он сам подключён к строке связью 1:1 уровнем выше,
+ * и его `LEFT JOIN` дал пусто (asset → vehicle → registration, у объекта нет машины). Тогда связь писать некому:
+ * узел отдаёт null как есть — на каждую строку по-прежнему ровно один элемент, — а соединение уровнем выше
+ * запишет своему главному `data: null`.
  *
  * Объект одноразовый: генераторы получаются в конструкторе, поэтому повторный вызов
  * getIterator() не выбросит ошибку, а молча вернёт пустой поток — генераторы уже исчерпаны.
@@ -97,7 +102,7 @@ class EntitySharedJoinReader implements JoinReaderInterface
     }
 
     /**
-     * @return Generator<int, ResourceRecord>
+     * @return Generator<int, ?ResourceRecord>
      */
     #[\Override]
     public function getIterator(): Generator
@@ -113,8 +118,9 @@ class EntitySharedJoinReader implements JoinReaderInterface
             $outer = $this->outer->current();
 
             // Связь записываем всегда: если связанного ресурса нет (null),
-            // получится 'data' => null, и клиент увидит, что связь пустая, а не что её не загрузили
-            $outer->setRelationship(
+            // получится 'data' => null, и клиент увидит, что связь пустая, а не что её не загрузили.
+            // Нет самого главного ресурса (null) — писать некому, null уходит дальше как есть
+            $outer?->setRelationship(
                 name: $this->name,
                 related: $this->inner->current()
             );

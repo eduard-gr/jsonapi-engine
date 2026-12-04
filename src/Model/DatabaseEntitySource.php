@@ -26,6 +26,15 @@ namespace Ggs\JsonApiEngine\Model;
  * PostgreSQL использует только при литерале. Колонка, уникальная лишь среди строк своего вида
  * (`user_profile_id`), может быть объявлена `PRIMARY`.
  *
+ * Условие вместо значения: `value: self::IS_NULL` или `value: self::IS_NOT_NULL` (`FixedCondition`) — сущность — это
+ * строки, у которых колонка пуста или заполнена. Так описывается мягкое удаление (`deleted_at IS NULL`: удалённые
+ * строки сущность не видит — ни в списке, ни в `JOIN`, ни при изменении и удалении, где это 404) и «действующая
+ * строка» (`valid_to IS NULL`). Условие стоит там же, где условие значения; во вставку такая колонка не попадает —
+ * её заполняет база значением по умолчанию.
+ *
+ * Параметры всей таблицы — необязательный атрибут над классом `#[Entity(lock: RowLock::None)]` (см. `Entity`):
+ * сейчас это блокировка строки при проверке её существования (`getLock()`).
+ *
  * Сущности верят: она — источник истины о таблице, и с БД её никто не сверяет. `validate()` проверяет только
  * согласованность самих констант. Тихий отказ: если таблица разошлась с сущностью (миграция без правки
  * сущности), ошибки не будет — неверный тип даст неверное приведение значения, неуникальная колонка,
@@ -43,6 +52,34 @@ abstract class DatabaseEntitySource extends DataSource
 
     /** @var list<string> к ключам источника — имя колонки в БД и значение постоянной колонки */
     protected const array COLUMN_KEYS = [...parent::COLUMN_KEYS, 'column', 'value'];
+
+    /** @var array<class-string, Entity> класс → параметры сущности из `#[Entity]` (или значения по умолчанию) */
+    private static array $entity_parameters = [];
+
+    /**
+     * Блокировка строки, когда движок проверяет её существование перед записью зависящих строк (родитель вложенного
+     * маршрута, `Executor\Write\EntityRouteParentWriter`): параметр `lock` атрибута `#[Entity]`, без атрибута —
+     * `RowLock::KeyShare`. Блокирует ли движок вообще, решает ещё и `WriterBuilder` (`lock: false` — база без
+     * блокировок строк).
+     */
+    public static function getLock(): RowLock
+    {
+        return self::getEntityParameters()->lock;
+    }
+
+    /**
+     * Параметры сущности: атрибут `#[Entity]` её класса, через Reflection один раз на класс за процесс; атрибута
+     * нет — значения по умолчанию.
+     */
+    private static function getEntityParameters(): Entity
+    {
+        if (!isset(self::$entity_parameters[static::class])) {
+            $attributes = new \ReflectionClass(static::class)->getAttributes(Entity::class);
+            self::$entity_parameters[static::class] = $attributes === [] ? new Entity() : $attributes[0]->newInstance();
+        }
+
+        return self::$entity_parameters[static::class];
+    }
 
     /**
      * Имя таблицы одной строкой, части через точку (`billing.certificates`) — для сообщений и `explain()`; в SQL
@@ -62,10 +99,10 @@ abstract class DatabaseEntitySource extends DataSource
     }
 
     /**
-     * Постоянные колонки сущности: колонка → значение (`mode` с `FIXED`, `value`). Пусто — у сущности
-     * их нет. По ним движок ограничивает строки таблицы (см. описание класса).
+     * Постоянные колонки сущности: колонка → значение или условие `FixedCondition` (`mode` с `FIXED`, `value`).
+     * Пусто — у сущности их нет. По ним движок ограничивает строки таблицы (см. описание класса).
      *
-     * @return array<string, int|float|string|bool>
+     * @return array<string, int|float|string|bool|FixedCondition>
      */
     public static function getFixedValues(): array
     {
@@ -80,8 +117,22 @@ abstract class DatabaseEntitySource extends DataSource
     }
 
     /**
+     * Постоянные колонки, которые движок сам пишет при вставке: колонка → значение. Колонки с условием
+     * (`FixedCondition`) сюда не входят — записать «пусто» или «заполнено» нечем, их заполняет база.
+     *
+     * @return array<string, int|float|string|bool>
+     */
+    public static function getFixedInsertValues(): array
+    {
+        return array_filter(
+            static::getFixedValues(),
+            static fn(mixed $value): bool => !$value instanceof FixedCondition,
+        );
+    }
+
+    /**
      * К проверкам источника добавляет свои: `TABLE` — от одной до трёх непустых строк, `column` — строка, постоянная колонка описана полностью
-     * (`FIXED` и `value` только вместе, значение соответствует `type`, колонка не `PRIMARY` и не `WRITE`).
+     * (`FIXED` и `value` только вместе, значение соответствует `type` либо это условие `FixedCondition`, колонка не `PRIMARY` и не `WRITE`).
      */
     #[\Override]
     protected static function getValidationErrors(): array
@@ -112,6 +163,10 @@ abstract class DatabaseEntitySource extends DataSource
             if (($description['constraint'] ?? null) === self::PRIMARY) {
                 $errors[] = "column {$name}: FIXED column can not be PRIMARY";
             }
+            if (($description['type'] ?? null) === self::JSON) {
+                $errors[] = "column {$name}: a JSON column can not be FIXED";
+                continue;
+            }
             if (!self::isValueOfType(value: $description['value'], type: $description['type'] ?? null)) {
                 $errors[] = "column {$name}: value does not match type " . (string) ($description['type'] ?? '');
             }
@@ -135,10 +190,13 @@ abstract class DatabaseEntitySource extends DataSource
 
     /**
      * Подходит ли значение постоянной колонки её типу. NULL не подходит никогда: условие `колонка = NULL` не находит
-     * ни одной строки.
+     * ни одной строки — «колонка пуста» записывается условием `FixedCondition`, оно подходит колонке любого типа.
      */
     private static function isValueOfType(mixed $value, mixed $type): bool
     {
+        if ($value instanceof FixedCondition) {
+            return true;
+        }
         if ($type === self::INT) {
             return \is_int($value);
         }

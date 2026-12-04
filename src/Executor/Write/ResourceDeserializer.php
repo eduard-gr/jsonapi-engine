@@ -8,6 +8,7 @@ use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
+use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 use LogicException;
 
 /**
@@ -21,7 +22,12 @@ use LogicException;
  *
  * Поток: присланные атрибуты (по колонке из описания атрибута, `getAttribute()->column`) и связи по внешнему ключу (`provider` → `provider_id`:
  * id цели, `null` → NULL) → строка. В строке только присланное: присутствие ключа, а не значение, решает, что колонку
- * трогать. Значение атрибута идёт в его колонку как есть. Остальные аргументы `getRow()` (колонки связи с
+ * трогать. Значение атрибута идёт в его колонку как есть. Перед этим проверяется значение атрибута типа `date`
+ * (`ГГГГ-ММ-ДД`) и `datetime` (RFC 3339 со смещением) — теми же правилами, что `AttributeValues::getDate()` и
+ * `getDateTime()`; не подошло — `Resource\InvalidAttributeException` (наверху 400 с именем атрибута), а не ошибка
+ * базы. В колонку идёт присланная строка, не объект. Значение атрибута типа `json` (объект, список или скаляр
+ * документа) идёт в колонку текстом JSON (`json_encode`), целиком: колонка заменяется, ключи не сливаются; `null` —
+ * NULL колонки, а не JSON `null`. Остальные типы не проверяются. Остальные аргументы `getRow()` (колонки связи с
  * родителем, id — у создаваемого ресурса `null`) — контекст для ручной десериализации; раскладке по описанию они
  * не нужны.
  *
@@ -71,7 +77,8 @@ readonly class ResourceDeserializer
      * @param array<string, mixed> $link       колонки связи с родителем → значение
      * @param int|null             $id         id изменяемого ресурса; null — ресурс создаётся
      * @return array<string, mixed> колонка модели → значение
-     * @throws LogicException если атрибут неизвестен или составной, связь — не по внешнему ключу
+     * @throws LogicException            если атрибут неизвестен или составной, связь — не по внешнему ключу
+     * @throws InvalidAttributeException если значение атрибута типа `date` или `datetime` не в своём формате
      */
     public function getRow(AttributeValues $attributes, ReferenceValues $references, array $link, ?int $id): array
     {
@@ -85,6 +92,18 @@ readonly class ResourceDeserializer
                 throw new LogicException(
                     "{$class}: composite attribute {$name} can not be written without " . DeserializeInterface::class,
                 );
+            }
+            if ($value !== null) {
+                // Дата и время приходят строкой: формат проверяется здесь, иначе плохое значение — ошибка базы
+                $type = $resource::getAttributeType($name);
+                if ($type === AbstractResource::DATE) {
+                    $attributes->getDate($name);
+                } elseif ($type === AbstractResource::DATETIME) {
+                    $attributes->getDateTime($name);
+                } elseif ($type === AbstractResource::JSON) {
+                    // Колонка json: значение документа (объект, список, скаляр) пишется текстом JSON, целиком
+                    $value = json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                }
             }
             $row[$attribute->column ?? $name] = $value;
         }

@@ -130,14 +130,48 @@ final class SelectWhereTest extends TestCase
         self::assertNotContains('https://giftcard-pro.example.com', $websites);
     }
 
-    public function testInOperatorIsNotSupportedYet(): void
+    public function testInOperatorTakesOneParameterPerValue(): void
+    {
+        $owner = new EntityScanNodeDraft(input: new ResourceNode(
+            resource: KeyedCertificateResource::class,
+            filters: [
+                ['attribute' => 'key_algorithm', 'operator' => 'in', 'value' => ['RSA', 'EC']],
+                ['attribute' => 'key_algorithm', 'operator' => 'eq', 'value' => 'RSA'],
+            ],
+        ))->withSelect();
+
+        // По параметру на значение, номера подряд — следующий фильтр продолжает нумерацию
+        self::assertStringContainsString(
+            'where t0_3."name" in (:t0_key_algorithm_0, :t0_key_algorithm_1) and t0_3."name" = :t0_key_algorithm_2',
+            self::getSql(owner: $owner),
+        );
+        self::assertSame(
+            ['t0_key_algorithm_0' => 'RSA', 't0_key_algorithm_1' => 'EC', 't0_key_algorithm_2' => 'RSA'],
+            $owner->parameters,
+        );
+    }
+
+    public function testInOperatorSelectsListedRows(): void
+    {
+        // Фильтр по id у ресурса примера не объявлен: узел собран руками, планировщик объявление не проверяет
+        $owner = new EntityScanNodeDraft(input: new ResourceNode(
+            resource: CertificateResource::class,
+            filters: [['attribute' => 'id', 'operator' => 'in', 'value' => [3, 1, 2]]],
+        ))->withSelect();
+
+        // Порядок ответа — по первичному ключу, а не по списку
+        self::assertSame([1, 2, 3], array_map(intval(...), array_column(self::getRows(owner: $owner), 't0_id')));
+    }
+
+    public function testInOperatorWithEmptyListIsPlanError(): void
     {
         $node = new EntityScanNodeDraft(input: new ResourceNode(
             resource: KeyedCertificateResource::class,
-            filters: [['attribute' => 'key_algorithm', 'operator' => 'in', 'value' => ['RSA', 'EC']]],
+            filters: [['attribute' => 'key_algorithm', 'operator' => 'in', 'value' => []]],
         ));
 
         $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('filter operator in needs a non-empty list of values');
         $node->withSelect();
     }
 

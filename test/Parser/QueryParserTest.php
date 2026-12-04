@@ -21,26 +21,33 @@ use sad_spirit\pg_builder\SqlBuilderWalker;
 require_once __DIR__ . '/../../example/db/connection.php';
 
 /**
- * Оператор фильтра `in` временно отключён: парсер отклоняет запрос ошибкой клиенту (400) ещё при построении дерева,
- * даже если ресурс объявил оператор в `filter`; остальные объявленные операторы принимаются.
+ * Оператор фильтра `in`: значение в дереве — список, пустой список — ошибка клиента (400); остальные объявленные
+ * операторы принимаются как раньше.
  *
  * Набор полей по умолчанию: без `fields` клиент получает публичные атрибуты ресурса, кроме объявленных `OPTIONAL`;
  * такой атрибут отдаётся, только если назван в `fields`, а без запроса не читается и из базы.
  */
 final class QueryParserTest extends TestCase
 {
-    public function testInOperatorIsRejectedEvenWhenResourceDeclaresIt(): void
+    public function testInOperatorGivesListOfValues(): void
     {
-        try {
-            new QueryParser()->parse(
-                resource: KeyedCertificateResource::class,
-                query: ['filter' => ['key_algorithm' => ['in' => 'RSA,EC']]],
-            );
-            self::fail('in must be rejected');
-        } catch (InvalidQueryException $exception) {
-            self::assertSame('Operator in is not supported yet for filter key_algorithm', $exception->getMessage());
-            self::assertSame('filter[key_algorithm]', $exception->parameter);
-        }
+        $tree = new QueryParser()->parse(
+            resource: KeyedCertificateResource::class,
+            query: ['filter' => ['key_algorithm' => ['in' => 'RSA,EC']]],
+        );
+        self::assertSame(
+            [['attribute' => 'key_algorithm', 'operator' => 'in', 'value' => ['RSA', 'EC']]],
+            $tree['filters'],
+        );
+    }
+
+    public function testInOperatorWithEmptyListIsRejected(): void
+    {
+        $this->expectException(InvalidQueryException::class);
+        new QueryParser()->parse(
+            resource: KeyedCertificateResource::class,
+            query: ['filter' => ['key_algorithm' => ['in' => []]]],
+        );
     }
 
     public function testOtherDeclaredOperatorIsAccepted(): void

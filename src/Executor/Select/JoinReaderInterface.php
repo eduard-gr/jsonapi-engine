@@ -9,8 +9,11 @@ use Ggs\JsonApiEngine\Document\ResourceRecord;
 use Ggs\JsonApiEngine\Executor\PullExecutorInterface;
 
 /**
- * Узел соединения: на выходе всегда ResourceRecord — главный ресурс с записанной связью
- * (и никогда null).
+ * Узел соединения: на выходе ResourceRecord — главный ресурс с записанной связью.
+ *
+ * null отдаёт только EntitySharedJoinReader, и только когда его главный ресурс сам подключён к строке связью 1:1
+ * и в строке отсутствует (узел стоит в ветви $inner другого EntitySharedJoinReader: asset → vehicle → registration,
+ * у объекта нет машины). Верх строки (его главный — владелец строки) и соединения между запросами null не отдают.
  *
  * Реализуют EntitySharedJoinReader (1:1), HashNestJoinReader и MergeNestJoinReader (1:N). Связь N:1
  * соединения не требует: её пишет сериализатор из внешнего ключа своей строки, а PreloadReader
@@ -31,13 +34,13 @@ use Ggs\JsonApiEngine\Executor\PullExecutorInterface;
  *    не может — например, выход domains ← logs идёт по domain id, а для слияния
  *    с сертификатами нужен порядок по certificate_id. Только здесь и нужна SortReader.
  * Так метка закрепляет правило «сортировать в SQL, где это возможно»: план, в котором SortReader
- * стоит над запросом, не соберётся. Заодно на вход SortReader не попадает null — узлы соединения
- * его не отдают.
+ * стоит над запросом, не соберётся. Заодно на вход SortReader не попадает null: над строкой он получает
+ * её верх, а верх строки и соединения между запросами null не отдают (сам SortReader это проверяет).
  */
 interface JoinReaderInterface extends PullExecutorInterface
 {
     /**
-     * @return Generator<int, ResourceRecord>
+     * @return Generator<int, ?ResourceRecord>
      */
     #[\Override]
     public function getIterator(): Generator;

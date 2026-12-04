@@ -36,6 +36,19 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  * Движок читает описания атрибутов через `getAttribute()`/`getAttributeMap()`: карта класса собирается один раз за
  * процесс.
  *
+ * Атрибут «только запись» — `mode: self::WRITE` без `READ` (пароль, PIN): клиент присылает его в документе записи,
+ * как любой другой (он есть в `$operation->attributes`, движок пишет его в колонку, если ресурс не пишет себя сам),
+ * но не получает. Его нет в `getPublicAttributes()` — значит, нет в ответе и в SQL чтения, а назвать его в `fields`
+ * нельзя (400); фильтровать и сортировать по нему нельзя (`getFilterOperators()` — пусто, `isSortable()` — false).
+ * `validate()`: такой атрибут не `PRIMARY`, не `OPTIONAL`, без `filter` и `sort`; составному `SerializeInterface`
+ * для него не нужен. Значение движок не преобразует: хеширование пароля — дело своего кода записи ресурса.
+ *
+ * Атрибут типа `json` (над колонкой `type: self::JSON` или с `type: self::JSON` у самого атрибута) — объект, список
+ * или скаляр JSON одной колонки, без своего кода: `SerializeReader` разбирает текст колонки, парсер записи принимает
+ * составное значение, `ResourceDeserializer` пишет его текстом JSON. Значение читается и пишется целиком — колонка
+ * заменяется, ключи не сливаются. Фильтровать и сортировать по нему нельзя, `PRIMARY` он быть не может
+ * (`validate()`). Ресурсу со своим кодом записи значение доступно через `AttributeValues::getArray()`.
+ *
  * Обязательность — параметр атрибута `required`: маска операций записи, в которых клиент обязан прислать атрибут
  * (`required: self::INSERT` — у каждого нового ресурса, `self::INSERT | self::UPDATE` — ещё и в каждом
  * изменении; без параметра атрибут необязательный). Биты те же, что у `getMethods()`: «разрешено» и «обязательно»
@@ -81,8 +94,11 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  * (`serialize<Атрибут>()`, `deserialize<Атрибут>()`) нет — они убраны.
  *
  * Составной атрибут (`column` — список колонок) по описанию не обрабатывается: чтобы его читать, ресурс обязан реализовать
- * `SerializeInterface`; чтобы писать — `DeserializeInterface`, иначе атрибут объявляется `mode: self::READ` (парсер
- * записи такой атрибут отклоняет). Оба правила проверяет `validate()`.
+ * `SerializeInterface`; чтобы писать — иметь свой код для каждой разрешённой в `getMethods()` операции записи:
+ * `DeserializeInterface` (покрывает и вставку, и изменение), либо `InsertInterface` для `INSERT` и `UpdateInterface`
+ * для `UPDATE` — ресурс тогда сам читает значение из операции (`AttributeValues::getArray()`) и раскладывает по
+ * колонкам. Иначе атрибут объявляется `mode: self::READ`. Оба правила проверяет `validate()`; то же правило у парсера
+ * записи: составное значение он принимает только у ресурса со своим кодом для этой операции (иначе 400).
  */
 abstract class AbstractResource implements MetadataInterface
 {
@@ -330,7 +346,8 @@ abstract class AbstractResource implements MetadataInterface
 
     /**
      * Имена атрибутов, кроме первичного ключа, и связей по внешнему ключу ресурса: всё, что клиент может назвать
-     * в `fields`. Набор по умолчанию (без `fields`) — `getDefaultAttributes()`.
+     * в `fields`. Набор по умолчанию (без `fields`) — `getDefaultAttributes()`. Атрибута «только запись» (`mode` без
+     * `READ`) здесь нет: клиент его не получает ни по умолчанию, ни по имени (парсер запроса отвечает 400).
      *
      * @return list<string>
      */
@@ -338,7 +355,7 @@ abstract class AbstractResource implements MetadataInterface
     {
         $names = [];
         foreach (static::getAttributeMap() as $name => $attribute) {
-            if ($attribute->constraint !== self::PRIMARY) {
+            if ($attribute->constraint !== self::PRIMARY && $attribute->isReadable()) {
                 $names[] = $name;
             }
         }
@@ -420,7 +437,15 @@ abstract class AbstractResource implements MetadataInterface
      */
     public static function getFilterOperators(string $name): array
     {
-        return static::getAttribute($name)?->filter ?? [];
+        $attribute = static::getAttribute($name);
+
+        // По атрибуту «только запись» не фильтруют, даже если ресурс объявил фильтр (ошибка `validate()`):
+        // иначе значение, которое нельзя прочитать, подбиралось бы запросами
+        if ($attribute === null || !$attribute->isReadable() || static::getAttributeType($name) === self::JSON) {
+            return [];
+        }
+
+        return $attribute->filter;
     }
 
     /**
@@ -428,7 +453,11 @@ abstract class AbstractResource implements MetadataInterface
      */
     public static function isSortable(string $name): bool
     {
-        return static::getAttribute($name)?->sort ?? false;
+        $attribute = static::getAttribute($name);
+
+        // Как и фильтр: по атрибуту «только запись» не сортируют
+        return $attribute !== null && $attribute->isReadable() && $attribute->sort
+            && static::getAttributeType($name) !== self::JSON;
     }
 
     /**
@@ -558,14 +587,25 @@ abstract class AbstractResource implements MetadataInterface
             if ($attribute->type !== null && !\in_array($attribute->type, self::TYPES, true)) {
                 $errors[] = "{$location}: unknown type {$attribute->type}";
             }
-            // Режим атрибута — маска READ, WRITE и OPTIONAL; FIXED бывает только у колонки сущности. Атрибут без
-            // READ (только запись) пока не поддержан: его всё равно отдали бы клиенту
+            // Режим атрибута — маска READ, WRITE и OPTIONAL; FIXED бывает только у колонки сущности. WRITE без READ —
+            // атрибут «только запись» (пароль): клиент его присылает, но не получает
             $mode = $attribute->mode;
             if ($mode <= 0 || ($mode & ~self::ATTRIBUTE_MODES) !== 0) {
                 $errors[] = "{$location}: mode must be a mask of READ, WRITE and OPTIONAL";
                 $mode = self::READ_WRITE;
+            } elseif (($mode & self::READ_WRITE) === 0) {
+                $errors[] = "{$location}: mode must have READ or WRITE";
             } elseif (($mode & self::READ) === 0) {
-                $errors[] = "{$location}: an attribute without READ is not supported yet";
+                // Всё, что относится к чтению, атрибуту «только запись» не объявляется
+                if (($mode & self::OPTIONAL) !== 0) {
+                    $errors[] = "{$location}: a write-only attribute can not be OPTIONAL";
+                }
+                if ($attribute->constraint === self::PRIMARY) {
+                    $errors[] = "{$location}: PRIMARY attribute must have READ";
+                }
+                if ($attribute->filter !== [] || $attribute->sort) {
+                    $errors[] = "{$location}: a write-only attribute can not be filtered or sorted";
+                }
             }
             // id отдаётся всегда: первичный ключ не бывает «только по запросу»
             if (($mode & self::OPTIONAL) !== 0 && $attribute->constraint === self::PRIMARY) {
@@ -587,6 +627,15 @@ abstract class AbstractResource implements MetadataInterface
                 }
             }
             array_push($errors, ...self::getSearchErrors($location, $attribute->filter, $attribute->sort, $composite));
+            // Значение JSON не сравнить и не упорядочить; id из него не сделать
+            if ($attribute->type === self::JSON) {
+                if ($attribute->filter !== [] || $attribute->sort) {
+                    $errors[] = "{$location}: a JSON attribute can not be filtered or sorted";
+                }
+                if ($attribute->constraint === self::PRIMARY) {
+                    $errors[] = "{$location}: a JSON attribute can not be PRIMARY";
+                }
+            }
 
             $constraint = $attribute->constraint;
             // JSON:API: type и id — члены идентификатора ресурса, атрибут или связь так называться не могут
@@ -605,13 +654,24 @@ abstract class AbstractResource implements MetadataInterface
                 }
             }
             // По описанию составной атрибут не собрать и не записать: это делают только методы самого ресурса
-            if ($composite && !$class->implementsInterface(SerializeInterface::class)) {
+            // (собирать атрибут «только запись» не нужно)
+            if ($composite && ($mode & self::READ) !== 0 && !$class->implementsInterface(SerializeInterface::class)) {
                 $errors[] = "{$location}: composite attribute requires " . SerializeInterface::class;
             }
+            // Записать его может DeserializeInterface (обе операции) либо метод самой операции — как у парсера записи
             if ($composite && ($mode & self::WRITE) !== 0
                     && !$class->implementsInterface(DeserializeInterface::class)) {
-                $errors[] = "{$location}: composite attribute can not be written, declare mode: self::READ or "
-                    . 'implement ' . DeserializeInterface::class;
+                $missing = [];
+                if (static::isMethodAllowed(self::INSERT) && !$class->implementsInterface(InsertInterface::class)) {
+                    $missing[] = InsertInterface::class . ' for INSERT';
+                }
+                if (static::isMethodAllowed(self::UPDATE) && !$class->implementsInterface(UpdateInterface::class)) {
+                    $missing[] = UpdateInterface::class . ' for UPDATE';
+                }
+                if ($missing !== []) {
+                    $errors[] = "{$location}: composite attribute can not be written, declare mode: self::READ or "
+                        . 'implement ' . DeserializeInterface::class . ' (or ' . implode(' and ', $missing) . ')';
+                }
             }
         }
 
@@ -862,6 +922,19 @@ abstract class AbstractResource implements MetadataInterface
             foreach (static::getAttributeColumns($name) as $column) {
                 if (!$tree->hasColumn($column)) {
                     $errors[] = "model: column {$column} of attribute {$name} is missing";
+                }
+            }
+        }
+        // Сущность без первичного ключа (связка) годится только для чтения и для своей записи ресурса: движку ключ
+        // нужен, чтобы упорядочить вставку таблиц модели и вернуть ключ вставленной строки
+        $class = new \ReflectionClass(static::class);
+        $is_written_by_engine = (static::isMethodAllowed(self::INSERT) && !$class->implementsInterface(InsertInterface::class))
+            || (static::isMethodAllowed(self::UPDATE) && !$class->implementsInterface(UpdateInterface::class));
+        if ($is_written_by_engine) {
+            foreach (\array_slice($tree->getDataSources(), 1) as $source) {
+                if (!$source::isPrimaryKeyDeclared()) {
+                    $errors[] = "model: {$source} has no PRIMARY column and can not be written by the engine, implement "
+                        . InsertInterface::class . ' and ' . UpdateInterface::class . ' or make the resource read-only';
                 }
             }
         }

@@ -89,6 +89,19 @@ abstract class DataSource implements MetadataInterface
     }
 
     /**
+     * Объявлен ли у источника первичный ключ. Без него источник — связка: таблица связей, которая участвует только
+     * присоединённым звеном модели (см. `validate()`).
+     */
+    public static function isPrimaryKeyDeclared(): bool
+    {
+        return array_any(
+            static::getColumns(),
+            static fn(mixed $description): bool => \is_array($description)
+                && ($description['constraint'] ?? null) === self::PRIMARY,
+        );
+    }
+
+    /**
      * Уникальна ли колонка в строках источника: первичный ключ или `unique`.
      */
     public static function isUnique(string $name): bool
@@ -112,8 +125,13 @@ abstract class DataSource implements MetadataInterface
     }
 
     /**
-     * Ошибки описания: колонки описаны одним способом (`COLUMNS` или `#[EntityAttribute]`), ключи и значения описаний, ровно один `PRIMARY`, `references` у `FOREIGN`, константы
+     * Ошибки описания: колонки описаны одним способом (`COLUMNS` или `#[EntityAttribute]`), ключи и значения описаний, не больше одного `PRIMARY`, `references` у `FOREIGN`, константы
      * совпадают с именами колонок. Наследник (`DatabaseEntitySource`) добавляет проверки своих констант.
+     *
+     * Первичный ключ необязателен: источник без него — связка (таблица связей «объект — водитель»), описание
+     * которой верно само по себе. Где ключ нужен, решает тот, кто источник использует: основной источник модели
+     * обязан его иметь (`ModelTree`), цель `references` — тоже, а ресурс, в модель которого входит связка, движок
+     * не пишет (`AbstractResource::validate()`).
      *
      * @return list<string>
      */
@@ -122,6 +140,11 @@ abstract class DataSource implements MetadataInterface
         $errors = [];
         if (static::COLUMNS !== [] && self::getAttributeColumns() !== []) {
             $errors[] = 'COLUMNS and #[EntityAttribute] are exclusive: describe the columns one way';
+        }
+        // Параметры таблицы (#[Entity]) есть только у сущности: чужой источник читает и пишет своим кодом
+        if (!is_subclass_of(static::class, DatabaseEntitySource::class)
+                && new \ReflectionClass(static::class)->getAttributes(Entity::class) !== []) {
+            $errors[] = '#[Entity] is supported only by ' . DatabaseEntitySource::class;
         }
         $primary = [];
         foreach (static::getColumns() as $name => $description) {
@@ -162,6 +185,11 @@ abstract class DataSource implements MetadataInterface
             if ($constraint === self::PRIMARY) {
                 $primary[] = $name;
             }
+            // Значение JSON не сравнить и не упорядочить: ключом такая колонка быть не может
+            if (($description['type'] ?? null) === self::JSON
+                    && ($constraint !== null || ($description['unique'] ?? false) === true)) {
+                $errors[] = "{$location}: a JSON column can not be PRIMARY, FOREIGN or unique";
+            }
             if ($constraint === self::FOREIGN) {
                 $references = $description['references'] ?? null;
                 if (!\is_string($references) || !is_subclass_of($references, self::class)) {
@@ -181,8 +209,9 @@ abstract class DataSource implements MetadataInterface
             }
         }
 
-        if (\count($primary) !== 1) {
-            $errors[] = 'exactly one PRIMARY column is required, found ' . \count($primary);
+        // Составных ключей нет; без ключа источник — связка (см. описание метода)
+        if (\count($primary) > 1) {
+            $errors[] = 'at most one PRIMARY column is allowed, found ' . \count($primary);
         }
 
         // строковые константы самого класса — имена колонок

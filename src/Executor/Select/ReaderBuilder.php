@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Executor\Select;
 
+use Ggs\JsonApiEngine\Document\DateTimeFormat;
 use Ggs\JsonApiEngine\Document\Document;
 use Ggs\JsonApiEngine\Document\ResourceRegistry;
 use Ggs\JsonApiEngine\Executor\PullExecutorInterface;
@@ -13,7 +14,9 @@ use Ggs\JsonApiEngine\Plan\Select\JoinNode;
 use Ggs\JsonApiEngine\Plan\Select\MergeNestJoinNode;
 use Ggs\JsonApiEngine\Plan\Select\PreloadNode;
 use Ggs\JsonApiEngine\Plan\Select\ResourceNode;
+use Ggs\JsonApiEngine\Plan\Select\EntityRouteParentCheckNode;
 use Ggs\JsonApiEngine\Plan\Select\EntitySharedJoinNode;
+use Ggs\JsonApiEngine\Plan\Select\SingleResourceNode;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNodeDraft;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use Ggs\JsonApiEngine\Plan\Select\ForeignDataScanNode;
@@ -43,6 +46,11 @@ use sad_spirit\pg_builder\SqlBuilderWalker;
  *    relation[0] (outer) и relation[1] (inner) и именем связи; у MergeNestJoinReader оба входа обёрнуты
  *    в проверку порядка: outer — UniqueAscendingKeyReader (строго по relation[0]), inner — AscendingKeyReader
  *    (по неубыванию relation[1]).
+ * В корне плана (обёртки маршрута, `SelectPlanner::plan()` с `id` и `parent`):
+ *  - SingleResourceNode — SingleResourceReader над всем остальным: ровно один ресурс или SelectNotFoundException
+ *    (404); getDocument() по этому узлу создаёт Document с data-объектом;
+ *  - EntityRouteParentCheckNode — EntityRouteParentCheckReader: сначала запрос строки родителя (EntityScanReader),
+ *    нет строки — SelectNotFoundException (404), затем поток детей.
  * Внутри строки (вход EntityScanNode), где все потоки читают один EntitySharedWindowReader:
  *  - ResourceNode — RegisterReader над SerializeReader с записью EntityScanNode::columns этого ресурса (у ресурса,
  *    реализующего Resource\SerializeInterface, — над ManualSerializeReader: это проверяется по классу ресурса из плана,
@@ -81,9 +89,16 @@ use sad_spirit\pg_builder\SqlBuilderWalker;
  */
 final readonly class ReaderBuilder
 {
+    /**
+     * @param DateTimeFormat $date_time_format формат атрибутов типа `datetime` в документе: по умолчанию RFC 3339
+     *                                         (`2026-12-03T16:56:16+02:00`), `DateTimeFormat::Database` — как отдала
+     *                                         база. Получает каждый `SerializeReader`; ресурс со своим `serialize()`
+     *                                         (`ManualSerializeReader`) формат применяет сам
+     */
     public function __construct(
         private PDO $pdo,
         private ContainerInterface $container,
+        private DateTimeFormat $date_time_format = DateTimeFormat::Rfc3339,
     ) {}
 
     /**
@@ -91,11 +106,18 @@ final readonly class ReaderBuilder
      *
      * @param array<string, mixed> $arguments аргументы маршрута — их получает каждый чужой источник
      */
-    public function getDocument(ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $plan, array $arguments = []): Document
-    {
+    public function getDocument(
+        SingleResourceNode|EntityRouteParentCheckNode|ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $plan,
+        array $arguments = [],
+    ): Document {
         $registry = new ResourceRegistry();
 
-        return new Document(flow: $this->build(plan: $plan, registry: $registry, arguments: $arguments), registry: $registry);
+        return new Document(
+            flow: $this->build(plan: $plan, registry: $registry, arguments: $arguments),
+            registry: $registry,
+            // Один ресурс по адресу: data — объект
+            is_single: $plan instanceof SingleResourceNode,
+        );
     }
 
     /**
@@ -106,10 +128,31 @@ final readonly class ReaderBuilder
      * @throws LogicException если план не прошёл шаг sql или узел стоит не на своём месте
      */
     public function build(
-        ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $plan,
+        SingleResourceNode|EntityRouteParentCheckNode|ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $plan,
         ResourceRegistry $registry,
         array $arguments = [],
     ): PullExecutorInterface {
+        // Обёртки маршрута стоят только в корне плана: один ресурс — над проверкой родителя
+        if ($plan instanceof SingleResourceNode) {
+            return new SingleResourceReader(
+                source: $this->build(plan: $plan->input, registry: $registry, arguments: $arguments),
+                type: $plan->resource::getType(),
+                id: $plan->id,
+            );
+        }
+        if ($plan instanceof EntityRouteParentCheckNode) {
+            return new EntityRouteParentCheckReader(
+                parent: new EntityScanReader(
+                    pdo: $this->pdo,
+                    sql: $plan->parent->select->dispatch(new SqlBuilderWalker()),
+                    parameters: $plan->parent->parameters,
+                ),
+                source: $this->getNode(node: $plan->input, registry: $registry, arguments: $arguments),
+                type: $plan->parent->getRootResourceNode()->resource::getType(),
+                id: $plan->id,
+            );
+        }
+
         return $this->getNode(node: $plan, registry: $registry, arguments: $arguments);
     }
 
@@ -313,6 +356,7 @@ final readonly class ReaderBuilder
                 source: $source,
                 resource: $this->getResource(resource: $node->resource),
                 columns: $entry,
+                date_time_format: $this->date_time_format,
             ),
             registry: $registry,
         );

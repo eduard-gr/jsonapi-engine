@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Model;
 
 use sad_spirit\pg_builder\nodes\ColumnReference;
+use sad_spirit\pg_builder\enums\IsPredicate;
 use sad_spirit\pg_builder\nodes\expressions\Constant;
+use sad_spirit\pg_builder\nodes\expressions\IsExpression;
 use sad_spirit\pg_builder\nodes\expressions\OperatorExpression;
 use sad_spirit\pg_builder\nodes\Identifier;
 use sad_spirit\pg_builder\nodes\QualifiedName;
@@ -24,6 +26,9 @@ use sad_spirit\pg_builder\Select;
  * чужой источник (`ForeignDataSource`). Модель из одного листа может быть источником любого вида; в соединении (`Join`)
  * лист обязан быть сущностью: соединение собирается в SQL, а чужой источник читает данные своим кодом.
  * У чужого источника SQL нет: `getFrom()` бросает `LogicException`, `getRootEntity()` возвращает null.
+ *
+ * Основной источник обязан иметь первичный ключ; присоединённая сущность может быть связкой без ключа (таблица
+ * связей): ей хватает колонки `relation`, уникальной в её строках (`unique`).
  *
  * Таблицы (листья дерева) нумеруются слева направо: крайняя левая — основная таблица, она получает алиас места
  * в запросе (`t0`), остальные — `<алиас>_<номер>` (`t0_1`, `t0_2`). Колонки модели — колонки всех сущностей, кроме правой
@@ -56,6 +61,11 @@ final class ModelTree
     public function __construct(mixed $model)
     {
         [$this->root, $visible] = $this->analyze($model, 'root');
+        // Основной источник даёт модели первичный ключ; источник без ключа (связка) может быть только присоединён
+        $main = $this->entities[0] ?? null;
+        if ($main !== null && !$main::isPrimaryKeyDeclared()) {
+            $this->errors[] = "model root: main source {$main} has no PRIMARY column";
+        }
         foreach ($visible as $column => $leaf) {
             $this->columns[$column] = [$leaf, self::getTableColumn($this->entities[$leaf], $column)];
         }
@@ -144,6 +154,16 @@ final class ModelTree
     }
 
     /**
+     * Источники модели слева направо: первый — основной; в модели с ошибками — те, что удалось разобрать.
+     *
+     * @return list<class-string<DataSource>>
+     */
+    public function getDataSources(): array
+    {
+        return $this->entities;
+    }
+
+    /**
      * Ошибки модели; пусто, если модель корректна.
      *
      * @return list<string>
@@ -219,16 +239,25 @@ final class ModelTree
 
     /**
      * Условия постоянных колонок сущности: `<колонка таблицы> = <значение литералом>` на каждую колонку с
-     * `mode` с `FIXED` (`DatabaseEntitySource::getFixedValues()`); пусто — постоянных колонок нет. Каждый вызов —
+     * `mode` с `FIXED` (`DatabaseEntitySource::getFixedValues()`), а у колонки с условием `FixedCondition` —
+     * `<колонка таблицы> IS NULL` / `IS NOT NULL`; пусто — постоянных колонок нет. Каждый вызов —
      * новые узлы. Их добавляют в `WHERE` подзапрос чтения (`getFrom()`) и исполнители записи.
      *
      * @param class-string<DatabaseEntitySource> $entity
-     * @return list<OperatorExpression>
+     * @return list<OperatorExpression|IsExpression>
      */
     public static function getFixedValueExpressions(string $entity): array
     {
         $expressions = [];
         foreach ($entity::getFixedValues() as $column => $value) {
+            if ($value instanceof FixedCondition) {
+                $expressions[] = new IsExpression(
+                    new ColumnReference($entity::getColumn($column)),
+                    IsPredicate::NULL,
+                    $value === FixedCondition::IsNotNull,
+                );
+                continue;
+            }
             $expressions[] = new OperatorExpression(
                 '=',
                 new ColumnReference($entity::getColumn($column)),
@@ -290,7 +319,7 @@ final class ModelTree
 
     /**
      * Поддерево модели в узлы pg_builder: лист — `RelationReference` с алиасом (у сущности с постоянными колонками —
-     * подзапрос `(select * from <таблица> where <колонка> = <значение>)` с тем же алиасом), соединение — `JoinExpression`
+     * подзапрос `(select * from <таблица> where <колонка> = <значение>)` с тем же алиасом; условие `FixedCondition` — `<колонка> is [not] null`), соединение — `JoinExpression`
      * с `ON <правая колонка relation> = <левая колонка relation>`.
      *
      * @param array<string, mixed> $node

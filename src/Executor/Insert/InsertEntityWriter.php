@@ -66,8 +66,9 @@ final readonly class InsertEntityWriter implements EntityWriterInterface
         $values = [
             ...array_intersect_key($row, array_flip($this->columns)),
             ...array_intersect_key($link, $entity::getColumns()),
-            // Постоянные колонки сущности (`FIXED`): значение из описания, клиент его не присылает
-            ...$entity::getFixedValues(),
+            // Постоянные колонки сущности (`FIXED`): значение из описания, клиент его не присылает. Колонку с
+            // условием (`IS_NULL`/`IS_NOT_NULL`) записать нечем — её заполняет база
+            ...$entity::getFixedInsertValues(),
         ];
         $primary = $entity::getPrimaryKeyColumnName();
 

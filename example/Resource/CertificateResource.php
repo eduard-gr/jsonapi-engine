@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Example\Resource;
 
+use Ggs\JsonApiEngine\Document\DateTimeFormat;
 use Ggs\JsonApiEngine\Document\ResourceRecord;
 use Ggs\JsonApiEngine\Example\Entity\CertificateDeliveryMetaEntity;
 use Ggs\JsonApiEngine\Example\Entity\CertificateDetailsEntity;
@@ -85,7 +86,8 @@ final class CertificateResource extends AbstractResource implements SerializeInt
      *
      * Выводится только запрошенное — `$fields`, в его порядке: атрибуты и связь `provider` (по внешнему ключу).
      * Наличие колонки в `$tuple` запросом не считается: `provider_id` бывает в строке и как ключ соединения.
-     * Значения — как пришли из базы, без приведения по `type`.
+     * Значения — как пришли из базы, без приведения по `type`; кроме `nominal` (`1000.00`) и атрибутов типа
+     * `datetime` — они в формате документа (`Document\DateTimeFormat::Rfc3339`).
      */
     #[\Override]
     public function serialize(array $tuple, array $fields): ResourceRecord
@@ -101,7 +103,13 @@ final class CertificateResource extends AbstractResource implements SerializeInt
                 continue;
             }
             $value = $tuple[self::getAttributeColumns($name)[0]];
-            $attributes[$name] = $name === 'nominal' ? number_format((float) $value, 2, '.', '') : $value;
+            if ($name === 'nominal') {
+                $value = number_format((float) $value, 2, '.', '');
+            } elseif (self::getAttributeType($name) === self::DATETIME && \is_string($value)) {
+                // Строка приходит как есть: формат времени документа ресурс со своим serialize() применяет сам
+                $value = DateTimeFormat::Rfc3339->format($value);
+            }
+            $attributes[$name] = $value;
         }
 
         return new ResourceRecord(

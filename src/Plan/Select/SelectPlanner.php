@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Plan\Select;
 
 use Generator;
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Model\ModelTree;
+use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Resource\OneToMany;
 
 /**
  * Планировщик select: дерево запроса (QueryParser) → дерево узлов плана → шаги преобразования → SQL.
@@ -41,9 +45,24 @@ use Ggs\JsonApiEngine\Parser\QueryParser;
  * (sprintf, array_diff): у них аргументы позиционные. Вызовы pg_builder — позиционные, чтобы имена
  * параметров библиотеки не становились частью нашего кода.
  *
+ * Параметры маршрута парсер не разбирает — их получает планировщик (`plan()`):
+ *  - `id` — один ресурс по адресу (`GET /assets/{id}`): корневому ресурсу добавляется условие
+ *    `<первичный ключ> = id` (фильтр `eq` в его узле — объявлять фильтр по `id` у ресурса не нужно; условие стоит и
+ *    в цепочке предков детей), а над планом встаёт `SingleResourceNode`: документ с `data`-объектом, нет ресурса —
+ *    404;
+ *  - `parent`, `relationship`, `parent_id` — чтение под родителем (`GET /assets/{id}/tags`), та же тройка, что у
+ *    записи (`Plan\Write\WritePlanner::plan()`): запрос родителя по id становится дальним предком корневой строки
+ *    (`BuildSqlPass`) — дети отбираются по связи без атрибута родителя у ребёнка, — а над планом встаёт
+ *    `EntityRouteParentCheckNode`: нет родителя — 404, а не пустой список. Связь — `OneToMany` родителя на корневой
+ *    ресурс; обе стороны — сущности.
+ * Оба сочетаются (`GET /assets/{id}/tags/{id}`). Значения — целые: что строка из адреса — число, проверяет
+ * вызывающий (маршрутизатор). Они лежат в плане, как и значения фильтров. Обе обёртки ставятся только над
+ * результатом последнего шага (`sql`); деревья остальных шагов — без них.
+ *
  * Ошибки: дерево запроса проверил парсер, поэтому несоответствие здесь — ошибка кода, LogicException.
  *
  * @psalm-import-type TreeResource from QueryParser
+ * @psalm-import-type Ancestor from EntityScanNodeDraft
  */
 final class SelectPlanner
 {
@@ -57,31 +76,130 @@ final class SelectPlanner
     private const array TREE_INCLUDE_KEYS = ['type', 'relation', 'resource'];
 
     /**
-     * @param TreeResource $tree дерево запроса от QueryParser
-     * @return array<string, ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode> название шага => дерево после него
-     *                                                               ('nodes' — дерево сразу после fromTree())
+     * @param TreeResource                        $tree         дерево запроса от QueryParser
+     * @param int|null                            $id           id из адреса: читается один ресурс (см. описание
+     *                                                          класса)
+     * @param class-string<AbstractResource>|null $parent       родитель вложенного маршрута
+     * @param string|null                         $relationship имя связи родителя, под которой читается корень
+     * @param int|null                            $parent_id    id родителя из адреса
+     * @return array<string, SingleResourceNode|EntityRouteParentCheckNode|ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode>
+     *         название шага => дерево после него ('nodes' — дерево сразу после fromTree()); обёртки маршрута — только
+     *         у 'sql'
+     * @throws \LogicException если родитель назван не полностью, связь не `OneToMany` родителя на корневой ресурс или
+     *                         одна из сторон — чужой источник
      */
-    public function plan(array $tree): array
-    {
+    public function plan(
+        array $tree,
+        ?int $id = null,
+        ?string $parent = null,
+        ?string $relationship = null,
+        ?int $parent_id = null,
+    ): array {
+        $resource = $tree['resource'] ?? throw new \LogicException(message: 'Query tree resource is missing keys: resource');
+        if ($id !== null) {
+            // Условие по первичному ключу — обычный фильтр корневого ресурса: объявлять его у ресурса не нужно
+            $tree['filters'][] = self::getIdentityFilter(resource: $resource, id: $id);
+        }
+        $route = $parent === null
+            ? null
+            : self::getRouteParent(parent: $parent, relationship: $relationship, parent_id: $parent_id, resource: $resource);
+
         // Дерево запроса → узлы; дальше только узлы
         $plan = $this->fromTree(input: $tree);
 
         // Результат каждого шага сохраняется: узлы иммутабельны, следующий шаг его не испортит
         $result = ['nodes' => $plan];
-        foreach ($this->getSteps() as $name => $step) {
+        foreach ($this->getSteps(ancestors: $route === null ? [] : [$route]) as $name => $step) {
             $plan = $step(plan: $plan);
             $result[$name] = $plan;
         }
+
+        // Обёртки маршрута — над готовым планом: проверка родителя ниже, один ресурс — самым верхом
+        if ($route !== null) {
+            if (!$plan instanceof EntityScanNode && !$plan instanceof JoinNode) {
+                throw new \LogicException(message: "Route parent {$parent}: the plan of {$resource} has no query to restrict");
+            }
+            $plan = new EntityRouteParentCheckNode(
+                parent: $route['node']->withSelect(),
+                id: (int) $parent_id,
+                name: (string) $relationship,
+                input: $plan,
+            );
+        }
+        if ($id !== null) {
+            if ($plan instanceof ResourceNode || $plan instanceof EntityScanNodeDraft) {
+                throw new \LogicException(message: "Single resource {$resource}: the plan did not pass the sql step");
+            }
+            $plan = new SingleResourceNode(
+                resource: $resource,
+                id: $id,
+                input: $plan,
+            );
+        }
+        $result['sql'] = $plan;
 
         return $result;
     }
 
     /**
+     * Условие «первичный ключ равен id» в виде фильтра дерева запроса.
+     *
+     * @param class-string<AbstractResource> $resource
+     * @return array{attribute: string, operator: string, value: int}
+     */
+    private static function getIdentityFilter(string $resource, int $id): array
+    {
+        return ['attribute' => $resource::getPrimaryAttribute(), 'operator' => Operator::Eq->value, 'value' => $id];
+    }
+
+    /**
+     * Родитель вложенного маршрута как предок корневой строки: запрос строки родителя по id (без полей — в теле CTE
+     * и в проверке нужен только ключ), ключ связи у родителя и колонка связи у ребёнка.
+     *
+     * @param class-string<AbstractResource> $parent
+     * @param class-string<AbstractResource> $resource корневой ресурс дерева
+     * @return Ancestor
+     * @throws \LogicException см. plan()
+     */
+    private static function getRouteParent(string $parent, ?string $relationship, ?int $parent_id, string $resource): array
+    {
+        if ($relationship === null || $parent_id === null) {
+            throw new \LogicException(message: "Route parent {$parent}: relationship and parent_id are required");
+        }
+        $definition = $parent::getRelationship($relationship)
+            ?? throw new \LogicException(message: "{$parent}: unknown relationship {$relationship}");
+        if (!$definition instanceof OneToMany || $definition->resource !== $resource) {
+            throw new \LogicException(message: "{$parent}::{$relationship} is not a one-to-many relationship to {$resource}");
+        }
+        if (ModelTree::of($parent)->isForeignData() || ModelTree::of($resource)->isForeignData()) {
+            throw new \LogicException(
+                message: "Route {$parent} → {$resource}: a route parent is checked by SQL, with a foreign data source "
+                    . 'the route arguments go to the source as is — plan without the parent',
+            );
+        }
+
+        $node = new ResourceNode(
+            resource: $parent,
+            filters: [self::getIdentityFilter(resource: $parent, id: $parent_id)],
+        );
+
+        return [
+            'node' => new EntityScanNodeDraft(
+                input: $node,
+            ),
+            'resource' => $node,
+            'key' => (string) $definition->relation[0],
+            'column' => (string) $definition->relation[1],
+        ];
+    }
+
+    /**
      * Шаги по порядку: имя шага => PassInterface. Порядок важен — каждый шаг рассчитан на результат предыдущих.
      *
+     * @param list<Ancestor> $ancestors предки корня плана: родитель вложенного маршрута или пусто
      * @return Generator<string, PassInterface>
      */
-    private function getSteps(): Generator
+    private function getSteps(array $ancestors = []): Generator
     {
         // связь 1-1 с чужим источником выходит из общей строки: EntitySharedJoinNode → HashOneJoinNode
         yield 'separate' => new SeparateForeignDataRule();
@@ -101,7 +219,9 @@ final class SelectPlanner
         yield 'merge' => new HashToMergeRule();
 
         // Select у каждого владельца запроса; ключи соединений у ForeignDataScanNode
-        yield 'sql' => new BuildSqlPass();
+        yield 'sql' => new BuildSqlPass(
+            ancestors: $ancestors,
+        );
     }
 
     /**

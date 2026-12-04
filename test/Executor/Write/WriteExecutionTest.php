@@ -308,6 +308,7 @@ final class WriteExecutionTest extends TestCase
         self::assertSame([], $this->getRows('select id from domains where certificate_id = 999'));
     }
 
+
     public function testDeleteRemovesRowAndDatabaseCascades(): void
     {
         $root = new WriteDocumentParser()->delete(resource: CertificateWithDetailResource::class, id: '1');

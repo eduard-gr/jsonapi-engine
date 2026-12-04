@@ -38,6 +38,10 @@ use Ds\Set;
  * Поток читается целиком до начала обхода связей: на это опирается PreloadReader, который
  * загружает справочник в реестр после последнего главного ресурса.
  *
+ * Документ одного ресурса (`$is_single`; `GET /assets/{id}`): в data — объект первого ресурса потока, а не список.
+ * Что ресурс ровно один и что он есть, обеспечивает поток: `Executor\Select\SingleResourceReader` бросает 404 на
+ * пустом потоке. Сам документ на пустом потоке отдаёт `data: null`.
+ *
  * Документ ленивый: создание ничего не выполняет, все узлы дерева (а значит, и SQL-запросы)
  * запускаются внутри json_encode(). Исключения узлов выходят из json_encode() как есть.
  * Посмотреть, что именно будет выполнено, можно до json_encode() — через explain() корня дерева.
@@ -52,10 +56,12 @@ final readonly class Document implements \JsonSerializable
      * @param iterable<ResourceRecord> $flow Поток главных ресурсов от корня дерева
      * @param ResourceRegistry $registry Реестр того же выполнения — тот же экземпляр,
      *        что получили все RegisterReader дерева
+     * @param bool $is_single Документ одного ресурса: data — объект, а не список (null, если поток пуст)
      */
     public function __construct(
         private iterable $flow,
         private ResourceRegistry $registry,
+        private bool $is_single = false,
     ) {}
 
     /**
@@ -104,6 +110,6 @@ final readonly class Document implements \JsonSerializable
             }
         }
 
-        return ['data' => $data, 'included' => $included];
+        return ['data' => $this->is_single ? ($data[0] ?? null) : $data, 'included' => $included];
     }
 }

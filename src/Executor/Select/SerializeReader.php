@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Executor\Select;
 
 use Generator;
+use Ggs\JsonApiEngine\Document\DateTimeFormat;
 use Ggs\JsonApiEngine\Document\ResourceRecord;
 use Ggs\JsonApiEngine\Executor\PullExecutorInterface;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
@@ -26,7 +27,9 @@ use Ggs\JsonApiEngine\Resource\SerializeInterface;
  * колонка и как получить значение; на каждой строке остаётся проход по готовым спискам:
  *  - первичный ключ NULL — ресурса в строке нет (LEFT JOIN), отдаётся null; иначе он — id;
  *  - атрибуты fields в их порядке: единственная колонка атрибута, приведённая по type (int, float, string, bool;
- *    date и datetime — как есть). NULL остаётся null. Своего формата у отдельного атрибута нет, составной атрибут
+ *    date — как есть, datetime — в формате $date_time_format, по умолчанию RFC 3339: `2026-12-03T16:56:16+02:00`,
+ *    см. Document\DateTimeFormat; json — разобранный текст колонки: объект, список или скаляр, как в базе; не
+ *    JSON в такой колонке — JsonException при чтении строки). NULL остаётся null. Своего формата у отдельного атрибута нет, составной атрибут
  *    (несколько колонок) так не собрать — LogicException в конструкторе: такому ресурсу нужен Resource\SerializeInterface;
  *  - связи по внешнему ключу из fields (AbstractResource::getForeignRelationship(), certificate.provider) — из своей
  *    строки: {id, type} цели или data: null при NULL во внешнем ключе;
@@ -84,12 +87,15 @@ class SerializeReader implements PullExecutorInterface
      * @param AbstractResource $resource Ресурс: объект из контейнера зависимостей (в ручных деревьях — созданный руками)
      * @param array $columns Запись EntityScanNode::columns этого ресурса (алиас, колонки, fields, ключи)
      * @psalm-param RowResource $columns
+     * @param DateTimeFormat $date_time_format Формат атрибутов типа datetime; ручной сериализации
+     *                                         (ManualSerializeReader) не касается — там формат применяет ресурс
      * @throws \LogicException если запись относится к другому ресурсу или в ней нет нужной колонки
      */
     public function __construct(
         private PullExecutorInterface $source,
         protected AbstractResource $resource,
         array $columns,
+        private DateTimeFormat $date_time_format = DateTimeFormat::Rfc3339,
     ) {
         $this->prepareKeys(columns: $columns);
         $this->prepare(columns: $columns);
@@ -159,8 +165,8 @@ class SerializeReader implements PullExecutorInterface
      * fields. Наследник заменяет её своей.
      *
      * @psalm-param RowResource $columns
-     * @throws \LogicException если ресурс реализует SerializeInterface, в записи нет нужной колонки или атрибут
-     *                         составной
+     * @throws \LogicException если ресурс реализует SerializeInterface, в записи нет нужной колонки, атрибут
+     *                         составной или «только запись»
      */
     protected function prepare(array $columns): void
     {
@@ -178,6 +184,11 @@ class SerializeReader implements PullExecutorInterface
                     'type' => $foreign->resource::getType(),
                 ];
                 continue;
+            }
+            // Атрибут «только запись» клиенту не отдаётся: парсер его в fields не пускает, сюда он попадает только
+            // из дерева, собранного руками
+            if (!($resource::getAttribute($name)?->isReadable() ?? true)) {
+                throw new \LogicException("{$resource}: attribute {$name} is write-only and can not be selected");
             }
             $model_columns = $resource::getAttributeColumns($name);
             // По описанию собирается только атрибут из одной колонки (составной без SerializeInterface не пройдёт
@@ -249,7 +260,7 @@ class SerializeReader implements PullExecutorInterface
             }
 
             $attribute = $this->attributes[$name];
-            $attributes[$name] = self::cast(value: $row[$attribute['column']], type: $attribute['type']);
+            $attributes[$name] = $this->cast(value: $row[$attribute['column']], type: $attribute['type']);
         }
 
         return new ResourceRecord(
@@ -262,9 +273,13 @@ class SerializeReader implements PullExecutorInterface
     }
 
     /**
-     * Значение колонки по type атрибута; NULL остаётся null, date и datetime — как пришли из базы.
+     * Значение колонки по type атрибута; NULL остаётся null, date — как пришло из базы, datetime — в формате
+     * $date_time_format (не строка — как есть), json — разобранный текст колонки (не строка — как есть: чужой
+     * источник может отдать уже разобранное значение).
+     *
+     * @throws \JsonException если в колонке типа json лежит не JSON
      */
-    private static function cast(mixed $value, ?string $type): mixed
+    private function cast(mixed $value, ?string $type): mixed
     {
         if ($value === null) {
             return null;
@@ -275,6 +290,9 @@ class SerializeReader implements PullExecutorInterface
             AbstractResource::FLOAT => (float) $value,
             AbstractResource::STRING => (string) $value,
             AbstractResource::BOOL => (bool) $value,
+            AbstractResource::DATETIME => \is_string($value) ? $this->date_time_format->format($value) : $value,
+            // Объекты остаются объектами (stdClass): пустой объект `{}` не превращается в список `[]`
+            AbstractResource::JSON => \is_string($value) ? json_decode($value, false, 512, JSON_THROW_ON_ERROR) : $value,
             default => $value,
         };
     }

@@ -16,11 +16,15 @@ use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 use Ggs\JsonApiEngine\Test\Executor\Select\Fixture\VoucherResource;
 use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\BrokenDeserializeResource;
+use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\DatedCertificateResource;
+use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\HalfWrittenCertificateResource;
 use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\PricedCertificateResource;
+use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\SelfUpdatedCertificateResource;
 use LogicException;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -288,6 +292,59 @@ final class ResourceDeserializerTest extends TestCase
         self::assertEquals(['nominal' => 777, 'currency' => 'EUR'], $written);
     }
 
+    /**
+     * Дату и время, которые пишет сам движок, он проверяет до запроса: `date` — `ГГГГ-ММ-ДД`, `datetime` — RFC 3339 со
+     * смещением. В строку идёт присланная строка; `null` не проверяется
+     */
+    public function testDateAndDateTimeAreCheckedByType(): void
+    {
+        $deserializer = new ResourceDeserializer(
+            resource: new DatedCertificateResource(),
+        );
+
+        self::assertSame(
+            ['created_at' => '2026-12-03T16:56:16+02:00'],
+            $deserializer->getRow(
+                attributes: new AttributeValues(values: ['created_at' => '2026-12-03T16:56:16+02:00']),
+                references: new ReferenceValues(),
+                link: [],
+                id: 1,
+            ),
+        );
+        self::assertSame(
+            ['created_at' => null],
+            $deserializer->getRow(
+                attributes: new AttributeValues(values: ['created_at' => null]),
+                references: new ReferenceValues(),
+                link: [],
+                id: 1,
+            ),
+        );
+        self::assertSame(
+            ['created_at' => '2026-12-03'],
+            $deserializer->getRow(
+                attributes: new AttributeValues(values: ['issued_on' => '2026-12-03']),
+                references: new ReferenceValues(),
+                link: [],
+                id: 1,
+            ),
+        );
+
+        foreach ([['created_at', '2026-12-03 16:56:16'], ['created_at', 1764773776], ['issued_on', '03.12.2026']] as [$name, $value]) {
+            try {
+                $deserializer->getRow(
+                    attributes: new AttributeValues(values: [$name => $value]),
+                    references: new ReferenceValues(),
+                    link: [],
+                    id: 1,
+                );
+                self::fail("{$name} must be rejected");
+            } catch (InvalidAttributeException $exception) {
+                self::assertSame($name, $exception->attribute);
+            }
+        }
+    }
+
     public function testValidateRulesOfCompositeAttribute(): void
     {
         // оба интерфейса реализованы — составной атрибут можно и читать, и писать
@@ -297,10 +354,44 @@ final class ResourceDeserializerTest extends TestCase
             VoucherResource::validate();
             self::fail('LogicException expected');
         } catch (LogicException $exception) {
-            // без SerializeInterface составной атрибут не прочитать, без DeserializeInterface и без mode READ — не записать
+            // без SerializeInterface составной атрибут не прочитать; запись ресурсу не разрешена вовсе
+            // (getMethods() = 0), поэтому своего кода записи от него не требуется
             self::assertStringContainsString('attribute validity: composite attribute requires ' . SerializeInterface::class, $exception->getMessage());
-            self::assertStringContainsString("attribute validity: composite attribute can not be written, declare mode: self::READ", $exception->getMessage());
+            self::assertStringNotContainsString('can not be written', $exception->getMessage());
         }
+    }
+
+    /**
+     * Составной атрибут пишет сам ресурс методом операции: `UpdateInterface` при разрешённом одном `UPDATE` —
+     * описание верное, и парсер записи принимает объект. `DeserializeInterface` для этого не нужен
+     */
+    public function testCompositeAttributeWrittenByUpdateMethodIsValid(): void
+    {
+        SelfUpdatedCertificateResource::validate();
+
+        $operation = new WriteDocumentParser()->update(
+            document: ['data' => [
+                'type' => 'self-updated-certificate',
+                'id' => '1',
+                'attributes' => ['price' => ['amount' => '777.00', 'currency' => 'EUR']],
+            ]],
+            resource: SelfUpdatedCertificateResource::class,
+            id: '1',
+        );
+        self::assertSame(['amount' => '777.00', 'currency' => 'EUR'], $operation->attributes->getArray('price'));
+    }
+
+    /**
+     * Разрешена и вставка, а своего кода для неё нет: при вставке составной атрибут записать некому
+     */
+    public function testCompositeAttributeNeedsOwnCodeForEveryAllowedMethod(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage(
+            'attribute price: composite attribute can not be written, declare mode: self::READ or implement '
+            . DeserializeInterface::class . ' (or ' . InsertInterface::class . ' for INSERT)',
+        );
+        HalfWrittenCertificateResource::validate();
     }
 
     public function testMethodWithoutInterfaceIsAnError(): void

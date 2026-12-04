@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Parser\Write;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 use LogicException;
 
@@ -25,6 +27,11 @@ use LogicException;
  * Типы — как в JSON, без приведения: строка `"5"` — не целое, `1` — не `true`. Одно исключение: `getFloat()` принимает
  * целое (`1000` и `1000.0` в JSON — одно число). Описание ресурса класс не знает: что тип совпадает с `type` атрибута,
  * он не проверяет.
+ *
+ * Дата и время в JSON — строки, их разбирают `getDate()` (`2026-12-03`) и `getDateTime()` (RFC 3339:
+ * `2026-12-03T16:56:16+02:00`) — те же форматы, в которых движок отдаёт `date` и `datetime` при чтении. Формат
+ * строгий: другая запись, несуществующая дата или время без смещения — `InvalidAttributeException`. Теми же методами
+ * `Executor\Write\ResourceDeserializer` проверяет атрибуты типов `date` и `datetime`, которые пишет сам движок.
  *
  * Движок значения не читает по одному: `Executor\Write\ResourceDeserializer` перебирает `toArray()`.
  */
@@ -173,6 +180,58 @@ final readonly class AttributeValues
     }
 
     /**
+     * Календарная дата `ГГГГ-ММ-ДД` (атрибут типа `date`) — полночь UTC этого дня.
+     *
+     * @throws InvalidAttributeException если значение — не строка такого вида или такой даты нет (`2026-02-30`)
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getDate(string $name): DateTimeImmutable
+    {
+        $value = $this->getValue($name);
+        $date = is_string($value)
+            ? DateTimeImmutable::createFromFormat('!Y-m-d', $value, new DateTimeZone('UTC'))
+            : false;
+        if ($date === false || $date->format('Y-m-d') !== $value) {
+            throw new InvalidAttributeException(
+                attribute: $name,
+                detail: "{$name} must be a calendar date: YYYY-MM-DD",
+            );
+        }
+
+        return $date;
+    }
+
+    /**
+     * Момент времени по RFC 3339 (атрибут типа `datetime`): `2026-12-03T16:56:16+02:00`, доли секунды допустимы,
+     * смещение обязательно (`Z` или `±чч:мм`). Объект хранит присланное смещение.
+     *
+     * @throws InvalidAttributeException если значение — не строка такого вида или такого момента нет
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getDateTime(string $name): DateTimeImmutable
+    {
+        $value = $this->getValue($name);
+        $date_time = false;
+        if (is_string($value)
+                && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/', $value) === 1) {
+            try {
+                $date_time = new DateTimeImmutable($value);
+            } catch (\Exception) {
+                $date_time = false;
+            }
+        }
+        // Несуществующие дату и время PHP молча переносит (30 февраля → 2 марта): сверяем с присланным
+        if ($date_time === false || !is_string($value) || $date_time->format('Y-m-d\TH:i:s') !== substr($value, 0, 19)) {
+            throw new InvalidAttributeException(
+                attribute: $name,
+                detail: "{$name} must be a date and time in RFC 3339: YYYY-MM-DDTHH:MM:SS+HH:MM",
+            );
+        }
+
+        return $date_time;
+    }
+
+    /**
      * @throws InvalidAttributeException если значение — не строка и не `null`
      * @throws LogicException            если атрибут не прислан
      */
@@ -206,6 +265,24 @@ final readonly class AttributeValues
     public function getNullableBool(string $name): ?bool
     {
         return $this->getValue($name) === null ? null : $this->getBool($name);
+    }
+
+    /**
+     * @throws InvalidAttributeException если значение — не дата `ГГГГ-ММ-ДД` и не `null`
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getNullableDate(string $name): ?DateTimeImmutable
+    {
+        return $this->getValue($name) === null ? null : $this->getDate($name);
+    }
+
+    /**
+     * @throws InvalidAttributeException если значение — не дата и время RFC 3339 и не `null`
+     * @throws LogicException            если атрибут не прислан
+     */
+    public function getNullableDateTime(string $name): ?DateTimeImmutable
+    {
+        return $this->getValue($name) === null ? null : $this->getDateTime($name);
     }
 
     /**

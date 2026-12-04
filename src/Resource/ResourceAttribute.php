@@ -61,7 +61,8 @@ final readonly class ResourceAttribute
      * @param string|null              $constraint `AbstractResource::PRIMARY` у первичного ключа
      * @param bool|null                $nullable   клиент может прислать `null`; не задано (`null`) — в записи
      *                                             PHP-атрибутом «как у колонки сущности», в `getAttributes()` — нет
-     * @param int                      $mode       маска `READ`, `WRITE`, `OPTIONAL`
+     * @param int                      $mode       маска `READ`, `WRITE`, `OPTIONAL`; `WRITE` без `READ` — атрибут
+     *                                             «только запись» (см. `isReadable()`)
      * @param int                      $required   маска операций (`INSERT`, `UPDATE`), в которых клиент обязан
      *                                             прислать атрибут; 0 — необязательный
      * @param list<Operator>           $filter     операторы фильтра, разрешённые клиенту; пусто — фильтровать нельзя
@@ -88,6 +89,16 @@ final readonly class ResourceAttribute
     public function isComposite(): bool
     {
         return $this->columns !== [];
+    }
+
+    /**
+     * Атрибут читается клиентом: в `mode` есть `READ`. Без него атрибут — «только запись» (пароль): клиент его
+     * присылает, но не получает — его нет в ответе и в SQL чтения, его нельзя назвать в `fields`, по нему нельзя
+     * фильтровать и сортировать.
+     */
+    public function isReadable(): bool
+    {
+        return ($this->mode & MetadataInterface::READ) !== 0;
     }
 
     /**
