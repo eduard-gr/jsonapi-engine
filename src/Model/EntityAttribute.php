@@ -33,8 +33,11 @@ final readonly class EntityAttribute
      * @param int|null          $mode       маска `READ`, `WRITE`, `FIXED`; null — по умолчанию (`READ_WRITE`)
      * @param mixed             $value      значение фиксированной колонки (`FIXED`) либо условие
      *                                      `MetadataInterface::IS_NULL` / `IS_NOT_NULL` (`FixedCondition`)
-     * @param class-string|null $class      класс атрибута приложения, которым проверяется значение колонки (правило
-     *                                      в его конструкторе); движок его пока не читает — только хранит
+     * @param class-string|null $class      класс значения колонки — код приложения с правилом в конструкторе (или
+     *                                      перечисление со значениями): при записи движок строит объект из
+     *                                      присланного значения атрибута над этой колонкой, отказ конструктора —
+     *                                      400 (`Resource\AttributeObjectBuilder`). Колонки одного составного
+     *                                      атрибута называют один класс
      */
     public function __construct(
         public string $type,

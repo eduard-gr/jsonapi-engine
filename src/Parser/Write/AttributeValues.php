@@ -33,15 +33,23 @@ use LogicException;
  * строгий: другая запись, несуществующая дата или время без смещения — `InvalidAttributeException`. Теми же методами
  * `Executor\Write\ResourceDeserializer` проверяет атрибуты типов `date` и `datetime`, которые пишет сам движок.
  *
+ * Атрибут, у колонки которого объявлен класс значения (`class` в `#[EntityAttribute]`), ресурс получает готовым
+ * объектом — `getObject()`, `getObjects()`: объект построен и проверен ещё при разборе документа
+ * (`Resource\AttributeObjectBuilder`), плохое значение до ресурса не доходит.
+ *
  * Движок значения не читает по одному: `Executor\Write\ResourceDeserializer` перебирает `toArray()`.
  */
 final readonly class AttributeValues
 {
     /**
-     * @param array<string, mixed> $values имя атрибута в API → присланное значение
+     * @param array<string, mixed>  $values  имя атрибута в API → присланное значение
+     * @param array<string, object> $objects имя атрибута → объект его значения по классу колонки (`class` в
+     *                                       `#[EntityAttribute]`); только у присланных не-`null` атрибутов с классом.
+     *                                       Строит `WriteDocumentParser` (`Resource\AttributeObjectBuilder`)
      */
     public function __construct(
         private array $values = [],
+        private array $objects = [],
     ) {}
 
     /**
@@ -74,6 +82,56 @@ final readonly class AttributeValues
     public function toArray(): array
     {
         return $this->values;
+    }
+
+    /**
+     * Объект значения атрибута, построенный по классу его колонки: правило значения уже проверено конструктором
+     * класса при разборе документа. У составного атрибута — один объект на все его колонки.
+     *
+     * @throws InvalidAttributeException если прислан `null` (для него объекта нет: см. `getNullableObject()`)
+     * @throws LogicException            если атрибут не прислан или у его колонки нет класса
+     */
+    public function getObject(string $name): object
+    {
+        if ($this->getValue($name) === null) {
+            throw new InvalidAttributeException(
+                attribute: $name,
+                detail: "{$name} can not be null",
+            );
+        }
+
+        return $this->objects[$name] ?? throw new LogicException("attribute {$name} has no class: declare class in #[EntityAttribute]");
+    }
+
+    /**
+     * @throws LogicException если атрибут не прислан или у его колонки нет класса
+     */
+    public function getNullableObject(string $name): ?object
+    {
+        return $this->getValue($name) === null ? null : $this->getObject($name);
+    }
+
+    /**
+     * Объекты значений всех присланных атрибутов с классом, в порядке документа: готовый набор для записи
+     * (`$repository->update($id, ...$attributes->getObjects())`). Атрибутов, присланных `null`, и атрибутов без
+     * класса здесь нет.
+     *
+     * @return list<object>
+     */
+    public function getObjects(): array
+    {
+        return array_values($this->objects);
+    }
+
+    /**
+     * Имена атрибутов, присланных со значением `null`: их надо стереть. Пустого состояния у класса значения нет —
+     * стирание видно здесь, а не по объекту.
+     *
+     * @return list<string>
+     */
+    public function getNullNames(): array
+    {
+        return array_keys(array_filter($this->values, static fn(mixed $value): bool => $value === null));
     }
 
     /**

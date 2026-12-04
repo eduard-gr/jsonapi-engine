@@ -7,8 +7,10 @@ namespace Ggs\JsonApiEngine\Parser\Write;
 use Ggs\JsonApiEngine\Parser\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\ResourceNotFoundException;
 use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Resource\AttributeObjectBuilder;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
@@ -70,6 +72,12 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  *  - значение атрибута — скаляр или `null` (400), если его раскладывает по колонкам движок. Составное значение
  *    (список, объект) принимается только у ресурса со своим кодом для этой операции: `DeserializeInterface`, а при
  *    вставке и изменении — `InsertInterface` и `UpdateInterface` соответственно, — и у атрибута типа `json`.
+ *
+ * Класс значения: если у колонки атрибута объявлен `class` (`#[EntityAttribute(…, class: VinAttribute::class)]`),
+ * парсер строит из присланного значения объект этого класса (`Resource\AttributeObjectBuilder`: значение
+ * приводится по типу колонки, правило — в конструкторе класса) и кладёт его в `AttributeValues` операции
+ * (`getObject()`). Значение, которое класс не принял, — 400 с указателем на атрибут, как любая ошибка разбора.
+ * Для `null` объект не строится.
  *
  * Не проверяет: типы скалярных значений атрибутов (строка в числовой колонке — ошибка базы); размер документа; то,
  * что цель связи по внешнему ключу «своя» (ресурс можно связать с целью другого владельца — это правило
@@ -349,6 +357,7 @@ final class WriteDocumentParser
                 : null,
             attributes: new AttributeValues(
                 values: $content['attributes'],
+                objects: $content['objects'],
             ),
             references: new ReferenceValues(
                 values: $content['references'],
@@ -382,6 +391,7 @@ final class WriteDocumentParser
             ),
             attributes: new AttributeValues(
                 values: $content['attributes'],
+                objects: $content['objects'],
             ),
             references: new ReferenceValues(
                 values: $content['references'],
@@ -411,6 +421,7 @@ final class WriteDocumentParser
      * @param bool                   $owner_is_new ресурс вставляется: у его связей только новые дети и нет замены
      * @return array{
      *     attributes: array<string, mixed>,
+     *     objects: array<string, object>,
      *     references: array<string, PersistentIdentity|null>,
      *     relationships: array<string, RelationshipOperation>,
      * }
@@ -433,6 +444,7 @@ final class WriteDocumentParser
         // Значения атрибутов разбирает сам ресурс: `deserialize()` или своя запись этой операции
         $own_values = is_a($class, DeserializeInterface::class, true)
             || is_a($class, $owner_is_new ? InsertInterface::class : UpdateInterface::class, true);
+        $objects = [];
         foreach (array_keys($attributes) as $name) {
             if ($class::getAttribute($name) === null) {
                 throw new InvalidDocumentException(
@@ -466,6 +478,22 @@ final class WriteDocumentParser
                     pointer: "{$pointer}/attributes/{$name}",
                     detail: "{$name} can not be null",
                 );
+            }
+            // У колонки атрибута объявлен класс значения: объект строится здесь — правило значения проверяется
+            // до первого запроса, отказ получает указатель на атрибут
+            if ($attributes[$name] !== null) {
+                try {
+                    $object = AttributeObjectBuilder::build(resource: $class, name: $name, value: $attributes[$name]);
+                } catch (InvalidAttributeException $exception) {
+                    throw new InvalidDocumentException(
+                        status: '400',
+                        pointer: "{$pointer}/attributes/{$name}",
+                        detail: $exception->getMessage(),
+                    );
+                }
+                if ($object !== null) {
+                    $objects[$name] = $object;
+                }
             }
         }
 
@@ -532,7 +560,7 @@ final class WriteDocumentParser
             relationships: $relationships,
         );
 
-        return ['attributes' => $attributes, 'references' => $references, 'relationships' => $relationships];
+        return ['attributes' => $attributes, 'objects' => $objects, 'references' => $references, 'relationships' => $relationships];
     }
 
     /**
