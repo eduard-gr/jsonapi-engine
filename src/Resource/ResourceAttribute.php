@@ -67,6 +67,11 @@ final readonly class ResourceAttribute
      *                                             прислать атрибут; 0 — необязательный
      * @param list<Operator>           $filter     операторы фильтра, разрешённые клиенту; пусто — фильтровать нельзя
      * @param bool                     $sort       по атрибуту можно сортировать
+     * @param class-string|null        $class      класс значения атрибута — код приложения с правилом в
+     *                                             конструкторе (или перечисление со значениями): при записи движок
+     *                                             строит объект из присланного значения, отказ конструктора — 400
+     *                                             (`AttributeObjectBuilder`). У составного атрибута — один класс
+     *                                             на все его колонки. Только у атрибута с `WRITE`
      */
     public function __construct(
         public ?string $name = null,
@@ -78,6 +83,7 @@ final readonly class ResourceAttribute
         public int $required = 0,
         public array $filter = [],
         public bool $sort = false,
+        public ?string $class = null,
     ) {
         $this->column = \is_array($column) ? null : $column;
         $this->columns = \is_array($column) ? $column : [];

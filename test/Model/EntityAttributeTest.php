@@ -38,7 +38,7 @@ final class EntityAttributeTest extends TestCase
                     'value' => 70,
                 ],
                 'code' => ['type' => MetadataInterface::STRING, 'unique' => true],
-                'note' => ['type' => MetadataInterface::STRING, 'nullable' => true, 'class' => \stdClass::class],
+                'note' => ['type' => MetadataInterface::STRING, 'nullable' => true],
             ],
             DescribedComponentsEntity::getColumns(),
         );

@@ -17,12 +17,13 @@ use ReflectionNamedType;
 use ReflectionParameter;
 
 /**
- * Объект значения атрибута по классу колонки: `#[EntityAttribute(type: …, class: VinAttribute::class)]`. Класс —
- * код приложения: правило значения записано в его конструкторе один раз, а движок при записи строит объект из
- * присланного значения и отдаёт ресурсу готовым (`Parser\Write\AttributeValues::getObject()`).
+ * Объект значения атрибута по его классу: `#[ResourceAttribute('vin', column: …, class: VinAttribute::class)]`.
+ * Класс — код приложения: правило значения записано в его конструкторе один раз, а движок при записи строит объект
+ * из присланного значения и отдаёт ресурсу готовым (`Parser\Write\AttributeValues::getObject()`). Класс называет
+ * атрибут ресурса, а не колонка сущности: это правило входа от клиента, а не свойство таблицы.
  *
- * Поток: присланное значение атрибута (не `null`) → приведение по типу колонки → объект класса. Вызывает
- * `Parser\Write\WriteDocumentParser` для каждого присланного атрибута, у колонки которого объявлен `class`; отказ —
+ * Поток: присланное значение атрибута (не `null`) → приведение по типу → объект класса. Вызывает
+ * `Parser\Write\WriteDocumentParser` для каждого присланного атрибута, у которого объявлен `class`; отказ —
  * `InvalidAttributeException`, парсер превращает его в 400 с указателем на атрибут — до первого запроса в базу.
  *
  * Виды класса:
@@ -34,14 +35,15 @@ use ReflectionParameter;
  *    обязательного — отказ. Так неполное значение («широта без долготы») не собрать. n-й параметр конструктора
  *    соответствует n-й колонке атрибута (`column: [A, B]`): по ней берётся тип значения.
  *
- * Приведение по типу колонки — до конструктора, типы как в JSON, без приведения (см. `AttributeValues`): `int` —
+ * Приведение по типу — до конструктора: у обычного атрибута это `type` атрибута (не задан — он взят у колонки), у
+ * составного — `type` колонки каждого члена. Типы как в JSON, без приведения (см. `AttributeValues`): `int` —
  * целое, `float` — число (целое становится вещественным), `string` — строка, `bool` — `true`/`false`, `date` и
  * `datetime` — строка в формате `AttributeValues::getDate()`/`getDateTime()`, в конструктор приходит
  * `DateTimeImmutable`; `json` — как прислано. Объект создаётся вызовом из этого файла (строгие типы), а не
  * рефлексией: `ReflectionClass::newInstanceArgs()` привёл бы `"29"` к `29` молча.
  *
  * Отказ клиенту — любое исключение (`\Exception`) из конструктора: его текст становится текстом ошибки, имя
- * атрибута добавляет движок. Ошибка PHP (`\Error`: класс не принимает значение типа колонки, не хватает
+ * атрибута добавляет движок. Ошибка PHP (`\Error`: класс не принимает значение этого типа, не хватает
  * параметров) — ошибка описания, `LogicException`; такие расхождения называет `AbstractResource::validate()`
  * (`getDescriptionErrors()`).
  *
@@ -59,25 +61,15 @@ final class AttributeObjectBuilder
     private static array $parameters = [];
 
     /**
-     * Класс значения атрибута: `class` колонки сущности (у составного — общий для всех колонок); null — класса нет,
-     * у ресурса нет модели или это не атрибут.
+     * Класс значения атрибута — его параметр `class`; null — класса нет или это не атрибут.
      *
      * @param class-string<AbstractResource> $resource
      * @return class-string|null
-     * @throws LogicException если у колонок составного атрибута разные классы
      */
     public static function getClass(string $resource, string $name): ?string
     {
-        $classes = self::getColumnClasses(resource: $resource, name: $name);
-        if ($classes === [] || array_unique($classes) === [null]) {
-            return null;
-        }
-        if (\count(array_unique($classes)) !== 1) {
-            throw new LogicException("{$resource}: columns of attribute {$name} must share one class");
-        }
-
-        /** @var class-string */
-        return $classes[0];
+        /** @var class-string|null */
+        return $resource::getAttribute($name)?->class;
     }
 
     /**
@@ -112,7 +104,7 @@ final class AttributeObjectBuilder
 
         $arguments = [];
         if (!$attribute->isComposite()) {
-            $arguments[$parameters[0]->getName()] = self::cast(value: $value, type: $tree->getColumnType($columns[0]), name: $name);
+            $arguments[$parameters[0]->getName()] = self::cast(value: $value, type: self::getType(attribute: $attribute, tree: $tree, column: $columns[0]), name: $name);
         } else {
             if (!\is_array($value) || ($value !== [] && array_is_list($value))) {
                 throw new InvalidAttributeException(
@@ -172,27 +164,26 @@ final class AttributeObjectBuilder
     }
 
     /**
-     * Ошибки описания класса значения для `AbstractResource::validate()`: класс один на все колонки атрибута,
-     * перечисление — со значениями и над одной колонкой подходящего типа, у класса открытый конструктор с числом
-     * параметров, равным числу колонок, и типами параметров, которые принимают значение типа колонки.
+     * Ошибки описания класса значения для `AbstractResource::validate()`: класс существует, атрибут записываемый
+     * (объект строится только из присланного), перечисление — со значениями и над одной колонкой подходящего типа,
+     * у класса открытый конструктор с числом параметров, равным числу колонок, и типами параметров, которые
+     * принимают значение своего типа (см. описание класса).
      *
      * @param class-string<AbstractResource> $resource ресурс с корректной моделью
      * @return list<string>
      */
     public static function getDescriptionErrors(string $resource, string $name): array
     {
-        $classes = self::getColumnClasses(resource: $resource, name: $name);
-        if ($classes === [] || array_unique($classes) === [null]) {
-            return [];
-        }
-        if (\count(array_unique($classes)) !== 1) {
-            return ['columns of a composite attribute must share one class'];
-        }
-        /** @var class-string $class */
-        $class = $classes[0];
         $attribute = $resource::getAttribute($name);
-        if ($attribute === null || !class_exists($class)) {
+        $class = $attribute?->class;
+        if ($attribute === null || $class === null) {
             return [];
+        }
+        if (!class_exists($class)) {
+            return ["class {$class} must be an existing class"];
+        }
+        if (($attribute->mode & MetadataInterface::WRITE) === 0) {
+            return ["class {$class} is never used: the attribute has no WRITE"];
         }
         $columns = $attribute->getColumns($name);
         $tree = ModelTree::of($resource);
@@ -207,9 +198,9 @@ final class AttributeObjectBuilder
             }
             $expected = $backing === 'int' ? MetadataInterface::INT : MetadataInterface::STRING;
 
-            return $tree->getColumnType($columns[0]) === $expected
+            return self::getType(attribute: $attribute, tree: $tree, column: $columns[0]) === $expected
                 ? []
-                : ["enum {$class} is backed by {$backing}, column {$columns[0]} must be {$expected}"];
+                : ["enum {$class} is backed by {$backing}, the attribute must be {$expected}"];
         }
 
         $constructor = new ReflectionClass($class)->getConstructor();
@@ -226,7 +217,7 @@ final class AttributeObjectBuilder
                 $errors[] = "constructor of {$class}: parameter {$parameter->getName()} can not be variadic";
                 continue;
             }
-            $type = $tree->getColumnType($columns[$position]);
+            $type = self::getType(attribute: $attribute, tree: $tree, column: $columns[$position]);
             if (!self::isAccepted(parameter: $parameter, type: $type)) {
                 $errors[] = "constructor of {$class}: parameter {$parameter->getName()} does not accept a value of "
                     . "column {$columns[$position]} ({$type})";
@@ -237,26 +228,16 @@ final class AttributeObjectBuilder
     }
 
     /**
-     * Классы колонок атрибута по порядку колонок (null — у колонки класса нет); пусто — не атрибут или у ресурса
-     * нет модели.
-     *
-     * @param class-string<AbstractResource> $resource
-     * @return list<string|null>
+     * Тип значения для приведения: у обычного атрибута — его `type` (не задан — тип колонки), у составного — тип
+     * колонки члена.
      */
-    private static function getColumnClasses(string $resource, string $name): array
+    private static function getType(ResourceAttribute $attribute, ModelTree $tree, string $column): ?string
     {
-        $attribute = $resource::getAttribute($name);
-        if ($attribute === null || $resource::getKnownColumns() === null) {
-            return [];
-        }
-        $tree = ModelTree::of($resource);
-        $classes = [];
-        foreach ($attribute->getColumns($name) as $column) {
-            $class = $tree->getColumnDescription($column)['class'] ?? null;
-            $classes[] = \is_string($class) ? $class : null;
+        if (!$attribute->isComposite() && $attribute->type !== null) {
+            return $attribute->type;
         }
 
-        return $classes;
+        return $tree->getColumnType($column);
     }
 
     /**
@@ -321,7 +302,7 @@ final class AttributeObjectBuilder
     }
 
     /**
-     * Принимает ли параметр конструктора значение типа колонки. Параметр без типа, `mixed` и составной тип
+     * Принимает ли параметр конструктора значение типа `$type`. Параметр без типа, `mixed` и составной тип
      * (объединение) считаются принимающими: их движок не разбирает.
      */
     private static function isAccepted(ReflectionParameter $parameter, ?string $type): bool

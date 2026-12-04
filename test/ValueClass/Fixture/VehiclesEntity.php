@@ -20,18 +20,18 @@ final class VehiclesEntity extends DatabaseEntitySource
     #[EntityAttribute(type: self::STRING)]
     public const string NAME = 'name';
 
-    #[EntityAttribute(type: self::STRING, class: VinAttribute::class)]
+    #[EntityAttribute(type: self::STRING)]
     public const string VIN = 'vin';
 
-    #[EntityAttribute(type: self::STRING, class: DistanceUnit::class)]
+    #[EntityAttribute(type: self::STRING)]
     public const string DISTANCE_UNIT = 'distance_unit';
 
-    #[EntityAttribute(type: self::DATE, nullable: true, class: LicenseEndAttribute::class)]
+    #[EntityAttribute(type: self::DATE, nullable: true)]
     public const string LICENSE_END = 'license_end';
 
-    #[EntityAttribute(type: self::FLOAT, nullable: true, class: LocationAttribute::class)]
+    #[EntityAttribute(type: self::FLOAT, nullable: true)]
     public const string LATITUDE = 'latitude';
 
-    #[EntityAttribute(type: self::FLOAT, nullable: true, class: LocationAttribute::class)]
+    #[EntityAttribute(type: self::FLOAT, nullable: true)]
     public const string LONGITUDE = 'longitude';
 }

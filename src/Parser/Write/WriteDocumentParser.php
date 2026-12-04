@@ -73,9 +73,9 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  *    (список, объект) принимается только у ресурса со своим кодом для этой операции: `DeserializeInterface`, а при
  *    вставке и изменении — `InsertInterface` и `UpdateInterface` соответственно, — и у атрибута типа `json`.
  *
- * Класс значения: если у колонки атрибута объявлен `class` (`#[EntityAttribute(…, class: VinAttribute::class)]`),
+ * Класс значения: если у атрибута объявлен `class` (`#[ResourceAttribute(…, class: VinAttribute::class)]`),
  * парсер строит из присланного значения объект этого класса (`Resource\AttributeObjectBuilder`: значение
- * приводится по типу колонки, правило — в конструкторе класса) и кладёт его в `AttributeValues` операции
+ * приводится по типу атрибута, правило — в конструкторе класса) и кладёт его в `AttributeValues` операции
  * (`getObject()`). Значение, которое класс не принял, — 400 с указателем на атрибут, как любая ошибка разбора.
  * Для `null` объект не строится.
  *

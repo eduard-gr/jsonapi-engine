@@ -16,6 +16,7 @@ use Ggs\JsonApiEngine\Test\ValueClass\Fixture\EngineVehicleResource;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\LicenseEndAttribute;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\LocationAttribute;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\MismatchedResource;
+use Ggs\JsonApiEngine\Test\ValueClass\Fixture\TypedVehicleResource;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\VehicleResource;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\VehiclesEntity;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\VinAttribute;
@@ -27,7 +28,7 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/Fixture/InvalidValueClasses.php';
 
 /**
- * Класс значения колонки (`class` в `#[EntityAttribute]`): при записи парсер строит из присланного значения объект
+ * Класс значения атрибута (`class` в `#[ResourceAttribute]`): при записи парсер строит из присланного значения объект
  * этого класса — перечисление, класс над одной колонкой, класс над двумя (составной атрибут, члены по именам).
  * Правило значения — в конструкторе; отказ — 400 с указателем на атрибут, до первого запроса. База — SQLite в памяти.
  */
@@ -192,6 +193,21 @@ final class ValueClassTest extends TestCase
         self::assertSame(self::VIN, $pdo->query('select vin from vehicles')->fetchColumn());
     }
 
+    /**
+     * Значение для класса приводится по `type` атрибута: дата над строковой колонкой приходит в конструктор датой
+     */
+    public function testValueIsCastByAttributeType(): void
+    {
+        TypedVehicleResource::validate();
+        $attributes = self::getAttributes(resource: TypedVehicleResource::class, type: 'typed-vehicle', attributes: [
+            'registered' => '2030-05-01',
+        ]);
+
+        $registered = $attributes->getObject('registered');
+        self::assertInstanceOf(LicenseEndAttribute::class, $registered);
+        self::assertSame('2030-05-01', $registered->value->format('Y-m-d'));
+    }
+
     public function testInvalidDescriptionIsReported(): void
     {
         try {
@@ -202,7 +218,8 @@ final class ValueClassTest extends TestCase
             self::assertStringContainsString('attribute distance_unit: class ' . Fixture\PlainUnit::class . ' must be a backed enum', $message);
             self::assertStringContainsString('attribute vin: constructor of ' . VinAttribute::class . ': parameter value does not accept a value of column vin (int)', $message);
             self::assertStringContainsString('attribute altitude: constructor of ' . LocationAttribute::class . ' takes 2 parameters, the attribute has 1 columns', $message);
-            self::assertStringContainsString('attribute location: columns of a composite attribute must share one class', $message);
+            self::assertStringContainsString('attribute latitude: class Missing\\LatitudeAttribute must be an existing class', $message);
+            self::assertStringContainsString('attribute location: class ' . LocationAttribute::class . ' is never used: the attribute has no WRITE', $message);
         }
     }
 

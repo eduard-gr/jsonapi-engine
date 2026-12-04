@@ -26,6 +26,6 @@ final class DescribedComponentsEntity extends DatabaseEntitySource
     #[EntityAttribute(type: self::STRING, unique: true)]
     public const string CODE = 'code';
 
-    #[EntityAttribute(type: self::STRING, nullable: true, class: \stdClass::class)]
+    #[EntityAttribute(type: self::STRING, nullable: true)]
     public const string NOTE = 'note';
 }

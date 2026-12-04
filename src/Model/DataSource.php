@@ -33,7 +33,7 @@ abstract class DataSource implements MetadataInterface
     public const array COLUMNS = [];
 
     /** @var list<string> допустимые ключи описания колонки; `DatabaseEntitySource` добавляет свои */
-    protected const array COLUMN_KEYS = ['type', 'constraint', 'references', 'unique', 'nullable', 'mode', 'class'];
+    protected const array COLUMN_KEYS = ['type', 'constraint', 'references', 'unique', 'nullable', 'mode'];
 
     /** @var array<class-string, array<string, array<string, mixed>>> класс → колонки, прочитанные из PHP-атрибутов */
     private static array $attribute_columns = [];
@@ -155,9 +155,6 @@ abstract class DataSource implements MetadataInterface
             }
             foreach (array_diff(array_keys($description), static::COLUMN_KEYS) as $key) {
                 $errors[] = "{$location}: unknown key {$key}";
-            }
-            if (isset($description['class']) && !(\is_string($description['class']) && class_exists($description['class']))) {
-                $errors[] = "{$location}: class must be an existing class";
             }
             if (!isset($description['type'])) {
                 $errors[] = "{$location}: type is required";

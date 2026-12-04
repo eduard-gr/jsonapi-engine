@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 /**
  * НАБРОСОК: как выглядит описание одной таблицы, если базу описывают три слоя — классы атрибутов, сущность и
- * ресурс. Таблица гипотетическая: водитель, 10 колонок. Параметр `class` в `#[EntityAttribute]` движок пока не
- * читает — что он мог бы с ним делать, показывают две функции в конце файла.
+ * ресурс. Таблица гипотетическая: водитель, 10 колонок. Класс значения называет атрибут ресурса (`class` в
+ * `#[ResourceAttribute]`); при записи по нему строит объекты сам движок (`Resource\AttributeObjectBuilder`), а две
+ * функции в конце файла — более ранний набросок того же, оставлен для сравнения.
  *
  *     create table driver (
  *         driver_id            integer primary key,
@@ -26,16 +27,17 @@ declare(strict_types=1);
  *     класс атрибута   значение одной колонки (или группы колонок): его правило — в конструкторе, имя колонки —
  *     (слой данных)    в `#[Column]`, таблица — маркер `DriverAttribute`. О JSON:API, `null` и ключах не знает
  *
- *     сущность         таблица: имя, колонки, тип хранения, ключи, уникальность, `nullable` — и ссылка `class` на
- *     (src/Model)      класс атрибута, которым проверяется значение колонки. Две колонки с одним классом — одно
- *                      значение (`home_lat` + `home_lon` → `HomeLocationAttribute`)
+ *     сущность         таблица: имя, колонки, тип хранения, ключи, уникальность, `nullable`. О классах значений
+ *     (src/Model)      не знает
  *
  *     ресурс           что видит клиент: тип JSON:API, имена атрибутов (строки `#[ResourceAttribute]` над
  *     (JSON:API)       классом), какая колонка за каким атрибутом, что
- *                      можно стереть (`nullable`), что обязательно прислать (`required`), по чему фильтровать.
- *                      Правил значений и своих `insert()`/`update()` у него нет
+ *                      можно стереть (`nullable`), что обязательно прислать (`required`), по чему фильтровать — и
+ *                      ссылка `class` на класс атрибута, которым проверяется присланное значение. Составной
+ *                      атрибут называет один класс на все свои колонки (`home` → `HomeLocationAttribute`).
+ *                      Своих `insert()`/`update()` у него нет
  *
- * Что движок мог бы делать по параметру `class` (сейчас не делает):
+ * Что набросок делает по параметру `class` (функции в конце файла):
  *  - при записи — перед SQL создавать объект атрибута из присланного значения; отказ конструктора — 400 с именем
  *    атрибута API. Значение сначала приводится по `type` колонки (строка даты → `DateTimeImmutable`), потом
  *    проверяется классом: тип хранения знает сущность, правило — класс;
@@ -244,41 +246,41 @@ function getText(string $value, int $max_length, string $name): string
 // ============================================================================================================
 
 /**
- * Таблица `driver`. В описании колонки (`#[EntityAttribute]`) задан параметр `class` — класс атрибута, которым проверяется её
- * значение. `home_lat` и `home_lon` называют один класс: это одно значение из двух колонок.
+ * Таблица `driver`: только то, что знает база. `home_lat` и `home_lon` — одно значение из двух колонок, но это
+ * говорит ресурс (составной атрибут `home`).
  */
 final class DriverEntity extends DatabaseEntitySource
 {
     public const array TABLE = ['driver'];
 
-    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY, class: DriverIdentifier::class)]
+    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string DRIVER_ID = 'driver_id';
 
-    #[EntityAttribute(type: self::STRING, class: FirstNameAttribute::class)]
+    #[EntityAttribute(type: self::STRING)]
     public const string FIRST_NAME = 'first_name';
 
-    #[EntityAttribute(type: self::STRING, class: LastNameAttribute::class)]
+    #[EntityAttribute(type: self::STRING)]
     public const string LAST_NAME = 'last_name';
 
-    #[EntityAttribute(type: self::STRING, nullable: true, class: PhoneAttribute::class)]
+    #[EntityAttribute(type: self::STRING, nullable: true)]
     public const string PHONE = 'phone';
 
-    #[EntityAttribute(type: self::STRING, nullable: true, unique: true, class: EmailAttribute::class)]
+    #[EntityAttribute(type: self::STRING, nullable: true, unique: true)]
     public const string EMAIL = 'email';
 
-    #[EntityAttribute(type: self::STRING, unique: true, class: LicenseNumberAttribute::class)]
+    #[EntityAttribute(type: self::STRING, unique: true)]
     public const string LICENSE_NUMBER = 'license_number';
 
-    #[EntityAttribute(type: self::STRING, class: LicenseCategoryAttribute::class)]
+    #[EntityAttribute(type: self::STRING)]
     public const string LICENSE_CATEGORY = 'license_category';
 
-    #[EntityAttribute(type: self::DATE, nullable: true, class: LicenseValidUntilAttribute::class)]
+    #[EntityAttribute(type: self::DATE, nullable: true)]
     public const string LICENSE_VALID_UNTIL = 'license_valid_until';
 
-    #[EntityAttribute(type: self::FLOAT, nullable: true, class: HomeLocationAttribute::class)]
+    #[EntityAttribute(type: self::FLOAT, nullable: true)]
     public const string HOME_LAT = 'home_lat';
 
-    #[EntityAttribute(type: self::FLOAT, nullable: true, class: HomeLocationAttribute::class)]
+    #[EntityAttribute(type: self::FLOAT, nullable: true)]
     public const string HOME_LON = 'home_lon';
 }
 
@@ -287,21 +289,21 @@ final class DriverEntity extends DatabaseEntitySource
 // ============================================================================================================
 
 /**
- * `driver`: водитель. Только описание — своих `insert()`/`update()` нет, значения проверяли бы классы атрибутов
- * по параметру `class` сущности. Имена атрибутов API не обязаны совпадать с колонками (`valid_until`, `home`).
+ * `driver`: водитель. Только описание — своих `insert()`/`update()` нет, значения проверяют классы атрибутов,
+ * названные параметром `class`. Имена атрибутов API не обязаны совпадать с колонками (`valid_until`, `home`).
  *
  * Имя атрибута записано один раз — первым аргументом `#[ResourceAttribute]`; констант имён у атрибутов нет, как и
  * во всём проекте.
  */
 #[ResourceAttribute('id', column: DriverEntity::DRIVER_ID)]
-#[ResourceAttribute('first_name', column: DriverEntity::FIRST_NAME, required: self::INSERT)]
-#[ResourceAttribute('last_name', column: DriverEntity::LAST_NAME, required: self::INSERT, filter: [Operator::Eq], sort: true)]
-#[ResourceAttribute('phone', column: DriverEntity::PHONE)]
-#[ResourceAttribute('email', column: DriverEntity::EMAIL)]
-#[ResourceAttribute('license_number', column: DriverEntity::LICENSE_NUMBER, required: self::INSERT, filter: [Operator::Eq])]
-#[ResourceAttribute('license_category', column: DriverEntity::LICENSE_CATEGORY, required: self::INSERT, filter: [Operator::Eq, Operator::Ne])]
-#[ResourceAttribute('valid_until', column: DriverEntity::LICENSE_VALID_UNTIL, filter: [Operator::Gte, Operator::Lt])]
-#[ResourceAttribute('home', column: [DriverEntity::HOME_LAT, DriverEntity::HOME_LON], type: self::FLOAT, nullable: true)]
+#[ResourceAttribute('first_name', column: DriverEntity::FIRST_NAME, required: self::INSERT, class: FirstNameAttribute::class)]
+#[ResourceAttribute('last_name', column: DriverEntity::LAST_NAME, required: self::INSERT, filter: [Operator::Eq], sort: true, class: LastNameAttribute::class)]
+#[ResourceAttribute('phone', column: DriverEntity::PHONE, class: PhoneAttribute::class)]
+#[ResourceAttribute('email', column: DriverEntity::EMAIL, class: EmailAttribute::class)]
+#[ResourceAttribute('license_number', column: DriverEntity::LICENSE_NUMBER, required: self::INSERT, filter: [Operator::Eq], class: LicenseNumberAttribute::class)]
+#[ResourceAttribute('license_category', column: DriverEntity::LICENSE_CATEGORY, required: self::INSERT, filter: [Operator::Eq, Operator::Ne], class: LicenseCategoryAttribute::class)]
+#[ResourceAttribute('valid_until', column: DriverEntity::LICENSE_VALID_UNTIL, filter: [Operator::Gte, Operator::Lt], class: LicenseValidUntilAttribute::class)]
+#[ResourceAttribute('home', column: [DriverEntity::HOME_LAT, DriverEntity::HOME_LON], type: self::FLOAT, nullable: true, class: HomeLocationAttribute::class)]
 final class DriverResource extends AbstractResource
 {
     #[\Override]
@@ -323,32 +325,29 @@ final class DriverResource extends AbstractResource
 }
 
 // ============================================================================================================
-// 4. Что движок мог бы делать по параметру `class` (набросок: две функции вместо кода в src)
+// 4. Что можно делать по параметру `class` (набросок: две функции; запись в src — `AttributeObjectBuilder`)
 // ============================================================================================================
 
 /**
- * Сверка описаний, место — `validate()` сущности в тестах: каждая колонка с ключом `class` названа в `#[Column]`
- * своего класса, и все колонки класса есть в сущности с тем же классом.
+ * Сверка описаний, место — тесты приложения: колонки атрибута с параметром `class` — те же, что названы в
+ * `#[Column]` его класса.
  *
- * @param class-string<DatabaseEntitySource> $entity
+ * @param class-string<AbstractResource>     $resource
+ * @param class-string<DatabaseEntitySource> $entity   сущность колонок (у ресурса из одной таблицы — модель)
  * @return list<string> ошибки
  */
-function checkDescription(string $entity): array
+function checkDescription(string $resource, string $entity): array
 {
     $errors = [];
-    foreach ($entity::getColumns() as $name => $description) {
-        $class = $description['class'] ?? null;
+    foreach ($resource::getAttributeMap() as $name => $attribute) {
+        $class = $attribute->class;
         if ($class === null) {
             continue;
         }
         $class_columns = array_values(Columns::of($class));
-        if (!\in_array($entity::getColumn($name), $class_columns, true)) {
-            $errors[] = "column {$name}: {$class} declares " . implode(', ', $class_columns);
-        }
-        foreach ($class_columns as $column) {
-            if (($entity::getColumns()[$column]['class'] ?? null) !== $class) {
-                $errors[] = "column {$column} of {$class} is not declared with this class in {$entity}";
-            }
+        $columns = array_map(static fn(string $column): string => $entity::getColumn($column), $attribute->getColumns($name));
+        if ($columns !== $class_columns) {
+            $errors[] = "attribute {$name}: {$class} declares " . implode(', ', $class_columns);
         }
     }
 
@@ -356,8 +355,7 @@ function checkDescription(string $entity): array
 }
 
 /**
- * Проверка присланных атрибутов, место — запись движка перед SQL: атрибут → его колонки → класс атрибута из
- * сущности → объект. `null` класс не видит: можно ли его прислать, уже решил парсер по `nullable`.
+ * Проверка присланных атрибутов, место — запись движка перед SQL: атрибут → его класс и колонки → объект. `null` класс не видит: можно ли его прислать, уже решил парсер по `nullable`.
  *
  * @param class-string<AbstractResource>       $resource
  * @param class-string<DatabaseEntitySource>   $entity     сущность колонок (у ресурса из одной таблицы — модель)
@@ -373,7 +371,7 @@ function getFields(string $resource, string $entity, array $attributes): array
             continue;
         }
         $columns = $resource::getAttributeColumns($name);
-        $class = $entity::getColumns()[$columns[0]]['class'];
+        $class = $resource::getAttribute($name)?->class ?? throw new RuntimeException('No class');
         try {
             $fields[] = getField(class: $class, type: $entity::getColumns()[$columns[0]]['type'], value: $value);
         } catch (RuntimeException $exception) {
@@ -448,7 +446,7 @@ function printFields(string $title, array $attributes): void
 }
 
 DriverEntity::validate();
-echo 'entity and attribute classes: ', json_encode(checkDescription(entity: DriverEntity::class)), "\n";
+echo 'resource and attribute classes: ', json_encode(checkDescription(resource: DriverResource::class, entity: DriverEntity::class)), "\n";
 
 printFields(title: 'valid attributes', attributes: [
     'first_name' => '  Jānis ',

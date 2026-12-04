@@ -50,14 +50,16 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  * заменяется, ключи не сливаются. Фильтровать и сортировать по нему нельзя, `PRIMARY` он быть не может
  * (`validate()`). Ресурсу со своим кодом записи значение доступно через `AttributeValues::getArray()`.
  *
- * Класс значения — параметр `class` колонки сущности (`#[EntityAttribute(type: self::STRING, class:
- * VinAttribute::class)]`): правило значения записано один раз, в конструкторе класса приложения. При записи парсер
- * строит объект из присланного значения (`Resource\AttributeObjectBuilder`) — плохое значение отклоняется до первого
- * запроса (400), а ресурс со своим кодом записи берёт готовый объект: `$operation->attributes->getObject('vin')`,
- * `getObjects()`. У составного атрибута класс общий для всех его колонок, члены значения идут в конструктор по
- * именам (`location` → `new LocationAttribute(latitude: …, longitude: …)`). Ресурс, который пишет движок,
- * проверяется тем же классом, но в колонку идёт присланное значение, а не объект. `validate()` сверяет класс с
- * атрибутом: один класс на атрибут, число и типы параметров конструктора, перечисление — со значениями.
+ * Класс значения — параметр `class` атрибута (`#[ResourceAttribute('vin', column: VehiclesEntity::VIN, class:
+ * VinAttribute::class)]`): правило значения записано один раз, в конструкторе класса приложения; это правило входа
+ * от клиента, поэтому называет его ресурс, а не колонка сущности. При записи парсер строит объект из присланного
+ * значения (`Resource\AttributeObjectBuilder`) — плохое значение отклоняется до первого запроса (400), а ресурс со
+ * своим кодом записи берёт готовый объект: `$operation->attributes->getObject('vin')`, `getObjects()`. У составного
+ * атрибута класс один на все его колонки, члены значения идут в конструктор по именам (`location` →
+ * `new LocationAttribute(latitude: …, longitude: …)`). Ресурс, который пишет движок, проверяется тем же классом, но
+ * в колонку идёт присланное значение, а не объект. `validate()` сверяет класс с атрибутом: класс существует, атрибут
+ * записываемый (`WRITE`), число и типы параметров конструктора, перечисление — со значениями. Два ресурса над одной
+ * колонкой называют класс каждый сам: забытый `class` — значение без проверки.
  *
  * Обязательность — параметр атрибута `required`: маска операций записи, в которых клиент обязан прислать атрибут
  * (`required: self::INSERT` — у каждого нового ресурса, `self::INSERT | self::UPDATE` — ещё и в каждом
@@ -214,6 +216,7 @@ abstract class AbstractResource implements MetadataInterface
                 required: $attribute->required,
                 filter: $attribute->filter,
                 sort: $attribute->sort,
+                class: $attribute->class,
             );
         }
 
@@ -637,7 +640,7 @@ abstract class AbstractResource implements MetadataInterface
                 }
             }
             array_push($errors, ...self::getSearchErrors($location, $attribute->filter, $attribute->sort, $composite));
-            // Класс значения колонки (`class`): его конструктор должен подходить атрибуту
+            // Класс значения атрибута (`class`): его конструктор должен подходить атрибуту
             if (self::getModelTree()?->getErrors() === []) {
                 foreach (AttributeObjectBuilder::getDescriptionErrors(resource: static::class, name: $name) as $error) {
                     $errors[] = "{$location}: {$error}";

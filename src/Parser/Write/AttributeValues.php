@@ -33,7 +33,7 @@ use LogicException;
  * строгий: другая запись, несуществующая дата или время без смещения — `InvalidAttributeException`. Теми же методами
  * `Executor\Write\ResourceDeserializer` проверяет атрибуты типов `date` и `datetime`, которые пишет сам движок.
  *
- * Атрибут, у колонки которого объявлен класс значения (`class` в `#[EntityAttribute]`), ресурс получает готовым
+ * Атрибут, у которого объявлен класс значения (`class` в `#[ResourceAttribute]`), ресурс получает готовым
  * объектом — `getObject()`, `getObjects()`: объект построен и проверен ещё при разборе документа
  * (`Resource\AttributeObjectBuilder`), плохое значение до ресурса не доходит.
  *
@@ -43,8 +43,8 @@ final readonly class AttributeValues
 {
     /**
      * @param array<string, mixed>  $values  имя атрибута в API → присланное значение
-     * @param array<string, object> $objects имя атрибута → объект его значения по классу колонки (`class` в
-     *                                       `#[EntityAttribute]`); только у присланных не-`null` атрибутов с классом.
+     * @param array<string, object> $objects имя атрибута → объект его значения по классу атрибута (`class` в
+     *                                       `#[ResourceAttribute]`); только у присланных не-`null` атрибутов с классом.
      *                                       Строит `WriteDocumentParser` (`Resource\AttributeObjectBuilder`)
      */
     public function __construct(
@@ -85,11 +85,11 @@ final readonly class AttributeValues
     }
 
     /**
-     * Объект значения атрибута, построенный по классу его колонки: правило значения уже проверено конструктором
+     * Объект значения атрибута, построенный по его классу: правило значения уже проверено конструктором
      * класса при разборе документа. У составного атрибута — один объект на все его колонки.
      *
      * @throws InvalidAttributeException если прислан `null` (для него объекта нет: см. `getNullableObject()`)
-     * @throws LogicException            если атрибут не прислан или у его колонки нет класса
+     * @throws LogicException            если атрибут не прислан или у него нет класса
      */
     public function getObject(string $name): object
     {
@@ -100,11 +100,11 @@ final readonly class AttributeValues
             );
         }
 
-        return $this->objects[$name] ?? throw new LogicException("attribute {$name} has no class: declare class in #[EntityAttribute]");
+        return $this->objects[$name] ?? throw new LogicException("attribute {$name} has no class: declare class in #[ResourceAttribute]");
     }
 
     /**
-     * @throws LogicException если атрибут не прислан или у его колонки нет класса
+     * @throws LogicException если атрибут не прислан или у него нет класса
      */
     public function getNullableObject(string $name): ?object
     {

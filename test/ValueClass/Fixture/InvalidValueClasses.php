@@ -27,20 +27,16 @@ final class MismatchedEntity extends DatabaseEntitySource
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string ID = 'id';
 
-    // перечисление без значений
-    #[EntityAttribute(type: self::STRING, class: PlainUnit::class)]
+    #[EntityAttribute(type: self::STRING)]
     public const string DISTANCE_UNIT = 'distance_unit';
 
-    // класс над строкой — у числовой колонки
-    #[EntityAttribute(type: self::INT, class: VinAttribute::class)]
+    #[EntityAttribute(type: self::INT)]
     public const string VIN = 'vin';
 
-    // класс двух колонок — у одной
-    #[EntityAttribute(type: self::FLOAT, class: LocationAttribute::class)]
+    #[EntityAttribute(type: self::FLOAT)]
     public const string ALTITUDE = 'altitude';
 
-    // у колонок одного атрибута разные классы
-    #[EntityAttribute(type: self::FLOAT, class: LocationAttribute::class)]
+    #[EntityAttribute(type: self::FLOAT)]
     public const string LATITUDE = 'latitude';
 
     #[EntityAttribute(type: self::FLOAT)]
@@ -48,10 +44,16 @@ final class MismatchedEntity extends DatabaseEntitySource
 }
 
 #[ResourceAttribute('id', column: MismatchedEntity::ID)]
-#[ResourceAttribute('distance_unit', column: MismatchedEntity::DISTANCE_UNIT)]
-#[ResourceAttribute('vin', column: MismatchedEntity::VIN)]
-#[ResourceAttribute('altitude', column: MismatchedEntity::ALTITUDE)]
-#[ResourceAttribute('location', column: [MismatchedEntity::LATITUDE, MismatchedEntity::LONGITUDE], mode: self::READ)]
+// перечисление без значений
+#[ResourceAttribute('distance_unit', column: MismatchedEntity::DISTANCE_UNIT, class: PlainUnit::class)]
+// класс над строкой — у числового атрибута
+#[ResourceAttribute('vin', column: MismatchedEntity::VIN, class: VinAttribute::class)]
+// класс двух колонок — у одной
+#[ResourceAttribute('altitude', column: MismatchedEntity::ALTITUDE, class: LocationAttribute::class)]
+// класса нет
+#[ResourceAttribute('latitude', column: MismatchedEntity::LATITUDE, class: 'Missing\\LatitudeAttribute')]
+// объект строится только из присланного, а атрибут только читается
+#[ResourceAttribute('location', column: [MismatchedEntity::LATITUDE, MismatchedEntity::LONGITUDE], mode: self::READ, class: LocationAttribute::class)]
 final class MismatchedResource extends AbstractResource implements SerializeInterface
 {
     #[\Override]

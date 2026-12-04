@@ -17,10 +17,10 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  */
 #[ResourceAttribute('id', column: VehiclesEntity::ID)]
 #[ResourceAttribute('name', column: VehiclesEntity::NAME)]
-#[ResourceAttribute('vin', column: VehiclesEntity::VIN)]
-#[ResourceAttribute('distance_unit', column: VehiclesEntity::DISTANCE_UNIT)]
-#[ResourceAttribute('license_end', column: VehiclesEntity::LICENSE_END)]
-#[ResourceAttribute('location', column: [VehiclesEntity::LATITUDE, VehiclesEntity::LONGITUDE], nullable: true)]
+#[ResourceAttribute('vin', column: VehiclesEntity::VIN, class: VinAttribute::class)]
+#[ResourceAttribute('distance_unit', column: VehiclesEntity::DISTANCE_UNIT, class: DistanceUnit::class)]
+#[ResourceAttribute('license_end', column: VehiclesEntity::LICENSE_END, class: LicenseEndAttribute::class)]
+#[ResourceAttribute('location', column: [VehiclesEntity::LATITUDE, VehiclesEntity::LONGITUDE], nullable: true, class: LocationAttribute::class)]
 final class VehicleResource extends AbstractResource implements SerializeInterface, UpdateInterface
 {
     #[\Override]

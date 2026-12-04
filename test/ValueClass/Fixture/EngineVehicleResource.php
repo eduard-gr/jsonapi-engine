@@ -8,13 +8,13 @@ use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
- * Машина, которую пишет движок: своего кода записи нет, но значения проверяются классами колонок при разборе.
+ * Машина, которую пишет движок: своего кода записи нет, но значения проверяются классами атрибутов при разборе.
  */
 #[ResourceAttribute('id', column: VehiclesEntity::ID)]
 #[ResourceAttribute('name', column: VehiclesEntity::NAME)]
-#[ResourceAttribute('vin', column: VehiclesEntity::VIN)]
-#[ResourceAttribute('distance_unit', column: VehiclesEntity::DISTANCE_UNIT)]
-#[ResourceAttribute('license_end', column: VehiclesEntity::LICENSE_END)]
+#[ResourceAttribute('vin', column: VehiclesEntity::VIN, class: VinAttribute::class)]
+#[ResourceAttribute('distance_unit', column: VehiclesEntity::DISTANCE_UNIT, class: DistanceUnit::class)]
+#[ResourceAttribute('license_end', column: VehiclesEntity::LICENSE_END, class: LicenseEndAttribute::class)]
 final class EngineVehicleResource extends AbstractResource
 {
     #[\Override]
