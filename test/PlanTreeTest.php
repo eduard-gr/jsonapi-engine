@@ -25,6 +25,7 @@ use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use LogicException;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\NotFoundExceptionInterface;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 
 require_once __DIR__ . '/../example/db/connection.php';
 
@@ -38,11 +39,17 @@ require_once __DIR__ . '/../example/db/connection.php';
  */
 final class PlanTreeTest extends TestCase
 {
-    private const array EXAMPLE = ['include' => 'provider,detail,delivery,domains.logs'];
+    /** запрос примера: `GET /certificates?include=provider,detail,delivery,domains.logs` */
+    private static function getExample(): QueryRequest
+    {
+        return new QueryRequest(
+            include: 'provider,detail,delivery,domains.logs',
+        );
+    }
 
     public function testDocumentMatchesFixture(): void
     {
-        $document = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->get(query: self::EXAMPLE);
+        $document = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->get(query_request: self::getExample());
 
         self::assertSame(
             json_decode((string) file_get_contents(__DIR__ . '/Fixture/document.json'), true),
@@ -52,7 +59,7 @@ final class PlanTreeTest extends TestCase
 
     public function testTopologyMatchesHandMadeTree(): void
     {
-        $plan = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->plan(query: self::EXAMPLE);
+        $plan = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->plan(query_request: self::getExample());
         $built = (new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->build(plan: $plan, registry: new ResourceRegistry());
 
         self::assertSame(
@@ -66,7 +73,7 @@ final class PlanTreeTest extends TestCase
      */
     public function testPlanRunsTwice(): void
     {
-        $plan = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->plan(query: self::EXAMPLE);
+        $plan = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->plan(query_request: self::getExample());
         $builder = new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll()));
 
         self::assertSame(
@@ -77,10 +84,10 @@ final class PlanTreeTest extends TestCase
 
     public function testFilterReachesDocument(): void
     {
-        $document = self::getDecoded((new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->get(query: [
-            'include' => 'delivery',
-            'filter' => ['status' => 'ACTIVE', 'delivery.is_sent' => 'true'],
-        ]));
+        $document = self::getDecoded((new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->get(query_request: new QueryRequest(
+            include: 'delivery',
+            filter: ['status' => 'ACTIVE', 'delivery.is_sent' => 'true'],
+        )));
 
         $expected = (int) getPDO()->query(
             "select count(*) from certificates c left join certificate_delivery_meta d on c.id = d.certificate_id"
@@ -146,7 +153,7 @@ final class PlanTreeTest extends TestCase
      */
     public function testResourceMissingInContainerFails(): void
     {
-        $plan = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: [])))->plan(query: self::EXAMPLE);
+        $plan = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: [])))->plan(query_request: self::getExample());
 
         $this->expectException(NotFoundExceptionInterface::class);
         (new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: [])))->build(

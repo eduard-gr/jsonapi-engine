@@ -13,6 +13,7 @@ use Ggs\JsonApiEngine\Model\FixedCondition;
 use Ggs\JsonApiEngine\Model\MetadataInterface;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
@@ -86,24 +87,24 @@ final class FixedConditionTest extends TestCase
 
     public function testListHidesDeletedRows(): void
     {
-        $plan = self::getPlan(resource: AccountResource::class, query: []);
+        $plan = self::getPlan(resource: AccountResource::class, query_request: new QueryRequest());
         self::assertInstanceOf(EntityScanNode::class, $plan);
         self::assertStringContainsString(
             'from ( select * from accounts where deleted_at is null ) as t0',
             self::getSql(plan: $plan),
         );
 
-        $document = $this->getDocument(resource: AccountResource::class, query: []);
+        $document = $this->getDocument(resource: AccountResource::class, query_request: new QueryRequest());
         self::assertSame(['1', '2'], array_column($document['data'], 'id'));
     }
 
     public function testNotNullConditionShowsOnlyDeletedRows(): void
     {
-        $plan = self::getPlan(resource: RevokedAccountResource::class, query: []);
+        $plan = self::getPlan(resource: RevokedAccountResource::class, query_request: new QueryRequest());
         self::assertInstanceOf(EntityScanNode::class, $plan);
         self::assertStringContainsString('where deleted_at is not null', self::getSql(plan: $plan));
 
-        $document = $this->getDocument(resource: RevokedAccountResource::class, query: []);
+        $document = $this->getDocument(resource: RevokedAccountResource::class, query_request: new QueryRequest());
         self::assertSame(['3'], array_column($document['data'], 'id'));
     }
 
@@ -113,7 +114,9 @@ final class FixedConditionTest extends TestCase
      */
     public function testConditionWorksInsideJoin(): void
     {
-        $document = $this->getDocument(resource: AccountResource::class, query: ['include' => 'credential']);
+        $document = $this->getDocument(resource: AccountResource::class, query_request: new QueryRequest(
+            include: 'credential',
+        ));
 
         self::assertSame(['1', '2'], array_column($document['data'], 'id'));
         $relationships = array_column($document['data'], 'relationships', 'id');
@@ -171,20 +174,26 @@ final class FixedConditionTest extends TestCase
             [['login' => 'dmitry', 'deleted_at' => null]],
             $this->getRows("select login, deleted_at from accounts where login = 'dmitry'"),
         );
-        self::assertCount(3, $this->getDocument(resource: AccountResource::class, query: [])['data']);
+        self::assertCount(3, $this->getDocument(resource: AccountResource::class, query_request: new QueryRequest())['data']);
     }
 
     public function testNullFilter(): void
     {
-        $plan = self::getPlan(resource: AccountLogResource::class, query: ['filter' => ['deleted_at' => ['null' => 'true']]]);
+        $plan = self::getPlan(resource: AccountLogResource::class, query_request: new QueryRequest(
+            filter: ['deleted_at' => ['null' => 'true']],
+        ));
         self::assertInstanceOf(EntityScanNode::class, $plan);
         self::assertStringContainsString('where t0.deleted_at is null', self::getSql(plan: $plan));
         // Условие без параметра, при любом типе атрибута
         self::assertSame([], $plan->parameters);
 
-        self::assertSame(['1', '2', '3'], $this->getIds(query: []));
-        self::assertSame(['1', '2'], $this->getIds(query: ['filter' => ['deleted_at' => ['null' => 'true']]]));
-        self::assertSame(['3'], $this->getIds(query: ['filter' => ['deleted_at' => ['null' => 'false']]]));
+        self::assertSame(['1', '2', '3'], $this->getIds(query_request: new QueryRequest()));
+        self::assertSame(['1', '2'], $this->getIds(query_request: new QueryRequest(
+            filter: ['deleted_at' => ['null' => 'true']],
+        )));
+        self::assertSame(['3'], $this->getIds(query_request: new QueryRequest(
+            filter: ['deleted_at' => ['null' => 'false']],
+        )));
     }
 
     public function testNullFilterExpectsBoolean(): void
@@ -193,7 +202,9 @@ final class FixedConditionTest extends TestCase
         $this->expectException(InvalidQueryException::class);
         new QueryParser()->parse(
             resource: AccountLogResource::class,
-            query: ['filter' => ['deleted_at' => ['null' => '2026-12-01']]],
+            query_request: new QueryRequest(
+                filter: ['deleted_at' => ['null' => '2026-12-01']],
+            ),
         );
     }
 
@@ -202,17 +213,18 @@ final class FixedConditionTest extends TestCase
         $this->expectException(InvalidQueryException::class);
         new QueryParser()->parse(
             resource: AccountLogResource::class,
-            query: ['filter' => ['login' => ['null' => 'true']]],
+            query_request: new QueryRequest(
+                filter: ['login' => ['null' => 'true']],
+            ),
         );
     }
 
     /**
-     * @param array<string, mixed> $query
      * @return list<string>
      */
-    private function getIds(array $query): array
+    private function getIds(QueryRequest $query_request): array
     {
-        return array_column($this->getDocument(resource: AccountLogResource::class, query: $query)['data'], 'id');
+        return array_column($this->getDocument(resource: AccountLogResource::class, query_request: $query_request)['data'], 'id');
     }
 
     private static function getSql(EntityScanNode $plan): string
@@ -222,26 +234,24 @@ final class FixedConditionTest extends TestCase
 
     /**
      * @param class-string<AbstractResource> $resource
-     * @param array<string, mixed>           $query
      */
-    private static function getPlan(string $resource, array $query): mixed
+    private static function getPlan(string $resource, QueryRequest $query_request): mixed
     {
-        return new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: $resource, query: $query))['sql'];
+        return new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: $resource, query_request: $query_request))['sql'];
     }
 
     /**
      * @param class-string<AbstractResource> $resource
-     * @param array<string, mixed>           $query
      * @return array{data: list<array<string, mixed>>, included: list<array<string, mixed>>}
      */
-    private function getDocument(string $resource, array $query): array
+    private function getDocument(string $resource, QueryRequest $query_request): array
     {
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
             container: self::getContainer(),
         );
 
-        return json_decode((string) json_encode($builder->getDocument(plan: self::getPlan(resource: $resource, query: $query))), true);
+        return json_decode((string) json_encode($builder->getDocument(plan: self::getPlan(resource: $resource, query_request: $query_request))), true);
     }
 
     /**

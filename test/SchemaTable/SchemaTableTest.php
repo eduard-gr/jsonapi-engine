@@ -9,6 +9,7 @@ use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
@@ -59,7 +60,9 @@ final class SchemaTableTest extends TestCase
 
     public function testReadAddressesTableBySchema(): void
     {
-        $document = $this->getDocument(query: ['include' => 'parts']);
+        $document = $this->getDocument(query_request: new QueryRequest(
+            include: 'parts',
+        ));
 
         self::assertSame(['radio', 'lamp'], array_column(array_column($document['data'], 'attributes'), 'title'));
         self::assertSame(['dial', 'antenna', 'bulb'], array_column(array_column($document['included'], 'attributes'), 'name'));
@@ -166,12 +169,11 @@ final class SchemaTableTest extends TestCase
     }
 
     /**
-     * @param array<string, mixed> $query
      * @return array{data: list<array<string, mixed>>, included: list<array<string, mixed>>}
      */
-    private function getDocument(array $query): array
+    private function getDocument(QueryRequest $query_request): array
     {
-        $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: GadgetResource::class, query: $query))['sql'];
+        $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: GadgetResource::class, query_request: $query_request))['sql'];
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
             container: self::getContainer(),

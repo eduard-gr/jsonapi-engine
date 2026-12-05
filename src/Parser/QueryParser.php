@@ -13,7 +13,12 @@ use Ggs\JsonApiEngine\Resource\Relationship;
 use Ggs\JsonApiEngine\AbstractResource;
 
 /**
- * Этап 1: разбирает параметры запроса JSON:API по корневому ресурсу endpoint'а и строит дерево запроса.
+ * Этап 1: проверяет параметры запроса JSON:API (`QueryRequest`) по корневому ресурсу endpoint'а и строит дерево
+ * запроса.
+ *
+ * Поток: `QueryRequest` → дерево запроса. Запись параметров в адресе (списки через запятую, форма значений)
+ * парсер не разбирает — это делает конструктор `QueryRequest`; здесь проверяется только смысл: есть ли у ресурса
+ * такая связь, атрибут, фильтр, сортировка и подходит ли значение типу атрибута.
  *
  * Что можно, описывает только сам ресурс: всё, что в нём объявлено, клиенту доступно.
  *  - `include` — любая связь из `getRelationships()` ресурса-родителя, на любую глубину;
@@ -52,31 +57,23 @@ final class QueryParser
     public const string MANY_TO_ONE = 'many-to-one';
     public const string ONE_TO_MANY = 'one-to-many';
 
-    private const array PARAMETERS = ['include', 'fields', 'filter', 'sort'];
-
     /**
      * @param class-string<AbstractResource> $resource корневой ресурс endpoint'а
-     * @param array<string, mixed>   $query    параметры запроса в виде, в котором их разбирает PHP (`$_GET`)
+     * @param QueryRequest           $query_request параметры запроса, разобранные его конструктором
      *
      * @return TreeResource корень дерева
      *
      * @throws InvalidQueryException
      */
-    public function parse(string $resource, array $query): array
+    public function parse(string $resource, QueryRequest $query_request): array
     {
-        foreach (array_keys($query) as $parameter) {
-            if (!\in_array($parameter, self::PARAMETERS, true)) {
-                throw new InvalidQueryException("Query parameter {$parameter} is not supported", (string) $parameter);
-            }
-        }
-
         $tree = self::resource($resource);
         /** @var array<string, class-string<AbstractResource>> $resources путь узла → его ресурс */
         $resources = ['' => $resource];
 
         // цикл — ошибка, только если все связи путей существуют: неизвестная связь важнее
         $cycle = null;
-        foreach ($this->includePaths($query['include'] ?? null) as $path) {
+        foreach ($query_request->include as $path) {
             $node = &$tree;
             $current = '';
             /** @var array<class-string, true> $on_path ресурсы от корня до узла: класс не может повториться */
@@ -108,9 +105,9 @@ final class QueryParser
             throw new InvalidQueryException($cycle, 'include');
         }
 
-        $this->applyFields($tree, $query['fields'] ?? []);
-        $this->applyFilters($tree, $resources, $query['filter'] ?? []);
-        $this->applySort($tree, $resources, $query['sort'] ?? null);
+        $this->applyFields($tree, $query_request->fields);
+        $this->applyFilters($tree, $resources, $query_request->filter);
+        $this->applySort($tree, $resources, $query_request->sort);
 
         return $tree;
     }
@@ -149,49 +146,15 @@ final class QueryParser
     }
 
     /**
-     * @return list<string>
-     */
-    private function includePaths(mixed $include): array
-    {
-        if ($include === null) {
-            return [];
-        }
-        if (!\is_string($include)) {
-            throw new InvalidQueryException('include must be a comma-separated list of relationship paths', 'include');
-        }
-
-        $paths = [];
-        foreach (explode(',', $include) as $path) {
-            $path = trim($path);
-            if ($path === '') {
-                continue;
-            }
-            if (\in_array('', explode('.', $path), true)) {
-                throw new InvalidQueryException("Invalid relationship path {$path}", 'include');
-            }
-            $paths[] = $path;
-        }
-
-        return $paths;
-    }
-
-    /**
      * `fields[<тип>]=<атрибуты>` — атрибуты каждого узла этого типа; разрешены публичные атрибуты ресурса.
      *
-     * @param TreeResource $tree
+     * @param TreeResource                   $tree
+     * @param array<array-key, list<string>> $fields тип ресурса → имена атрибутов
      */
-    private function applyFields(array &$tree, mixed $fields): void
+    private function applyFields(array &$tree, array $fields): void
     {
-        if (!\is_array($fields)) {
-            throw new InvalidQueryException('fields must be given per type: fields[<type>]=<names>', 'fields');
-        }
-
-        foreach ($fields as $type => $list) {
+        foreach ($fields as $type => $names) {
             $parameter = "fields[{$type}]";
-            if (!\is_string($list)) {
-                throw new InvalidQueryException("{$parameter} must be a comma-separated list", $parameter);
-            }
-            $names = array_values(array_filter(array_map('trim', explode(',', $list)), fn (string $candidate_name) => $candidate_name !== ''));
 
             $found = false;
             $this->walk($tree, '', function (array &$node) use ($type, $names, $parameter, &$found): void {
@@ -219,14 +182,11 @@ final class QueryParser
      *
      * @param TreeResource                          $tree
      * @param array<string, class-string<AbstractResource>> $resources путь узла → его ресурс
+     * @param array<array-key, array<array-key, mixed>>     $filters   фильтр → оператор → значение
      */
-    private function applyFilters(array &$tree, array $resources, mixed $filters): void
+    private function applyFilters(array &$tree, array $resources, array $filters): void
     {
-        if (!\is_array($filters)) {
-            throw new InvalidQueryException('filter must be given per name: filter[<name>]=<value>', 'filter');
-        }
-
-        foreach ($filters as $key => $value) {
+        foreach ($filters as $key => $conditions) {
             $key = (string) $key;
             $parameter = "filter[{$key}]";
             [$path, $name] = self::split($key);
@@ -236,14 +196,6 @@ final class QueryParser
             $operators = $resource::hasAttribute($name) ? $resource::getFilterOperators($name) : [];
             if ($operators === []) {
                 throw new InvalidQueryException("Unknown filter {$name}", $parameter);
-            }
-
-            $conditions = \is_array($value) ? $value : ['eq' => $value];
-            if ($conditions === [] || array_is_list($conditions)) {
-                throw new InvalidQueryException(
-                    "{$parameter} expects a value or operators: {$parameter}[<operator>]=<value>",
-                    $parameter,
-                );
             }
 
             $type = $resource::getAttributeType($name);
@@ -272,19 +224,12 @@ final class QueryParser
      *
      * @param TreeResource                          $tree
      * @param array<string, class-string<AbstractResource>> $resources путь узла → его ресурс
+     * @param list<string>                                  $sort      поля сортировки, `-` — по убыванию
      */
-    private function applySort(array &$tree, array $resources, mixed $sort): void
+    private function applySort(array &$tree, array $resources, array $sort): void
     {
-        if ($sort === null) {
-            return;
-        }
-        if (!\is_string($sort)) {
-            throw new InvalidQueryException('sort must be a comma-separated list of fields', 'sort');
-        }
-
         $seen = [];
-        foreach (explode(',', $sort) as $position => $field) {
-            $field = trim($field);
+        foreach ($sort as $position => $field) {
             $descending = str_starts_with($field, '-');
             $name = $descending ? substr($field, 1) : $field;
             if ($name === '') {

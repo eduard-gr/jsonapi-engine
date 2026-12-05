@@ -63,6 +63,7 @@ use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Model\InnerJoin;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
@@ -444,7 +445,9 @@ const SCHEMA = <<<'SQL'
  */
 function printAssets(PDO $pdo, ArrayContainer $container): void
 {
-    $tree = new QueryParser()->parse(resource: AssetResource::class, query: ['include' => 'vehicle,fuel_station']);
+    $tree = new QueryParser()->parse(resource: AssetResource::class, query_request: new QueryRequest(
+        include: 'vehicle,fuel_station',
+    ));
     $plan = new SelectPlanner()->plan(tree: $tree)['sql'];
     $document = new ReaderBuilder(pdo: $pdo, container: $container)->getDocument(plan: $plan);
     $result = json_decode((string) json_encode($document), true);

@@ -7,6 +7,7 @@ namespace Ggs\JsonApiEngine\Test\LinkEntity;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Test\LinkEntity\Fixture\AssetDriverRelationEntity;
@@ -60,7 +61,9 @@ final class LinkEntityTest extends TestCase
             ),
         );
         $plan = new SelectPlanner()->plan(
-            tree: new QueryParser()->parse(resource: AssetResource::class, query: ['include' => 'driver']),
+            tree: new QueryParser()->parse(resource: AssetResource::class, query_request: new QueryRequest(
+                include: 'driver',
+            )),
         )['sql'];
         $document = json_decode((string) json_encode($builder->getDocument(plan: $plan)), true);
 

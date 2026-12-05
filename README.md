@@ -147,7 +147,8 @@ certificate ──provider──► provider         (к одному, внеш�
 GET /certificates?include=…&fields[…]=…&filter[…]=…&sort=…   + корневой ресурс (CertificateResource)
         │
         ▼
-1. Парсинг и валидация   QueryParser::parse()            ──►  дерево запроса (массив)
+1. Парсинг и валидация   QueryRequest                    ──►  параметры запроса (объект)
+                         QueryParser::parse()            ──►  дерево запроса (массив)
         │                                                      ошибки клиента: 400 / 404
         ▼
 2. Планирование          SelectPlanner: fromTree()         ──►  узлы плана (src/Plan/Select)
@@ -242,7 +243,7 @@ POST | PATCH | DELETE  + документ JSON:API + ресурс точки в�
 
 ### 1. Парсинг и валидация
 
-`QueryParser::parse(string $resource, array $query): array` разбирает параметры запроса по корневому ресурсу endpoint'а (`CertificateResource::class`) и строит дерево запроса.
+Параметры запроса приходят объектом `QueryRequest`: его конструктор разбирает запись параметров в адресе и проверяет её форму. `QueryParser::parse(string $resource, QueryRequest $query_request): array` проверяет его по корневому ресурсу endpoint'а (`CertificateResource::class`) и строит дерево запроса.
 
 ```http
 GET /certificates?include=provider,detail,delivery,domains.logs&fields[certificate]=code,status HTTP/1.1
@@ -250,6 +251,31 @@ Accept: application/vnd.api+json
 ```
 
 Что клиенту можно, описывает только ресурс: всё, что в нём объявлено, доступно. Подключить можно любую связь из `getRelationships()` (на любую глубину), выбрать — любые публичные атрибуты, фильтровать и сортировать — по атрибутам, где ресурс объявил `filter`/`sort`. Без `fields` клиент получает все атрибуты ресурса, кроме объявленных «только по запросу» (`OPTIONAL`). По связи фильтровать и сортировать нельзя: она описывает только отношение ресурсов. Схемы endpoint'а, которая сужала бы это, пока нет: её добавим, когда всё остальное будет готово.
+
+#### Параметры запроса: `QueryRequest`
+
+Объект хранит только то, что библиотека обрабатывает. Конструктор получает четыре значения в том виде, в котором их разобрал PHP, и сам проверяет и разбирает запись. Запрос `GET /certificates?include=provider,domains.logs&fields[domain]=domain_name&filter[status]=ACTIVE&filter[created_at][gte]=2026-01-01&sort=-created_at&token=abc`:
+
+```php
+$query_request = new QueryRequest(
+    include: $_GET['include'] ?? null,
+    fields: $_GET['fields'] ?? [],
+    filter: $_GET['filter'] ?? [],
+    sort: $_GET['sort'] ?? null,
+);
+
+$query_request->include;   // ['provider', 'domains.logs']
+$query_request->fields;    // ['domain' => ['domain_name']]
+$query_request->filter;    // ['status' => ['eq' => 'ACTIVE'], 'created_at' => ['gte' => '2026-01-01']]
+$query_request->sort;      // ['-created_at']
+```
+
+- **Конструктор** — единственное место, которое знает запись параметров в адресе: режет списки через запятую, приводит короткую запись фильтра к `eq`, отвергает значение не той формы (`InvalidQueryException` с именем параметра, 400).
+- **Остальных параметров адреса объект не видит**: вызывающий передаёт только эти четыре. Параметр приложения (`token`) поэтому не мешает, но и неизвестный параметр клиента не отвергается — если это нужно, проверяет вызывающий.
+- **Значения фильтров — строки**, как в адресе (у оператора `in` — список строк): тип атрибута известен только ресурсу, по нему значение приводит `QueryParser`.
+- **Значение по умолчанию** сервер подставляет сам, вместо отсутствующего параметра: `sort: $_GET['sort'] ?? '-created_at'`. Оно действует, только если клиент параметр не прислал, и проходит ту же проверку по ресурсу, что и клиентское.
+- **Условий сервера в объекте нет**: ограничение выборки по адресу получает планировщик (см. [Параметры маршрута при чтении](#параметры-маршрута-при-чтении)).
+- **Списки массивом** (`include[]=provider`) не принимаются: JSON:API задаёт список через запятую. Массивом можно прислать только значение оператора `in`.
 
 #### Дерево запроса
 
@@ -1436,7 +1462,7 @@ $written = $this->repository->update($id, ...$operation->attributes->getObjects(
 Параметры маршрута парсер не разбирает: их получает планировщик, значениями.
 
 ```php
-$tree = new QueryParser()->parse(resource: AssetTagResource::class, query: $query);
+$tree = new QueryParser()->parse(resource: AssetTagResource::class, query_request: $query_request);
 
 // GET /assets/12 — один ресурс
 $plan = new SelectPlanner()->plan(tree: $asset_tree, id: 12)['sql'];
@@ -1500,10 +1526,12 @@ $document = $builder->getDocument(plan: $plan);
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 
 try {
-    $tree = (new QueryParser())->parse(resource: CertificateResource::class, query: $_GET);   // 1
+    // $query_request — объект QueryRequest, собранный из параметров запроса
+    $tree = (new QueryParser())->parse(resource: CertificateResource::class, query_request: $query_request);   // 1
     $plan = (new SelectPlanner())->plan(tree: $tree)['sql'];              // 2–3: план с SQL; можно кешировать
     // 4: новое дерево читателей и реестр; $container — PSR-11 контейнер приложения
     $document = (new ReaderBuilder(pdo: $pdo, container: $container))->getDocument(plan: $plan);
@@ -1612,6 +1640,7 @@ php example/db/seed.php [количество сертификатов]  # пе�
 | `test/Resource/ResourceAttributeTest.php` | Атрибуты ресурса строками `#[ResourceAttribute]`: порядок, дополнение из колонки сущности (`type`, `nullable`, `PRIMARY`), свой тип и `nullable: false`, атрибуты предка у наследника, ошибки записи. |
 | `test/Model/EntityAttributeTest.php` | Колонки источника из `#[EntityAttribute]` над константами: порядок, все параметры, методы сущности поверх них, массив `COLUMNS` как вторая запись, ошибки смешения записей. |
 | `test/Parser/QueryParserTest.php` | Парсер запроса: оператор `in` даёт список значений (пустой — 400), набор полей по умолчанию без атрибутов `OPTIONAL`, такой атрибут отдаётся по имени в `fields` и без запроса не попадает в SQL. |
+| `test/Parser/QueryRequestTest.php` | Параметры запроса объектом: конструктор разбирает сырые значения параметров адреса, отказ по форме с именем параметра; объект как вход парсера. |
 | `test/Plan/Select/ForeignDataPlanTest.php` | Чужой источник в плане чтения: отдельный лист `ForeignDataScanNode`, связь 1-1 вне общей строки (`HashOneJoinNode`), слияние по ориентации чтения, цепочка предков обрывается; документ через `ReaderBuilder` с аргументами маршрута, ребёнок без родителя пропускается. |
 | `test/Plan/Write/ManualInsertTest.php` | Вставка методом ресурса (`InsertInterface`): узел `ManualInsertResourceNode` в плане, `ManualInsertResourceWriter` по плану вызывает `insert()` и возвращает ключи; интерфейс без `INSERT` в `getMethods()` — ошибка `validate()` и планировщика. |
 | `test/Plan/Write/ManualWriteTest.php` | Изменение и удаление методом ресурса (`UpdateInterface`, `DeleteInterface`): узлы `ManualUpdateResourceNode` и `ManualDeleteResourceNode` в плане, исполнители по плану, пустые ключи — 404, дети под обычным родителем получают колонку связи, чужой ребёнок не найден, полная замена связи на ресурс с `DeleteInterface` удаляет неназванных детей методом ресурса (в том числе замена пустым; над чужим источником — ошибка планирования), вложенный маршрут (колонка связи с id родителя доходит до методов, без родителя — 404 до вызова метода), интерфейс без своего бита в `getMethods()` — ошибка `validate()`. |

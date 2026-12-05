@@ -9,6 +9,7 @@ use Ggs\JsonApiEngine\Example\Resource\DeliveryResource;
 use Ggs\JsonApiEngine\Example\Resource\ProviderResource;
 use Ggs\JsonApiEngine\Executor\Select\EntityScanReader;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\JoinNode;
 use Ggs\JsonApiEngine\Plan\Select\ResourceNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
@@ -30,11 +31,11 @@ final class SelectWhereTest extends TestCase
 {
     public function testOwnerAndOneToOneFilters(): void
     {
-        $owner = self::getOwner(query: [
-            'include' => 'delivery',
-            'fields' => ['certificate' => 'code', 'delivery' => 'is_sent'],
-            'filter' => ['status' => 'ACTIVE', 'created_at' => ['gte' => '2026-03-01'], 'delivery.is_sent' => 'false'],
-        ]);
+        $owner = self::getOwner(query_request: new QueryRequest(
+            include: 'delivery',
+            fields: ['certificate' => 'code', 'delivery' => 'is_sent'],
+            filter: ['status' => 'ACTIVE', 'created_at' => ['gte' => '2026-03-01'], 'delivery.is_sent' => 'false'],
+        ));
 
         self::assertSame(
             'select t0.id as t0_id, t0.code as t0_code, t1.certificate_id as t1_certificate_id, t1.is_sent as t1_is_sent'
@@ -60,7 +61,10 @@ final class SelectWhereTest extends TestCase
 
     public function testFilterOfOneToOneWithoutOwnerFilters(): void
     {
-        $owner = self::getOwner(query: ['include' => 'delivery', 'filter' => ['delivery.is_sent' => 'true']]);
+        $owner = self::getOwner(query_request: new QueryRequest(
+            include: 'delivery',
+            filter: ['delivery.is_sent' => 'true'],
+        ));
 
         self::assertStringContainsString(' where ( t1.certificate_id is null or t1.is_sent = :t1_is_sent_0 ) order by', self::getSql(owner: $owner));
         self::assertSame(['t1_is_sent_0' => true], $owner->parameters);
@@ -69,7 +73,9 @@ final class SelectWhereTest extends TestCase
 
     public function testTwoConditionsOnOneColumnHaveDistinctParameters(): void
     {
-        $owner = self::getOwner(query: ['filter' => ['created_at' => ['gte' => '2026-01-01', 'lt' => '2026-04-01']]]);
+        $owner = self::getOwner(query_request: new QueryRequest(
+            filter: ['created_at' => ['gte' => '2026-01-01', 'lt' => '2026-04-01']],
+        ));
 
         self::assertStringContainsString(
             ' where t0.created_at >= :t0_created_at_0 and t0.created_at < :t0_created_at_1 order by',
@@ -80,7 +86,7 @@ final class SelectWhereTest extends TestCase
 
     public function testWithoutFiltersNoWhere(): void
     {
-        $owner = self::getOwner(query: []);
+        $owner = self::getOwner(query_request: new QueryRequest());
 
         self::assertStringNotContainsString(' where ', self::getSql(owner: $owner));
         self::assertSame([], $owner->parameters);
@@ -178,11 +184,10 @@ final class SelectWhereTest extends TestCase
     /**
      * Владелец запроса сертификатов после шага sql.
      *
-     * @param array<string, mixed> $query
      */
-    private static function getOwner(array $query): EntityScanNode
+    private static function getOwner(QueryRequest $query_request): EntityScanNode
     {
-        $tree = (new QueryParser())->parse(resource: CertificateResource::class, query: $query);
+        $tree = (new QueryParser())->parse(resource: CertificateResource::class, query_request: $query_request);
         $node = (new SelectPlanner())->plan(tree: $tree)['sql'];
         while ($node instanceof JoinNode && !$node instanceof EntitySharedJoinNode) {
             $node = $node->outer;

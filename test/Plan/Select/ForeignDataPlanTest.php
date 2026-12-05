@@ -13,6 +13,7 @@ use Ggs\JsonApiEngine\Executor\Select\HashOneJoinReader;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNodeDraft;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNodeDraftPass;
@@ -48,7 +49,9 @@ final class ForeignDataPlanTest extends TestCase
 {
     public function testForeignDataIsSeparateLeafOutsideOfSharedRow(): void
     {
-        $plan = self::getPlan(resource: ForeignCertificateResource::class, query: ['include' => 'score,notes,domains']);
+        $plan = self::getPlan(resource: ForeignCertificateResource::class, query_request: new QueryRequest(
+            include: 'score,notes,domains',
+        ));
 
         // domains (таблица) — Hash: порядок сертификатов уже занят слиянием с notes
         self::assertInstanceOf(HashNestJoinNode::class, $plan);
@@ -80,7 +83,10 @@ final class ForeignDataPlanTest extends TestCase
 
     public function testClientFiltersAndSortGoToForeignDataInColumns(): void
     {
-        $plan = self::getPlan(resource: ForeignNoteResource::class, query: ['filter' => ['text' => 'first'], 'sort' => '-text']);
+        $plan = self::getPlan(resource: ForeignNoteResource::class, query_request: new QueryRequest(
+            filter: ['text' => 'first'],
+            sort: '-text',
+        ));
 
         self::assertInstanceOf(ForeignDataScanNode::class, $plan);
         self::assertSame(
@@ -93,7 +99,10 @@ final class ForeignDataPlanTest extends TestCase
 
     public function testForeignDataWithClientSortIsNotMerged(): void
     {
-        $plan = self::getPlan(resource: ForeignCertificateResource::class, query: ['include' => 'notes', 'sort' => 'notes.text']);
+        $plan = self::getPlan(resource: ForeignCertificateResource::class, query_request: new QueryRequest(
+            include: 'notes',
+            sort: 'notes.text',
+        ));
 
         self::assertInstanceOf(HashNestJoinNode::class, $plan);
         self::assertInstanceOf(ForeignDataScanNode::class, $plan->inner);
@@ -102,7 +111,9 @@ final class ForeignDataPlanTest extends TestCase
 
     public function testAncestorChainStopsAtForeignData(): void
     {
-        $plan = self::getPlan(resource: ForeignGroupResource::class, query: ['include' => 'certificates.domains']);
+        $plan = self::getPlan(resource: ForeignGroupResource::class, query_request: new QueryRequest(
+            include: 'certificates.domains',
+        ));
 
         self::assertInstanceOf(JoinNode::class, $plan);
         self::assertInstanceOf(ForeignDataScanNode::class, $plan->outer);
@@ -124,7 +135,11 @@ final class ForeignDataPlanTest extends TestCase
         $scores = new ForeignScoresSource();
         $plan = self::getPlan(
             resource: ForeignCertificateResource::class,
-            query: ['include' => 'score,notes', 'filter' => ['id' => ['lte' => '3']], 'fields' => ['certificate' => 'code']],
+            query_request: new QueryRequest(
+                include: 'score,notes',
+                fields: ['certificate' => 'code'],
+                filter: ['id' => ['lte' => '3']],
+            ),
         );
         $builder = new ReaderBuilder(
             pdo: getPDO(),
@@ -161,7 +176,11 @@ final class ForeignDataPlanTest extends TestCase
     {
         $plan = self::getPlan(
             resource: ForeignGroupResource::class,
-            query: ['include' => 'certificates', 'filter' => ['certificates.id' => ['lte' => '3']], 'fields' => ['certificate' => 'code']],
+            query_request: new QueryRequest(
+                include: 'certificates',
+                fields: ['certificate' => 'code'],
+                filter: ['certificates.id' => ['lte' => '3']],
+            ),
         );
         $builder = new ReaderBuilder(
             pdo: getPDO(),
@@ -208,11 +227,10 @@ final class ForeignDataPlanTest extends TestCase
 
     /**
      * @param class-string<AbstractResource> $resource
-     * @param array<string, mixed>   $query
      */
-    private static function getPlan(string $resource, array $query): ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode
+    private static function getPlan(string $resource, QueryRequest $query_request): ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode
     {
-        return new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: $resource, query: $query))['sql'];
+        return new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: $resource, query_request: $query_request))['sql'];
     }
 
     /**

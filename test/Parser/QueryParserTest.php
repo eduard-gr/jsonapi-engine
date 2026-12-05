@@ -8,6 +8,7 @@ use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Test\Parser\Fixture\OptionalColumnEntity;
@@ -33,7 +34,9 @@ final class QueryParserTest extends TestCase
     {
         $tree = new QueryParser()->parse(
             resource: KeyedCertificateResource::class,
-            query: ['filter' => ['key_algorithm' => ['in' => 'RSA,EC']]],
+            query_request: new QueryRequest(
+                filter: ['key_algorithm' => ['in' => ['RSA', 'EC']]],
+            ),
         );
         self::assertSame(
             [['attribute' => 'key_algorithm', 'operator' => 'in', 'value' => ['RSA', 'EC']]],
@@ -46,7 +49,9 @@ final class QueryParserTest extends TestCase
         $this->expectException(InvalidQueryException::class);
         new QueryParser()->parse(
             resource: KeyedCertificateResource::class,
-            query: ['filter' => ['key_algorithm' => ['in' => []]]],
+            query_request: new QueryRequest(
+                filter: ['key_algorithm' => ['in' => []]],
+            ),
         );
     }
 
@@ -54,7 +59,9 @@ final class QueryParserTest extends TestCase
     {
         $tree = new QueryParser()->parse(
             resource: KeyedCertificateResource::class,
-            query: ['filter' => ['key_algorithm' => 'RSA']],
+            query_request: new QueryRequest(
+                filter: ['key_algorithm' => 'RSA'],
+            ),
         );
 
         self::assertSame([['attribute' => 'key_algorithm', 'operator' => 'eq', 'value' => 'RSA']], $tree['filters']);
@@ -66,7 +73,7 @@ final class QueryParserTest extends TestCase
         self::assertSame(['code', 'status'], OptionalNominalResource::getDefaultAttributes());
         OptionalNominalResource::validate();
 
-        $tree = new QueryParser()->parse(resource: OptionalNominalResource::class, query: []);
+        $tree = new QueryParser()->parse(resource: OptionalNominalResource::class, query_request: new QueryRequest());
         self::assertSame(['code', 'status'], $tree['fields']);
 
         // Колонка атрибута «только по запросу» в запрос не попадает
@@ -74,7 +81,7 @@ final class QueryParserTest extends TestCase
         self::assertInstanceOf(EntityScanNode::class, $plan);
         self::assertStringNotContainsString('nominal', $plan->select->dispatch(new SqlBuilderWalker()));
 
-        $document = self::getDocument(query: ['filter' => []]);
+        $document = self::getDocument(query_request: new QueryRequest());
         self::assertSame(['code', 'status'], array_keys($document['data'][0]['attributes']));
     }
 
@@ -82,11 +89,15 @@ final class QueryParserTest extends TestCase
     {
         $tree = new QueryParser()->parse(
             resource: OptionalNominalResource::class,
-            query: ['fields' => ['certificate' => 'code,nominal']],
+            query_request: new QueryRequest(
+                fields: ['certificate' => 'code,nominal'],
+            ),
         );
         self::assertSame(['code', 'nominal'], $tree['fields']);
 
-        $document = self::getDocument(query: ['fields' => ['certificate' => 'code,nominal']]);
+        $document = self::getDocument(query_request: new QueryRequest(
+            fields: ['certificate' => 'code,nominal'],
+        ));
         self::assertSame(['code', 'nominal'], array_keys($document['data'][0]['attributes']));
     }
 
@@ -105,13 +116,12 @@ final class QueryParserTest extends TestCase
     }
 
     /**
-     * @param array<string, mixed> $query
      * @return array{data: list<array{attributes: array<string, mixed>}>}
      */
-    private static function getDocument(array $query): array
+    private static function getDocument(QueryRequest $query_request): array
     {
         $plan = new SelectPlanner()->plan(
-            tree: new QueryParser()->parse(resource: OptionalNominalResource::class, query: array_filter($query)),
+            tree: new QueryParser()->parse(resource: OptionalNominalResource::class, query_request: $query_request),
         )['sql'];
         $builder = new ReaderBuilder(
             pdo: getPDO(),

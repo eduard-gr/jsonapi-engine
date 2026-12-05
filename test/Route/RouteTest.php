@@ -9,6 +9,7 @@ use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Exception\SelectNotFoundException;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\EntityRouteParentCheckNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
@@ -65,7 +66,9 @@ final class RouteTest extends TestCase
     public function testSingleResource(): void
     {
         $plan = new SelectPlanner()->plan(
-            tree: new QueryParser()->parse(resource: AssetResource::class, query: ['include' => 'tags']),
+            tree: new QueryParser()->parse(resource: AssetResource::class, query_request: new QueryRequest(
+                include: 'tags',
+            )),
             id: 2,
         )['sql'];
         self::assertInstanceOf(SingleResourceNode::class, $plan);
@@ -83,13 +86,15 @@ final class RouteTest extends TestCase
     {
         // Клиент фильтровать по id не может: фильтр у ресурса не объявлен
         $this->expectException(InvalidQueryException::class);
-        new QueryParser()->parse(resource: AssetResource::class, query: ['filter' => ['id' => '2']]);
+        new QueryParser()->parse(resource: AssetResource::class, query_request: new QueryRequest(
+            filter: ['id' => '2'],
+        ));
     }
 
     public function testSingleResourceNotFound(): void
     {
         $plan = new SelectPlanner()->plan(
-            tree: new QueryParser()->parse(resource: AssetResource::class, query: []),
+            tree: new QueryParser()->parse(resource: AssetResource::class, query_request: new QueryRequest()),
             id: 999,
         )['sql'];
 
@@ -105,7 +110,9 @@ final class RouteTest extends TestCase
 
     public function testChildrenUnderParent(): void
     {
-        $plan = $this->getTagsPlan(parent_id: 1, query: ['sort' => 'tag']);
+        $plan = $this->getTagsPlan(parent_id: 1, query_request: new QueryRequest(
+            sort: 'tag',
+        ));
         self::assertInstanceOf(EntityRouteParentCheckNode::class, $plan);
         $queries = SelectPlanPrinter::getQueries(node: $plan);
         // Родитель — предок корневой строки: его условие повторяет запрос детей
@@ -120,7 +127,9 @@ final class RouteTest extends TestCase
 
     public function testParentConditionReachesNestedIncludes(): void
     {
-        $document = $this->getDocument(plan: $this->getTagsPlan(parent_id: 1, query: ['include' => 'notes,asset']));
+        $document = $this->getDocument(plan: $this->getTagsPlan(parent_id: 1, query_request: new QueryRequest(
+            include: 'notes,asset',
+        )));
 
         self::assertSame(['10', '11'], array_column($document['data'], 'id'));
         // Заметки — только меток этого объекта (заметки 101 метки 12 нет); справочник asset читается как обычно
@@ -134,13 +143,13 @@ final class RouteTest extends TestCase
 
     public function testParentWithoutChildrenIsEmptyList(): void
     {
-        self::assertSame([], $this->getDocument(plan: $this->getTagsPlan(parent_id: 3, query: []))['data']);
+        self::assertSame([], $this->getDocument(plan: $this->getTagsPlan(parent_id: 3, query_request: new QueryRequest()))['data']);
     }
 
     public function testUnknownParentIsNotFound(): void
     {
         try {
-            $this->getDocument(plan: $this->getTagsPlan(parent_id: 999, query: []));
+            $this->getDocument(plan: $this->getTagsPlan(parent_id: 999, query_request: new QueryRequest()));
             self::fail('SelectNotFoundException expected');
         } catch (SelectNotFoundException $exception) {
             self::assertSame('asset', $exception->type);
@@ -165,7 +174,7 @@ final class RouteTest extends TestCase
     public function testSingleResourceUnderParent(int $parent_id, int $id, ?string $missing): void
     {
         $plan = new SelectPlanner()->plan(
-            tree: new QueryParser()->parse(resource: AssetTagResource::class, query: []),
+            tree: new QueryParser()->parse(resource: AssetTagResource::class, query_request: new QueryRequest()),
             id: $id,
             parent: AssetResource::class,
             relationship: 'tags',
@@ -203,7 +212,7 @@ final class RouteTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage($message);
         new SelectPlanner()->plan(
-            tree: new QueryParser()->parse(resource: $resource, query: []),
+            tree: new QueryParser()->parse(resource: $resource, query_request: new QueryRequest()),
             parent: $parent,
             relationship: $relationship,
             parent_id: $parent_id,
@@ -212,18 +221,15 @@ final class RouteTest extends TestCase
 
     public function testPlanWithoutRouteIsUnchanged(): void
     {
-        $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: AssetTagResource::class, query: []))['sql'];
+        $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: AssetTagResource::class, query_request: new QueryRequest()))['sql'];
         self::assertStringNotContainsString('with', SelectPlanPrinter::getQueries(node: $plan));
         self::assertSame(['10', '11', '12'], array_column($this->getDocument(plan: $plan)['data'], 'id'));
     }
 
-    /**
-     * @param array<string, mixed> $query
-     */
-    private function getTagsPlan(int $parent_id, array $query): mixed
+    private function getTagsPlan(int $parent_id, QueryRequest $query_request): mixed
     {
         return new SelectPlanner()->plan(
-            tree: new QueryParser()->parse(resource: AssetTagResource::class, query: $query),
+            tree: new QueryParser()->parse(resource: AssetTagResource::class, query_request: $query_request),
             parent: AssetResource::class,
             relationship: 'tags',
             parent_id: $parent_id,

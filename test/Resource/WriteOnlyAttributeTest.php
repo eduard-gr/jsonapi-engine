@@ -11,6 +11,7 @@ use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
@@ -64,7 +65,7 @@ final class WriteOnlyAttributeTest extends TestCase
 
     public function testAttributeIsNotReadAndNotSelected(): void
     {
-        $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: DeviceResource::class, query: []))['sql'];
+        $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: DeviceResource::class, query_request: new QueryRequest()))['sql'];
         self::assertInstanceOf(EntityScanNode::class, $plan);
         // Колонки нет и в запросе: значение не покидает базу
         self::assertStringNotContainsString('password', $plan->select->dispatch(new SqlBuilderWalker()));
@@ -82,19 +83,28 @@ final class WriteOnlyAttributeTest extends TestCase
      */
     public static function getForbiddenQueries(): iterable
     {
-        yield 'fields' => [['fields' => ['device' => 'name,password']]];
-        yield 'filter' => [['filter' => ['password' => 'secret']]];
-        yield 'sort' => [['sort' => 'password']];
+        yield 'fields' => [
+            new QueryRequest(
+                fields: ['device' => 'name,password'],
+            ),
+        ];
+        yield 'filter' => [
+            new QueryRequest(
+                filter: ['password' => 'secret'],
+            ),
+        ];
+        yield 'sort' => [
+            new QueryRequest(
+                sort: 'password',
+            ),
+        ];
     }
 
-    /**
-     * @param array<string, mixed> $query
-     */
     #[DataProvider('getForbiddenQueries')]
-    public function testClientCanNotAskForAttribute(array $query): void
+    public function testClientCanNotAskForAttribute(QueryRequest $query_request): void
     {
         $this->expectException(InvalidQueryException::class);
-        new QueryParser()->parse(resource: DeviceResource::class, query: $query);
+        new QueryParser()->parse(resource: DeviceResource::class, query_request: $query_request);
     }
 
     public function testAttributeIsWritten(): void
@@ -135,7 +145,7 @@ final class WriteOnlyAttributeTest extends TestCase
      */
     public function testHandBuiltTreeCanNotSelectAttribute(): void
     {
-        $tree = new QueryParser()->parse(resource: DeviceResource::class, query: []);
+        $tree = new QueryParser()->parse(resource: DeviceResource::class, query_request: new QueryRequest());
         $tree['fields'][] = 'password';
         $plan = new SelectPlanner()->plan(tree: $tree)['sql'];
         $builder = new ReaderBuilder(

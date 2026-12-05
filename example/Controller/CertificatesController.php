@@ -9,6 +9,7 @@ use Ggs\JsonApiEngine\Example\Resource\CertificateResource;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
 use Ggs\JsonApiEngine\Plan\Select\JoinNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
@@ -45,29 +46,29 @@ final class CertificatesController
     /**
      * Документ JSON:API по запросу.
      *
-     * @param array<string, mixed> $query параметры запроса в виде, в котором их разбирает PHP (`$_GET`)
+     * @param QueryRequest $query_request параметры запроса
      *
      * @throws InvalidQueryException     запрос клиента не прошёл проверку по ресурсу (400)
      * @throws ResourceNotFoundException ресурс не найден (404)
      */
-    public function get(array $query): Document
+    public function get(QueryRequest $query_request): Document
     {
-        return (new ReaderBuilder(pdo: $this->pdo, container: $this->container))->getDocument(plan: $this->plan(query: $query));
+        return (new ReaderBuilder(pdo: $this->pdo, container: $this->container))->getDocument(plan: $this->plan(query_request: $query_request));
     }
 
     /**
      * План select по запросу (для отладки: `example/certificates.php` печатает его).
      *
-     * @param array<string, mixed> $query параметры запроса в виде, в котором их разбирает PHP (`$_GET`)
+     * @param QueryRequest $query_request параметры запроса
      * @return EntityScanNode|JoinNode корень плана после шага sql: владелец запроса с собранным Select (EntityScanNode)
      *                              или соединение над такими владельцами
      *
      * @throws InvalidQueryException     запрос клиента не прошёл проверку по ресурсу (400)
      * @throws ResourceNotFoundException ресурс не найден (404)
      */
-    public function plan(array $query): EntityScanNode|JoinNode
+    public function plan(QueryRequest $query_request): EntityScanNode|JoinNode
     {
-        $tree = $this->parser->parse(resource: CertificateResource::class, query: $query);
+        $tree = $this->parser->parse(resource: CertificateResource::class, query_request: $query_request);
         $plan = $this->planner->plan(tree: $tree)['sql'];
 
         // После шага sql каждый владелец запроса — EntityScanNode; ResourceNode или EntityScanNodeDraft в корне — ошибка планировщика

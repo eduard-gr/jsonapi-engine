@@ -14,6 +14,7 @@ use Ggs\JsonApiEngine\Executor\Select\ManualSerializeReader;
 use Ggs\JsonApiEngine\Executor\Select\SerializeReader;
 use Ggs\JsonApiEngine\Executor\Select\EntityScanReader;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\JoinNode;
 use Ggs\JsonApiEngine\Plan\Select\ResourceNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
@@ -43,7 +44,9 @@ final class SerializeReaderTest extends TestCase
     {
         $tree = (new QueryParser())->parse(
             resource: CertificateResource::class,
-            query: ['include' => 'provider,detail,delivery,domains.logs'],
+            query_request: new QueryRequest(
+                include: 'provider,detail,delivery,domains.logs',
+            ),
         );
         $owners = [];
         self::collect(node: (new SelectPlanner())->plan(tree: $tree)['sql'], owners: $owners);

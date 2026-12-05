@@ -59,6 +59,7 @@ use Ggs\JsonApiEngine\Model\SelectForeignDataInterface;
 use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\JoinNode;
@@ -701,7 +702,12 @@ function select(PDO $pdo, string $title, string $resource, string $url, array $a
     parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
     echo "\n######## {$title}\nGET {$url}", $arguments === [] ? '' : '   arguments: ' . compactJson($arguments), "\n\n";
 
-    $tree = new QueryParser()->parse(resource: $resource, query: $query);
+    $tree = new QueryParser()->parse(resource: $resource, query_request: new QueryRequest(
+        include: $query['include'] ?? null,
+        fields: $query['fields'] ?? [],
+        filter: $query['filter'] ?? [],
+        sort: $query['sort'] ?? null,
+    ));
     $plan = new SelectPlanner()->plan(tree: $tree)['sql'];
     echo "#### plan\n", SelectPlanPrinter::getTree(node: $plan), "\n#### queries\n", queries(node: $plan), "\n";
 

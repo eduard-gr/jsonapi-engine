@@ -8,6 +8,7 @@ use Ggs\JsonApiEngine\Document\DateTimeFormat;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AccountLogResource;
 use PDO;
@@ -52,7 +53,7 @@ final class DateTimeFormatTest extends TestCase
         $pdo = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $pdo->exec('create table accounts (id integer primary key, login text not null, deleted_at text)');
         $pdo->exec("insert into accounts (id, login, deleted_at) values (1, 'anna', null), (3, 'clara', '2026-12-01 10:00:00.25+02')");
-        $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: AccountLogResource::class, query: []))['sql'];
+        $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: AccountLogResource::class, query_request: new QueryRequest()))['sql'];
         $container = new ArrayContainer(
             services: [new AccountLogResource()],
         );

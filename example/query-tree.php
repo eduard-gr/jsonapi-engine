@@ -17,6 +17,7 @@ declare(strict_types=1);
 use Ggs\JsonApiEngine\Example\Resource\CertificateResource;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
 use Ggs\JsonApiEngine\AbstractResource;
 
@@ -76,7 +77,12 @@ parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
 
 echo "GET {$url}\n\n";
 try {
-    $tree = (new QueryParser())->parse(route((string) parse_url($url, PHP_URL_PATH)), $query);
+    $tree = (new QueryParser())->parse(resource: route((string) parse_url($url, PHP_URL_PATH)), query_request: new QueryRequest(
+        include: $query['include'] ?? null,
+        fields: $query['fields'] ?? [],
+        filter: $query['filter'] ?? [],
+        sort: $query['sort'] ?? null,
+    ));
 } catch (InvalidQueryException $exception) {
     echo "400 Bad Request: {$exception->getMessage()}\n";
     exit(1);

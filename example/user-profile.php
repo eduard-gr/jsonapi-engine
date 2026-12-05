@@ -53,6 +53,7 @@ use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
@@ -432,7 +433,13 @@ function select(PDO $pdo, string $title, string $resource, string $url, array $q
     parse_str((string) parse_url($url, PHP_URL_QUERY), $client_query);
     echo "\n######## {$title}\nGET {$url}\n\n";
 
-    $tree = new QueryParser()->parse(resource: $resource, query: array_replace_recursive($client_query, $query));
+    $query = array_replace_recursive($client_query, $query);
+    $tree = new QueryParser()->parse(resource: $resource, query_request: new QueryRequest(
+        include: $query['include'] ?? null,
+        fields: $query['fields'] ?? [],
+        filter: $query['filter'] ?? [],
+        sort: $query['sort'] ?? null,
+    ));
     $plan = new SelectPlanner()->plan(tree: $tree)['sql'];
     echo "#### plan\n", SelectPlanPrinter::getTree(node: $plan), "\n#### queries\n", queries(node: $plan), "\n";
 

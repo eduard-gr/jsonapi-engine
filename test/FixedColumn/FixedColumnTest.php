@@ -11,6 +11,7 @@ use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\MetadataInterface;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
@@ -83,14 +84,14 @@ final class FixedColumnTest extends TestCase
 
     public function testFixedColumnLimitsRowsOfRootResource(): void
     {
-        $plan = self::getPlan(resource: MapResource::class, query: []);
+        $plan = self::getPlan(resource: MapResource::class, query_request: new QueryRequest());
         self::assertInstanceOf(EntityScanNode::class, $plan);
         self::assertStringContainsString(
             'from ( select * from components where component_id = 70 ) as t0',
             (string) preg_replace('/\s+/', ' ', $plan->select->dispatch(new SqlBuilderWalker())),
         );
 
-        $document = $this->getDocument(resource: MapResource::class, query: []);
+        $document = $this->getDocument(resource: MapResource::class, query_request: new QueryRequest());
         self::assertSame(
             [['id' => '1', 'type' => 'map', 'attributes' => ['data' => 'map-1', 'kind' => 70]]],
             $document['data'],
@@ -99,7 +100,9 @@ final class FixedColumnTest extends TestCase
 
     public function testFixedColumnWorksInsideJoin(): void
     {
-        $document = $this->getDocument(resource: ProfileResource::class, query: ['include' => 'map,tracking']);
+        $document = $this->getDocument(resource: ProfileResource::class, query_request: new QueryRequest(
+            include: 'map,tracking',
+        ));
 
         // Три компонента в одной таблице не размножают профили: условие стоит в JOIN, а не в WHERE
         self::assertSame(['1', '2'], array_column($document['data'], 'id'));
@@ -215,26 +218,24 @@ final class FixedColumnTest extends TestCase
 
     /**
      * @param class-string<AbstractResource> $resource
-     * @param array<string, mixed>   $query
      */
-    private static function getPlan(string $resource, array $query): mixed
+    private static function getPlan(string $resource, QueryRequest $query_request): mixed
     {
-        return new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: $resource, query: $query))['sql'];
+        return new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: $resource, query_request: $query_request))['sql'];
     }
 
     /**
      * @param class-string<AbstractResource> $resource
-     * @param array<string, mixed>   $query
      * @return array{data: list<array<string, mixed>>, included?: list<array<string, mixed>>}
      */
-    private function getDocument(string $resource, array $query): array
+    private function getDocument(string $resource, QueryRequest $query_request): array
     {
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
             container: self::getContainer(),
         );
 
-        return json_decode((string) json_encode($builder->getDocument(plan: self::getPlan(resource: $resource, query: $query))), true);
+        return json_decode((string) json_encode($builder->getDocument(plan: self::getPlan(resource: $resource, query_request: $query_request))), true);
     }
 
     /**

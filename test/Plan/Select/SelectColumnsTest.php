@@ -11,6 +11,7 @@ use Ggs\JsonApiEngine\Example\Resource\DomainResource;
 use Ggs\JsonApiEngine\Example\Resource\LogResource;
 use Ggs\JsonApiEngine\Example\Resource\ProviderResource;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\JoinNode;
 use Ggs\JsonApiEngine\Plan\Select\ResourceNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
@@ -30,7 +31,9 @@ final class SelectColumnsTest extends TestCase
 {
     public function testExampleQueries(): void
     {
-        $owners = self::getOwners(query: ['include' => 'provider,detail,delivery,domains.logs']);
+        $owners = self::getOwners(query_request: new QueryRequest(
+            include: 'provider,detail,delivery,domains.logs',
+        ));
 
         self::assertSame([CertificateResource::class, ProviderResource::class, DomainResource::class, LogResource::class], array_keys($owners));
 
@@ -118,10 +121,10 @@ final class SelectColumnsTest extends TestCase
 
     public function testOnlyRequestedFieldsAndKeys(): void
     {
-        $owners = self::getOwners(query: [
-            'include' => 'delivery',
-            'fields' => ['certificate' => 'code', 'delivery' => 'is_sent'],
-        ]);
+        $owners = self::getOwners(query_request: new QueryRequest(
+            include: 'delivery',
+            fields: ['certificate' => 'code', 'delivery' => 'is_sent'],
+        ));
 
         // detail не подключён — его LEFT JOIN нет; ключ certificate_id delivery нужен для ON
         self::assertSame(
@@ -184,12 +187,11 @@ final class SelectColumnsTest extends TestCase
     /**
      * Владельцы запросов плана после шага sql по классу ресурса-владельца.
      *
-     * @param array<string, mixed> $query
      * @return array<class-string, EntityScanNode>
      */
-    private static function getOwners(array $query): array
+    private static function getOwners(QueryRequest $query_request): array
     {
-        $tree = (new QueryParser())->parse(resource: CertificateResource::class, query: $query);
+        $tree = (new QueryParser())->parse(resource: CertificateResource::class, query_request: $query_request);
         $owners = [];
         self::collect(node: (new SelectPlanner())->plan(tree: $tree)['sql'], owners: $owners);
 

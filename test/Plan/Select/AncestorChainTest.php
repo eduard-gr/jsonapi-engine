@@ -22,6 +22,7 @@ use Ggs\JsonApiEngine\Plan\Select\EntityScanNodeDraft;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use PHPUnit\Framework\TestCase;
 use sad_spirit\pg_builder\SqlBuilderWalker;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 
 require_once __DIR__ . '/../../../example/db/connection.php';
 
@@ -33,18 +34,22 @@ require_once __DIR__ . '/../../../example/db/connection.php';
  */
 final class AncestorChainTest extends TestCase
 {
-    private const array QUERY = [
-        'include' => 'provider,delivery,domains.logs',
-        'filter' => ['status' => 'ACTIVE', 'delivery.is_sent' => 'true'],
-    ];
+    /** `GET /certificates?include=provider,delivery,domains.logs&filter[status]=ACTIVE&filter[delivery.is_sent]=true` */
+    private static function getQuery(): QueryRequest
+    {
+        return new QueryRequest(
+            include: 'provider,delivery,domains.logs',
+            filter: ['status' => 'ACTIVE', 'delivery.is_sent' => 'true'],
+        );
+    }
 
-    /** условие сертификатов запроса QUERY, записанное руками */
+    /** условие сертификатов запроса getQuery(), записанное руками */
     private const string CERTIFICATES = "select c.id from certificates c left join certificate_delivery_meta d on c.id = d.certificate_id"
         . " where c.status = 'ACTIVE' and (d.certificate_id is null or d.is_sent = 1)";
 
     public function testChildQueriesRepeatParentConditions(): void
     {
-        $owners = self::getOwners(query: self::QUERY);
+        $owners = self::getOwners(query_request: self::getQuery());
         $certificates = 'select t0.id as id from certificates as t0'
             . ' left join certificate_delivery_meta as t1 on t0.id = t1.certificate_id'
             . ' where t0.status = :%1$s_t0_status_0 and ( t1.certificate_id is null or t1.is_sent = :%1$s_t1_is_sent_1 )';
@@ -81,7 +86,9 @@ final class AncestorChainTest extends TestCase
      */
     public function testChildQueriesKeepAncestorsWithoutFilters(): void
     {
-        $owners = self::getOwners(query: ['include' => 'detail,delivery,domains.logs']);
+        $owners = self::getOwners(query_request: new QueryRequest(
+            include: 'detail,delivery,domains.logs',
+        ));
         $certificates = 'select t0.id as id from certificates as t0'
             . ' left join certificate_details as t1 on t0.id = t1.certificate_id'
             . ' left join certificate_delivery_meta as t2 on t0.id = t2.certificate_id';
@@ -112,7 +119,7 @@ final class AncestorChainTest extends TestCase
 
     public function testChildQueriesReturnOnlyChildrenOfParents(): void
     {
-        $owners = self::getOwners(query: self::QUERY);
+        $owners = self::getOwners(query_request: self::getQuery());
         $pdo = getPDO();
 
         $domains = $pdo->query('select id from domains where certificate_id in (' . self::CERTIFICATES . ') order by id')
@@ -136,7 +143,7 @@ final class AncestorChainTest extends TestCase
     public function testDocumentWithFilterHasOnlyChildrenOfData(): void
     {
         $document = json_decode(
-            json_encode((new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->get(query: self::QUERY), \JSON_THROW_ON_ERROR),
+            json_encode((new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->get(query_request: self::getQuery()), \JSON_THROW_ON_ERROR),
             true,
             flags: \JSON_THROW_ON_ERROR,
         );
@@ -208,13 +215,12 @@ final class AncestorChainTest extends TestCase
     /**
      * Владельцы запросов плана после шага sql по классу ресурса-владельца.
      *
-     * @param array<string, mixed> $query
      * @return array<string, EntityScanNode>
      */
-    private static function getOwners(array $query): array
+    private static function getOwners(QueryRequest $query_request): array
     {
         $owners = [];
-        self::collect(node: (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->plan(query: $query), owners: $owners);
+        self::collect(node: (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->plan(query_request: $query_request), owners: $owners);
 
         return $owners;
     }

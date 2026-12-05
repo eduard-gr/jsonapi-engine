@@ -21,6 +21,7 @@ use Ggs\JsonApiEngine\Example\Container\ExampleResources;
 use Ggs\JsonApiEngine\Example\Controller\CertificatesController;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -42,11 +43,17 @@ if ($path !== '/certificates') {
 
 $controller = new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll()));
 try {
+    $query_request = new QueryRequest(
+        include: $query['include'] ?? null,
+        fields: $query['fields'] ?? [],
+        filter: $query['filter'] ?? [],
+        sort: $query['sort'] ?? null,
+    );
     if ($document) {
-        echo json_encode($controller->get(query: $query), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
+        echo json_encode($controller->get(query_request: $query_request), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
         exit(0);
     }
-    $plan = $controller->plan(query: $query);
+    $plan = $controller->plan(query_request: $query_request);
 } catch (InvalidQueryException $exception) {
     fwrite(STDERR, "400 Bad Request: {$exception->getMessage()}\n");
     exit(1);

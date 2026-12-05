@@ -10,6 +10,7 @@ use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
@@ -168,7 +169,9 @@ final class CompositeKeyTest extends TestCase
     private function getAccount(int $id): array
     {
         $plan = new SelectPlanner()->plan(
-            tree: new QueryParser()->parse(resource: AccountProfileResource::class, query: ['include' => 'map-component']),
+            tree: new QueryParser()->parse(resource: AccountProfileResource::class, query_request: new QueryRequest(
+                include: 'map-component',
+            )),
             id: $id,
         )['sql'];
         $builder = new ReaderBuilder(

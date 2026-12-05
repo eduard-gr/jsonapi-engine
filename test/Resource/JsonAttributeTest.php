@@ -10,6 +10,7 @@ use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\MetadataInterface;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
+use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
@@ -164,7 +165,7 @@ final class JsonAttributeTest extends TestCase
             pdo: $this->pdo,
             container: self::getContainer(),
         );
-        $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: ComponentResource::class, query: []))['sql'];
+        $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: ComponentResource::class, query_request: new QueryRequest()))['sql'];
 
         // Без assoc: иначе пустой объект и пустой список после разбора не различить
         return ['data' => json_decode((string) json_encode($builder->getDocument(plan: $plan)), false)->data];
