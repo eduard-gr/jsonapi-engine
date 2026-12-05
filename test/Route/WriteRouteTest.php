@@ -12,6 +12,7 @@ use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\EntityRouteParentWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
+use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Write\EntityRouteParentNode;
@@ -32,8 +33,8 @@ require_once __DIR__ . '/../../example/db/connection.php';
 
 /**
  * Маршрут при записи: тот же путь (`Route\RoutePath`), что у чтения, получает `WritePlanner::plan()` с `route`.
- * Путь из нескольких предков проверяется одним запросом до первой записи; id самого ресурса из пути сверяется с id
- * корневой операции при планировании.
+ * Путь из нескольких предков проверяется одним запросом до первой записи; id самого ресурса парсер берёт из того же
+ * пути (`update()`, `delete()`), поэтому id операции и id адреса разойтись не могут.
  *
  * Датчик 5 с калибровкой 50, датчик 6 без калибровок — SQLite в памяти; сертификат 1 с доменами 1–3 — база примера
  * (транзакция с откатом).
@@ -139,14 +140,12 @@ final class WriteRouteTest extends TestCase
         );
     }
 
-    public function testResourceIdOfTheRouteIsComparedWithTheOperation(): void
+    public function testOneRouteServesParserAndPlanner(): void
     {
         $this->expectErrorLog();
         $pdo = getPDO();
         $pdo->beginTransaction();
         try {
-            // DELETE /certificates/1/domains/2: тот же путь, что у чтения, — с id самого ресурса
-            $roots = [new WriteDocumentParser()->delete(resource: DomainResource::class, id: '2')];
             $builder = new WriterBuilder(
                 pdo: $pdo,
                 lock: false,
@@ -155,39 +154,62 @@ final class WriteRouteTest extends TestCase
                 ),
             );
 
-            // id из адреса разошёлся с id операции — ошибка вызывающего кода, при планировании
+            // DELETE /certificates/2/domains/2: домен 2 принадлежит сертификату 1 — по этому адресу его нет
+            $route = self::getDomainRoute(certificate_id: 2, domain_id: 2);
+            $roots = [new WriteDocumentParser()->delete(route: $route)];
             try {
-                self::getDomainPlan(roots: $roots, certificate_id: 1, domain_id: 3);
-                self::fail('LogicException expected');
-            } catch (LogicException $exception) {
-                self::assertStringContainsString('Route path names the resource 3', $exception->getMessage());
-            }
-
-            // Домен 2 под сертификатом 2 не найден: принадлежность проверяет колонка связи в WHERE
-            try {
-                $builder->getRoot(plan: self::getDomainPlan(roots: $roots, certificate_id: 2, domain_id: 2), data: $roots)->execute();
+                $builder->getRoot(plan: new WritePlanner()->plan(resource: DomainResource::class, roots: $roots, route: $route), data: $roots)->execute();
                 self::fail('WriteNotFoundException expected');
             } catch (WriteNotFoundException $exception) {
                 self::assertSame(['type' => 'domain', 'id' => '2'], $exception->toError()['meta']);
             }
 
-            $builder->getRoot(plan: self::getDomainPlan(roots: $roots, certificate_id: 1, domain_id: 2), data: $roots)->execute();
+            // DELETE /certificates/1/domains/2: id ресурса парсер взял из пути, предка — планировщик
+            $route = self::getDomainRoute(certificate_id: 1, domain_id: 2);
+            $roots = [new WriteDocumentParser()->delete(route: $route)];
+            self::assertSame(2, $roots[0]->identity->id);
+            $builder->getRoot(plan: new WritePlanner()->plan(resource: DomainResource::class, roots: $roots, route: $route), data: $roots)->execute();
             self::assertSame([1, 3], $pdo->query('select id from domains where certificate_id = 1 order by id')->fetchAll(PDO::FETCH_COLUMN));
         } finally {
             $pdo->rollBack();
         }
     }
 
-    public function testPathToTheResourceDoesNotFitInsert(): void
+    public function testUpdateTakesTheIdFromTheRoute(): void
     {
-        $roots = new WriteDocumentParser()->insert(
-            resource: DomainResource::class,
-            document: ['data' => ['type' => 'domain', 'attributes' => ['domain_name' => 'r.test']]],
+        $route = self::getDomainRoute(certificate_id: 1, domain_id: 2);
+        $operation = new WriteDocumentParser()->update(
+            document: ['data' => ['type' => 'domain', 'id' => '2', 'attributes' => ['is_primary' => true]]],
+            route: $route,
         );
+        self::assertSame(DomainResource::class, $operation->resource);
+        self::assertSame(2, $operation->identity->id);
 
+        // id документа обязан совпасть с адресом
+        try {
+            new WriteDocumentParser()->update(
+                document: ['data' => ['type' => 'domain', 'id' => '3', 'attributes' => ['is_primary' => true]]],
+                route: $route,
+            );
+            self::fail('InvalidDocumentException expected');
+        } catch (InvalidDocumentException $exception) {
+            self::assertSame('409', $exception->toError()['status']);
+        }
+    }
+
+    public function testPathToCollectionNamesNoResourceToChange(): void
+    {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('every root operation must update or delete this resource');
-        self::getDomainPlan(roots: $roots, certificate_id: 1, domain_id: 2);
+        $this->expectExceptionMessage('names no resource to update or delete');
+        new WriteDocumentParser()->delete(
+            route: RoutePath::ofCollection(
+                segments: [
+                    new RouteSegment(
+                        resource: DomainResource::class,
+                    ),
+                ],
+            ),
+        );
     }
 
     /**
@@ -239,27 +261,21 @@ final class WriteRouteTest extends TestCase
     }
 
     /**
-     * План записи по адресу `/certificates/{certificate_id}/domains/{domain_id}`.
-     *
-     * @param list<WriteOperation> $roots
+     * Путь `/certificates/{certificate_id}/domains/{domain_id}`.
      */
-    private static function getDomainPlan(array $roots, int $certificate_id, int $domain_id): WriteRootNode
+    private static function getDomainRoute(int $certificate_id, int $domain_id): RoutePath
     {
-        return new WritePlanner()->plan(
-            resource: DomainResource::class,
-            roots: $roots,
-            route: RoutePath::ofResource(
-                segments: [
-                    new RouteSegment(
-                        resource: CertificateResource::class,
-                        id: $certificate_id,
-                    ),
-                    new RouteSegment(
-                        resource: DomainResource::class,
-                        id: $domain_id,
-                    ),
-                ],
-            ),
+        return RoutePath::ofResource(
+            segments: [
+                new RouteSegment(
+                    resource: CertificateResource::class,
+                    id: $certificate_id,
+                ),
+                new RouteSegment(
+                    resource: DomainResource::class,
+                    id: $domain_id,
+                ),
+            ],
         );
     }
 }

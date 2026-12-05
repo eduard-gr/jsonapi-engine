@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Parser\Write;
 
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
-use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\AttributeObjectBuilder;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
@@ -14,6 +13,9 @@ use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
+use LogicException;
 
 /**
  * Один парсер для POST, PATCH и DELETE: документ → дерево операций (`WriteOperation`). POST — частный случай PATCH:
@@ -26,7 +28,8 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  * JSON:API; хоть одна пометка — частичное изменение. Связь to-one по владению — без `meta.op`, по форме: `{lid}` +
  * included — замена, `{id}` + included — изменение, `{id}` — проверка, `null` — удаление текущего.
  *
- * Поток: документ + класс ресурса точки входа (+ id из маршрута у PATCH) → корни дерева операций. Ресурс с данными —
+ * Поток: документ + класс ресурса точки входа (у PATCH и DELETE — путь маршрута к ресурсу, `Route\RoutePath`) →
+ * корни дерева операций. Ресурс с данными —
  * `InsertOperation` или `UpdateOperation` (атрибуты, связи по внешнему ключу `references`, связи по владению
  * `relationships`); идентификатор без ресурса — `KeepOperation` или `DeleteOperation`; связь по владению —
  * `RelationshipOperation` (to-one — тот же список из одной операции или пустой), дети уже в порядке выполнения
@@ -38,12 +41,13 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  *    `AbstractResource::getMethods()`, иначе 403): `type` — ресурс точки входа (иначе 409), `id` нет (клиентский id не поддерживается — 403), `lid` не
  *    обязателен; возвращает список корней. Ответ: один ресурс — `201` + `Location` + `{data: {type, id}}`; список —
  *    `201` без `Location`, `data` — идентификаторы в порядке запроса. Вложенный маршрут
- *    (`POST /certificates/1/domains`) — не дело парсера: родитель — `EntityRouteParentNode` плана, id — у исполнителя
- *    (`EntityRouteParentWriter`);
- *  - `update()` — PATCH: `data` — один ресурс, `type` и `id` совпадают с маршрутом (иначе 409); `UpdateOperation`;
- *    id маршрута не в канонической записи — `ResourceNotFoundException`;
- *  - `delete()` — DELETE: документа нет, корень — `DeleteOperation`, у ресурса разрешён метод `DELETE` (иначе 403); ответ `204`,
- *    ресурса нет — 404 при выполнении (`WriteNotFoundException`), id не в канонической записи — `ResourceNotFoundException`.
+ *    (`POST /certificates/1/domains`) — не дело парсера: родителя из пути маршрута берёт планировщик
+ *    (`EntityRouteParentNode`), проверяет исполнитель (`EntityRouteParentWriter`);
+ *  - `update()` — PATCH: ресурс и его id — последнее звено пути маршрута (`Route\RoutePath`); `data` — один ресурс,
+ *    `type` и `id` совпадают с адресом (иначе 409); `UpdateOperation`;
+ *  - `delete()` — DELETE: ресурс и его id — последнее звено пути маршрута; документа нет, корень —
+ *    `DeleteOperation`, у ресурса разрешён метод `DELETE` (иначе 403); ответ `204`, ресурса нет — 404 при
+ *    выполнении (`WriteNotFoundException`).
  *
  * Проверяет весь документ до первого запроса: сам документ — объект (тело `"text"`, `2`, `null` — 400 с указателем
  * `""` на корень, вызывающий передаёт результат `json_decode()` как есть); форма `attributes`/`relationships` (объекты), атрибут известен,
@@ -60,11 +64,12 @@ use Ggs\JsonApiEngine\Resource\UpdateInterface;
  * существующие ресурсы (`{type, id}`). Перенос существующего ребёнка к другому родителю не поддерживается.
  *
  * Строгость, которая защищает данные (враждебные запросы 2026-11-28):
- *  - любой id — в канонической записи (`isCanonicalId()`): строка цифр без ведущих нулей, не больше
+ *  - любой id — в канонической записи (`RouteSegment::isCanonicalId()`): строка цифр без ведущих нулей, не больше
  *    `PHP_INT_MAX`. Дальше id становится целым, и без проверки `" 1"`, `"1.0"`, `"1 OR 1=1"`, `"01"` адресовали бы
  *    ресурс 1, а число длиннее 64 бит — ресурс с id `PHP_INT_MAX`; `"1"` и `"001"` в одном документе были бы
- *    разными ключами одного ресурса, и проверка повторов обходилась бы. id корня PATCH и DELETE (из маршрута) —
- *    `ResourceNotFoundException` (404), id в документе (идентификатор связи, цель внешнего ключа) — 400;
+ *    разными ключами одного ресурса, и проверка повторов обходилась бы. id в документе (идентификатор связи, цель
+ *    внешнего ключа) — 400; id из адреса проверяет тем же правилом `RouteSegment::ofAddress()` — там это
+ *    `ResourceNotFoundException` (404), до парсера;
  *  - `lid` — непустая строка (400) везде, где он назван: у корня, в `included`, в идентификаторе связи; список
  *    или объект на его месте в ключ не превратить;
  *  - пометка элемента связи (`getMarker()`): `meta` — объект, `op` — `add`, `update` или `remove`; кривая пометка
@@ -170,25 +175,19 @@ final class WriteDocumentParser
     }
 
     /**
-     * DELETE `/certificates/{id}`: тела нет (документ JSON:API у DELETE не передаётся) — только проверка метода и
-     * корень `DeleteOperation`. У ресурса нет `DELETE` в `getMethods()` — 403 без указателя (документа нет); id не в
-     * канонической записи (`isCanonicalId()`) — `ResourceNotFoundException` (такого ресурса быть не может). Что удаляется вместе с ресурсом, решает база
-     * (каскад, см. `DeleteEntityWriter`); `getMethods()` потомков не проверяется.
+     * DELETE `/certificates/1`: тела нет (документ JSON:API у DELETE не передаётся) — только проверка метода и
+     * корень `DeleteOperation`. Ресурс и его id — последнее звено пути маршрута. У ресурса нет `DELETE` в
+     * `getMethods()` — 403 без указателя (документа нет). Что удаляется вместе с ресурсом, решает база (каскад, см.
+     * `DeleteEntityWriter`); `getMethods()` потомков не проверяется.
      *
-     * @param class-string<AbstractResource> $resource ресурс точки входа
-     * @param string                 $id       id из маршрута
+     * @param RoutePath $route путь к ресурсу (`RoutePath::ofResource()`); тот же объект получает планировщик
      * @throws InvalidDocumentException
-     * @throws ResourceNotFoundException
+     * @throws LogicException если путь ведёт к коллекции
      */
-    public function delete(string $resource, string $id): DeleteOperation
+    public function delete(RoutePath $route): DeleteOperation
     {
-        if (!self::isCanonicalId(id: $id)) {
-            throw new ResourceNotFoundException(
-                type: $resource::getType(),
-                parameter: 'id',
-                value: $id,
-            );
-        }
+        $resource = $route->getResource();
+        $id = self::getRouteId(route: $route);
         if (!$resource::isMethodAllowed(AbstractResource::DELETE)) {
             throw new InvalidDocumentException(
                 status: '403',
@@ -200,33 +199,27 @@ final class WriteDocumentParser
         return new DeleteOperation(
             resource: $resource,
             identity: new PersistentIdentity(
-                id: (int) $id,
+                id: $id,
             ),
         );
     }
 
     /**
-     * PATCH: `data` — один существующий ресурс точки входа; `type` и `id` совпадают с маршрутом (409). id маршрута не
-     * в канонической записи (`isCanonicalId()`) — `ResourceNotFoundException` (такого ресурса быть не может), как у
-     * `delete()`.
+     * PATCH: `data` — один существующий ресурс точки входа; `type` и `id` совпадают с маршрутом (409). Ресурс и его id
+     * — последнее звено пути маршрута: отдельно парсеру они не передаются, поэтому id операции и id пути разойтись не
+     * могут.
      *
-     * @param mixed                  $document тело запроса после `json_decode(…, true)`; не объект — 400
-     * @param class-string<AbstractResource> $resource ресурс точки входа (`PATCH /certificates/{id}` → CertificateResource)
-     * @param string                 $id       id из маршрута
+     * @param mixed     $document тело запроса после `json_decode(…, true)`; не объект — 400
+     * @param RoutePath $route    путь к ресурсу (`RoutePath::ofResource()`; `PATCH /certificates/1` → сертификат 1);
+     *                            тот же объект получает планировщик
      * @throws InvalidDocumentException
-     * @throws ResourceNotFoundException
+     * @throws LogicException если путь ведёт к коллекции
      */
-    public function update(mixed $document, string $resource, string $id): UpdateOperation
+    public function update(mixed $document, RoutePath $route): UpdateOperation
     {
         self::checkDocument(document: $document);
-        // id из маршрута дальше становится целым: без проверки `" 1"`, `"1.0"`, `"1 OR 1=1"` и `"01"` адресовали бы ресурс 1
-        if (!self::isCanonicalId(id: $id)) {
-            throw new ResourceNotFoundException(
-                type: $resource::getType(),
-                parameter: 'id',
-                value: $id,
-            );
-        }
+        $resource = $route->getResource();
+        $id = (string) self::getRouteId(route: $route);
         $data = $document['data'] ?? null;
         if (!is_array($data) || $data === [] || array_is_list($data)) {
             throw new InvalidDocumentException(
@@ -249,6 +242,17 @@ final class WriteDocumentParser
         $this->checkUsed();
 
         return $root;
+    }
+
+    /**
+     * id ресурса из пути: изменить и удалить можно только ресурс, названный в адресе.
+     *
+     * @throws LogicException если путь ведёт к коллекции
+     */
+    private static function getRouteId(RoutePath $route): int
+    {
+        return $route->getId()
+            ?? throw new LogicException("Route path to the collection of {$route->getResource()} names no resource to update or delete");
     }
 
     /**
@@ -655,7 +659,7 @@ final class WriteDocumentParser
             );
         }
         $id = $value['id'] ?? null;
-        if (isset($value['lid']) || !is_string($id) || !self::isCanonicalId(id: $id)) {
+        if (isset($value['lid']) || !is_string($id) || !RouteSegment::isCanonicalId(id: $id)) {
             throw new InvalidDocumentException(
                 status: '400',
                 pointer: "{$pointer}/data",
@@ -1036,7 +1040,7 @@ final class WriteDocumentParser
     /**
      * Ключ ресурса в документе (`type:id:…` или `type:lid:…`) — по нему ищутся повторы и ресурсы `included`. Ключ
      * сравнивается как строка, поэтому у одного ресурса запись должна быть одна: `id` — каноническая
-     * (`isCanonicalId()`), `lid` — непустая строка (список или объект в ключ не превратить).
+     * (`RouteSegment::isCanonicalId()`), `lid` — непустая строка (список или объект в ключ не превратить).
      *
      * @throws InvalidDocumentException
      */
@@ -1050,7 +1054,7 @@ final class WriteDocumentParser
             );
         }
         if (isset($item['id'])) {
-            if (!is_string($item['id']) || !self::isCanonicalId(id: $item['id'])) {
+            if (!is_string($item['id']) || !RouteSegment::isCanonicalId(id: $item['id'])) {
                 throw new InvalidDocumentException(
                     status: '400',
                     pointer: "{$pointer}/id",
@@ -1069,16 +1073,5 @@ final class WriteDocumentParser
         }
 
         return "{$item['type']}:lid:{$item['lid']}";
-    }
-
-    /**
-     * id в канонической записи: строка цифр без ведущих нулей, не больше `PHP_INT_MAX`. Дальше id становится целым,
-     * и без этого у одной строки базы было бы много записей: `"1"` и `"001"` — разные ключи документа, но один
-     * ресурс (проверка повторов обходится), а число длиннее 64 бит при приведении становится `PHP_INT_MAX` и
-     * адресует ресурс с этим id.
-     */
-    private static function isCanonicalId(string $id): bool
-    {
-        return ctype_digit($id) && (string) (int) $id === $id;
     }
 }

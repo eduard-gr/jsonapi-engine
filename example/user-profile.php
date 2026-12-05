@@ -75,6 +75,8 @@ use function Ggs\JsonApiEngine\Example\SourceDocument\executionTree;
 use function Ggs\JsonApiEngine\Example\SourceDocument\json;
 use function Ggs\JsonApiEngine\Example\SourceDocument\queries;
 use function Ggs\JsonApiEngine\Example\SourceDocument\stateChanges;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 // Функции печати из примера чужих источников; его сценарии при подключении не запускаются
 require __DIR__ . '/source-document.php';
@@ -604,8 +606,7 @@ write(
                 ],
                 'included' => [['type' => 'user-map', 'id' => '2', 'attributes' => ['map' => 'osm']]],
             ],
-            resource: UserProfileResource::class,
-            id: '2',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: UserProfileResource::class, id: '2')]),
         ),
     ],
 );
@@ -626,8 +627,7 @@ write(
                 ],
                 'included' => [['type' => 'user-tracking', 'id' => '2', 'attributes' => ['marker_tail' => false]]],
             ],
-            resource: UserProfileResource::class,
-            id: '2',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: UserProfileResource::class, id: '2')]),
         ),
     ],
 );
@@ -647,8 +647,7 @@ write(
                 ],
                 'included' => [['type' => 'user-map', 'id' => '3', 'attributes' => ['map' => 'osm']]],
             ],
-            resource: UserProfileResource::class,
-            id: '3',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: UserProfileResource::class, id: '3')]),
         ),
     ],
 );
@@ -657,7 +656,7 @@ write(
 write(
     pdo: $pdo,
     title: '8. DELETE /user-profiles/1',
-    roots: [new WriteDocumentParser()->delete(resource: UserProfileResource::class, id: '1')],
+    roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: UserProfileResource::class, id: '1')]))],
 );
 
 // 9. Удаление компонента в PATCH (`null`) — «полная замена связи»: `EntityReplaceWriter` удаляет строку с условием
@@ -674,8 +673,7 @@ write(
                     'relationships' => ['tracking' => ['data' => null]],
                 ],
             ],
-            resource: UserProfileResource::class,
-            id: '2',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: UserProfileResource::class, id: '2')]),
         ),
     ],
 );
@@ -686,8 +684,7 @@ echo "\n######## 10. PATCH /user-profiles/2: read-only attribute\n\n";
 try {
     new WriteDocumentParser()->update(
         document: ['data' => ['type' => 'user-profile', 'id' => '2', 'attributes' => ['id' => 5]]],
-        resource: UserProfileResource::class,
-        id: '2',
+        route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: UserProfileResource::class, id: '2')]),
     );
 } catch (InvalidDocumentException $exception) {
     echo "#### response\n", json(['errors' => [$exception->toError()]]), "\n";

@@ -26,6 +26,8 @@ use LogicException;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require_once __DIR__ . '/Fixture/JsonInvalidDescriptions.php';
 
@@ -86,8 +88,7 @@ final class JsonAttributeTest extends TestCase
     {
         $this->expectErrorLog();
         $update = new WriteDocumentParser()->update(
-            resource: ComponentResource::class,
-            id: '70',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ComponentResource::class, id: '70')]),
             document: ['data' => ['type' => 'component', 'id' => '70', 'attributes' => [
                 'settings' => ['map' => 'google', 'title' => 'Карта/1'],
             ]]],
@@ -104,8 +105,7 @@ final class JsonAttributeTest extends TestCase
 
         // null — NULL колонки, а не JSON null
         $this->execute(roots: [new WriteDocumentParser()->update(
-            resource: ComponentResource::class,
-            id: '70',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ComponentResource::class, id: '70')]),
             document: ['data' => ['type' => 'component', 'id' => '70', 'attributes' => ['settings' => null]]],
         )]);
         self::assertNull($this->getData(id: 70));
@@ -122,8 +122,7 @@ final class JsonAttributeTest extends TestCase
     {
         $this->expectException(InvalidDocumentException::class);
         new WriteDocumentParser()->update(
-            resource: ComponentResource::class,
-            id: '70',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ComponentResource::class, id: '70')]),
             document: ['data' => ['type' => 'component', 'id' => '70', 'attributes' => ['name' => ['first' => 'map']]]],
         );
     }

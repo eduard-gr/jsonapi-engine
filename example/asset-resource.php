@@ -76,6 +76,8 @@ use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 use PDO;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -546,7 +548,7 @@ $document = [
 ];
 echo "\nPATCH /assets/1\n", json_encode($document, JSON_UNESCAPED_SLASHES), "\n";
 
-$roots = [new WriteDocumentParser()->update(document: $document, resource: AssetResource::class, id: '1')];
+$roots = [new WriteDocumentParser()->update(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AssetResource::class, id: '1')]))];
 $plan = new WritePlanner()->plan(resource: AssetResource::class, roots: $roots);
 $writer = new WriterBuilder(pdo: $pdo, lock: false, container: $container)->getRoot(plan: $plan, data: $roots);
 

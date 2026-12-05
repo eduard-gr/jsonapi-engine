@@ -24,6 +24,8 @@ use LogicException;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require_once __DIR__ . '/Fixture/InvalidValueClasses.php';
 
@@ -182,8 +184,7 @@ final class ValueClassTest extends TestCase
         // Плохое значение не доходит до базы: отказ при разборе
         try {
             new WriteDocumentParser()->update(
-                resource: EngineVehicleResource::class,
-                id: '1',
+                route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: EngineVehicleResource::class, id: '1')]),
                 document: ['data' => ['type' => 'engine-vehicle', 'id' => '1', 'attributes' => ['vin' => 'short']]],
             );
             self::fail('InvalidDocumentException expected');
@@ -232,8 +233,7 @@ final class ValueClassTest extends TestCase
     private static function getAttributes(string $resource, string $type, array $attributes): AttributeValues
     {
         return new WriteDocumentParser()->update(
-            resource: $resource,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: $resource, id: '1')]),
             document: ['data' => ['type' => $type, 'id' => '1', 'attributes' => $attributes]],
         )->attributes;
     }

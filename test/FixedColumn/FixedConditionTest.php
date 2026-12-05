@@ -30,6 +30,8 @@ use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\RevokedAccountsEntity;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use sad_spirit\pg_builder\SqlBuilderWalker;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Условие «колонка пуста» двумя способами. Постоянная колонка с условием вместо значения (`value: IS_NULL` /
@@ -129,8 +131,7 @@ final class FixedConditionTest extends TestCase
     {
         $this->expectErrorLog();
         $update = new WriteDocumentParser()->update(
-            resource: AccountResource::class,
-            id: '3',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountResource::class, id: '3')]),
             document: ['data' => ['type' => 'account', 'id' => '3', 'attributes' => ['login' => 'changed']]],
         );
         try {
@@ -141,7 +142,7 @@ final class FixedConditionTest extends TestCase
         try {
             $this->execute(
                 resource: AccountResource::class,
-                roots: [new WriteDocumentParser()->delete(resource: AccountResource::class, id: '3')],
+                roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountResource::class, id: '3')]))],
             );
             self::fail('a deleted row must not be found');
         } catch (WriteNotFoundException) {
@@ -153,8 +154,7 @@ final class FixedConditionTest extends TestCase
 
         // Действующая строка пишется как обычно
         $this->execute(resource: AccountResource::class, roots: [new WriteDocumentParser()->update(
-            resource: AccountResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountResource::class, id: '1')]),
             document: ['data' => ['type' => 'account', 'id' => '1', 'attributes' => ['login' => 'anna-2']]],
         )]);
         self::assertSame([['login' => 'anna-2']], $this->getRows('select login from accounts where id = 1'));

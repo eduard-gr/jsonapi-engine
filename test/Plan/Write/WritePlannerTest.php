@@ -208,7 +208,7 @@ final class WritePlannerTest extends TestCase
 
     public function testDeletePlanHasOnlyRemoveBranch(): void
     {
-        $root = new WriteDocumentParser()->delete(resource: DomainResource::class, id: '1');
+        $root = new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '1')]));
         $plan = new WritePlanner()->plan(resource: DomainResource::class, roots: [$root]);
 
         self::assertEquals(self::getPlace(DomainResource::class, remove: true), $plan->input);
@@ -296,8 +296,7 @@ final class WritePlannerTest extends TestCase
     {
         $root = new WriteDocumentParser()->update(
             document: ['data' => ['type' => 'certificate', 'id' => '1', ...$data], 'included' => $included],
-            resource: CertificateWithDetailResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
         );
 
         return new WritePlanner()->plan(resource: CertificateWithDetailResource::class, roots: [$root]);

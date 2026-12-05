@@ -22,6 +22,8 @@ use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Парсер записи: дерево операций из `data` + `included` для POST, PATCH и DELETE (классы операций, порядок детей,
@@ -87,7 +89,7 @@ final class WriteDocumentParserTest extends TestCase
 
     public function testUpdateOrdersChildrenAndMarksReplacement(): void
     {
-        $root = new WriteDocumentParser()->update(resource: CertificateWithDetailResource::class, id: '1', document: [
+        $root = new WriteDocumentParser()->update(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]), document: [
             'data' => [
                 'type' => 'certificate',
                 'id' => '1',
@@ -147,7 +149,7 @@ final class WriteDocumentParserTest extends TestCase
 
     public function testListWithoutMarksIsFullReplacement(): void
     {
-        $root = new WriteDocumentParser()->update(resource: CertificateWithDetailResource::class, id: '1', document: [
+        $root = new WriteDocumentParser()->update(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]), document: [
             'data' => ['type' => 'certificate', 'id' => '1', 'relationships' => [
                 'delivery' => ['data' => null],
                 'domains' => ['data' => [['type' => 'domain', 'id' => '1']]],
@@ -163,8 +165,7 @@ final class WriteDocumentParserTest extends TestCase
         // Связи, которой нет в документе, нет и в дереве: её детей не трогают
         self::assertNull(
             new WriteDocumentParser()->update(
-                resource: CertificateWithDetailResource::class,
-                id: '1',
+                route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
                 document: ['data' => ['type' => 'certificate', 'id' => '1']],
             )->getRelationship(name: 'domains'),
         );
@@ -172,7 +173,7 @@ final class WriteDocumentParserTest extends TestCase
 
     public function testToOneIdentifierKeepsCurrentChild(): void
     {
-        $root = new WriteDocumentParser()->update(resource: CertificateWithDetailResource::class, id: '1', document: [
+        $root = new WriteDocumentParser()->update(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]), document: [
             'data' => ['type' => 'certificate', 'id' => '1', 'relationships' => [
                 'delivery' => ['data' => ['type' => 'delivery', 'id' => '1']],
             ]],
@@ -187,14 +188,14 @@ final class WriteDocumentParserTest extends TestCase
     {
         self::assertEquals(
             new DeleteOperation(resource: DomainResource::class, identity: new PersistentIdentity(id: 7)),
-            new WriteDocumentParser()->delete(resource: DomainResource::class, id: '7'),
+            new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '7')])),
         );
     }
 
     public function testDeleteOfNotDeletableResourceIsForbidden(): void
     {
         try {
-            new WriteDocumentParser()->delete(resource: ProviderResource::class, id: '1');
+            new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ProviderResource::class, id: '1')]));
             self::fail('InvalidDocumentException expected');
         } catch (InvalidDocumentException $exception) {
             self::assertSame('403', $exception->status);
@@ -206,7 +207,7 @@ final class WriteDocumentParserTest extends TestCase
     public function testDeleteWithNonNumericIdIsNotFound(): void
     {
         $this->expectException(ResourceNotFoundException::class);
-        new WriteDocumentParser()->delete(resource: DomainResource::class, id: 'abc');
+        new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: 'abc')]));
     }
 
     /**
@@ -223,7 +224,7 @@ final class WriteDocumentParserTest extends TestCase
         try {
             $method === 'insert'
                 ? new WriteDocumentParser()->insert(document: $document, resource: $resource)
-                : new WriteDocumentParser()->update(document: $document, resource: $resource, id: '1');
+                : new WriteDocumentParser()->update(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: $resource, id: '1')]));
             self::fail('InvalidDocumentException expected');
         } catch (InvalidDocumentException $exception) {
             self::assertSame([$status, $pointer], [$exception->status, $exception->pointer], $exception->getMessage());

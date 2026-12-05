@@ -36,6 +36,8 @@ use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use sad_spirit\pg_builder\SqlBuilderWalker;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Постоянная колонка сущности (`'mode' => FIXED`, `'value'`): сущность — строки таблицы с этим значением. Две
@@ -121,8 +123,7 @@ final class FixedColumnTest extends TestCase
     {
         // Профилю 2 назначается новая карта: связь 1-1 заменяется целиком — прежняя карта удаляется, новая вставляется
         $roots = [new WriteDocumentParser()->update(
-            resource: ProfileResource::class,
-            id: '2',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ProfileResource::class, id: '2')]),
             document: [
                 'data' => [
                     'type' => 'profile',
@@ -147,8 +148,7 @@ final class FixedColumnTest extends TestCase
     {
         $this->expectErrorLog();
         $this->execute(resource: MapResource::class, roots: [new WriteDocumentParser()->update(
-            resource: MapResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '1')]),
             document: ['data' => ['type' => 'map', 'id' => '1', 'attributes' => ['data' => 'changed']]],
         )]);
         self::assertSame(
@@ -156,7 +156,7 @@ final class FixedColumnTest extends TestCase
             $this->getRows('select component_id, data from components where user_profile_id = 1 order by component_id'),
         );
 
-        $this->execute(resource: MapResource::class, roots: [new WriteDocumentParser()->delete(resource: MapResource::class, id: '1')]);
+        $this->execute(resource: MapResource::class, roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '1')]))]);
         self::assertSame(
             [['component_id' => 1200]],
             $this->getRows('select component_id from components where user_profile_id = 1'),
@@ -167,8 +167,7 @@ final class FixedColumnTest extends TestCase
     {
         // У профиля 2 есть только трекинг (1200): карты (70) с таким id нет, хотя строка в таблице есть
         $roots = [new WriteDocumentParser()->update(
-            resource: MapResource::class,
-            id: '2',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '2')]),
             document: ['data' => ['type' => 'map', 'id' => '2', 'attributes' => ['data' => 'changed']]],
         )];
 
@@ -185,8 +184,7 @@ final class FixedColumnTest extends TestCase
     {
         $this->expectException(InvalidDocumentException::class);
         new WriteDocumentParser()->update(
-            resource: MapResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '1')]),
             document: ['data' => ['type' => 'map', 'id' => '1', 'attributes' => ['kind' => 1200]]],
         );
     }

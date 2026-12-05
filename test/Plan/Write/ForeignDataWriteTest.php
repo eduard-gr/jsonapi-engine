@@ -53,7 +53,7 @@ final class ForeignDataWriteTest extends TestCase
         self::assertNotNull($update);
         self::assertInstanceOf(UpdateForeignDataNode::class, $update->input);
 
-        $remove = self::getPlace(roots: [new WriteDocumentParser()->delete(resource: WritableNoteResource::class, id: '1')])->remove;
+        $remove = self::getPlace(roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: WritableNoteResource::class, id: '1')]))])->remove;
         self::assertInstanceOf(DeleteForeignDataNode::class, $remove);
 
         $keep = self::getPlace(roots: [self::getKeep(id: 1)])->keep;
@@ -64,8 +64,7 @@ final class ForeignDataWriteTest extends TestCase
     public function testChildrenInForeignDataUnderEntityParent(): void
     {
         $roots = [new WriteDocumentParser()->update(
-            resource: NotedCertificateResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NotedCertificateResource::class, id: '1')]),
             document: [
                 'data' => [
                     'type' => 'certificate',
@@ -117,7 +116,7 @@ final class ForeignDataWriteTest extends TestCase
         self::assertStringContainsString(json_encode(KeepForeignDataWriter::class), (string) json_encode($writer->explain()));
         self::assertSame([[WritableNotesSource::ID => 2]], $writer->execute());
 
-        $roots = [new WriteDocumentParser()->delete(resource: WritableNoteResource::class, id: '2')];
+        $roots = [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: WritableNoteResource::class, id: '2')]))];
         $writer = self::getBuilder(source: $source)->getRoot(plan: self::getPlan(roots: $roots), data: $roots, arguments: $arguments);
         self::assertStringContainsString(json_encode(DeleteForeignDataWriter::class), (string) json_encode($writer->explain()));
         $writer->execute();
@@ -151,8 +150,7 @@ final class ForeignDataWriteTest extends TestCase
     public function testFullReplacementOfForeignDataChildrenIsRejected(): void
     {
         $roots = [new WriteDocumentParser()->update(
-            resource: NotedCertificateResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NotedCertificateResource::class, id: '1')]),
             document: [
                 'data' => [
                     'type' => 'certificate',
@@ -202,8 +200,7 @@ final class ForeignDataWriteTest extends TestCase
     private static function getUpdate(string $id): WriteOperation
     {
         return new WriteDocumentParser()->update(
-            resource: WritableNoteResource::class,
-            id: $id,
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: WritableNoteResource::class, id: $id)]),
             document: ['data' => ['type' => 'note', 'id' => $id, 'attributes' => ['text' => 'changed']]],
         );
     }

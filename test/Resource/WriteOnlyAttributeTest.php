@@ -29,6 +29,8 @@ use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use sad_spirit\pg_builder\SqlBuilderWalker;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require_once __DIR__ . '/Fixture/WriteOnlyInvalidResources.php';
 
@@ -111,8 +113,7 @@ final class WriteOnlyAttributeTest extends TestCase
     {
         $this->expectErrorLog();
         $update = new WriteDocumentParser()->update(
-            resource: DeviceResource::class,
-            id: '17',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DeviceResource::class, id: '17')]),
             document: ['data' => ['type' => 'device', 'id' => '17', 'attributes' => ['username' => 'fm17-new', 'password' => 'changed']]],
         );
         // Ресурсу со своим кодом записи значение доступно как любое другое

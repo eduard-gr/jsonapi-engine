@@ -106,10 +106,11 @@ final class WritePlanner
      *                                                 `[delete()]`
      * @param RoutePath|null                 $route    путь маршрута, тот же объект, что у чтения
      *                                                 (`Plan\Select\SelectPlanner::plan()`): звенья от дальнего предка
-     *                                                 до ресурса точки входа с их id; null — маршрут не вложенный
+     *                                                 до ресурса точки входа с их id; null — маршрут не вложенный.
+     *                                                 Из пути берутся только предки: id самого ресурса живёт
+     *                                                 в операции — парсер взял его из этого же пути
      * @throws LogicException если путь ведёт не к ресурсу точки входа, его звенья не связаны (см.
-     *                        `RoutePath::getLinks()`), колонка связи предка не в его главной таблице или id ресурса
-     *                        из пути не совпадает с id корневой операции
+     *                        `RoutePath::getLinks()`) или колонка связи предка не в его главной таблице
      */
     public function plan(string $resource, array $roots, ?RoutePath $route = null): WriteRootNode
     {
@@ -118,7 +119,6 @@ final class WritePlanner
         }
         $links = $route?->getLinks() ?? [];
         self::checkRoute(links: $links);
-        self::checkRouteId(id: $route?->getId(), roots: $roots);
 
         return new WriteRootNode(
             input: $this->getPlace(
@@ -148,27 +148,6 @@ final class WritePlanner
             if ($entity === null || !isset($entity::getColumns()[$ancestor->column])) {
                 throw new LogicException(
                     "Route path {$ancestor->resource} → {$child}: link column {$ancestor->column} is not in the main table of {$child}",
-                );
-            }
-        }
-    }
-
-    /**
-     * Путь к ресурсу (`PATCH /certificates/1/domains/2`) называет его id; сам id лежит в операции (его проверил
-     * парсер) — они обязаны совпасть.
-     *
-     * @param list<WriteOperation> $roots
-     * @throws LogicException если корневая операция — не изменение и не удаление этого ресурса
-     */
-    private static function checkRouteId(?int $id, array $roots): void
-    {
-        if ($id === null) {
-            return;
-        }
-        foreach ($roots as $operation) {
-            if ((!$operation instanceof UpdateOperation && !$operation instanceof DeleteOperation) || $operation->identity->id !== $id) {
-                throw new LogicException(
-                    "Route path names the resource {$id}: every root operation must update or delete this resource",
                 );
             }
         }

@@ -80,6 +80,8 @@ use PDO;
 use Psr\Container\ContainerInterface;
 use sad_spirit\pg_builder\SqlBuilderWalker;
 use UnexpectedValueException;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -872,8 +874,7 @@ write(
     roots: [
         new WriteDocumentParser()->update(
             document: ['data' => ['type' => 'note', 'id' => '2', 'attributes' => ['pinned' => true]]],
-            resource: NoteResource::class,
-            id: '2',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NoteResource::class, id: '2')]),
         ),
     ],
     arguments: [],
@@ -888,8 +889,7 @@ write(
     roots: [
         new WriteDocumentParser()->update(
             document: ['data' => ['type' => 'note', 'id' => '2', 'attributes' => ['pinned' => true]]],
-            resource: NoteResource::class,
-            id: '2',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NoteResource::class, id: '2')]),
         ),
     ],
     arguments: ['certificate_id' => 3],
@@ -901,7 +901,7 @@ write(
     pdo: $pdo,
     title: '8. DELETE /notes/4',
     resource: NoteResource::class,
-    roots: [new WriteDocumentParser()->delete(resource: NoteResource::class, id: '4')],
+    roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NoteResource::class, id: '4')]))],
     arguments: [],
     source: NotesSource::class,
 );

@@ -509,14 +509,14 @@ compare(
     pdo: $pdo,
     builder: $builder,
     request: 'PATCH /certificates/1/domains/2',
-    own: [$parser->update(document: PATCH_DOCUMENT, resource: DomainResource::class, id: '2')],
-    direct: [$parser->update(document: PATCH_DOCUMENT, resource: DirectDomainResource::class, id: '2')],
+    own: [$parser->update(document: PATCH_DOCUMENT, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '2')]))],
+    direct: [$parser->update(document: PATCH_DOCUMENT, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DirectDomainResource::class, id: '2')]))],
 );
 
 compare(
     pdo: $pdo,
     builder: $builder,
     request: 'DELETE /certificates/1/domains/3',
-    own: [$parser->delete(resource: DomainResource::class, id: '3')],
-    direct: [$parser->delete(resource: DirectDomainResource::class, id: '3')],
+    own: [$parser->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '3')]))],
+    direct: [$parser->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DirectDomainResource::class, id: '3')]))],
 );

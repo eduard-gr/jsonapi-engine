@@ -94,8 +94,7 @@ final class SchemaTableTest extends TestCase
         // Полная замена списка: деталь 1 изменяется, деталь 2 не названа — удаляется, новая вставляется
         $this->expectErrorLog();
         $this->execute(resource: GadgetResource::class, roots: [new WriteDocumentParser()->update(
-            resource: GadgetResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: GadgetResource::class, id: '1')]),
             document: [
                 'data' => [
                     'type' => 'gadget',
@@ -121,8 +120,7 @@ final class SchemaTableTest extends TestCase
 
         // Деталь только названа (`KeepOperation`): её ищут, список остаётся прежним
         $this->execute(resource: GadgetResource::class, roots: [new WriteDocumentParser()->update(
-            resource: GadgetResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: GadgetResource::class, id: '1')]),
             document: [
                 'data' => [
                     'type' => 'gadget',
@@ -173,7 +171,7 @@ final class SchemaTableTest extends TestCase
         $this->expectErrorLog();
         $this->execute(
             resource: GadgetResource::class,
-            roots: [new WriteDocumentParser()->delete(resource: GadgetResource::class, id: '2')],
+            roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: GadgetResource::class, id: '2')]))],
         );
 
         self::assertSame([['id' => 1]], $this->getRows('select id from gadgets'));

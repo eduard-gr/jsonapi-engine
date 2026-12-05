@@ -57,6 +57,8 @@ use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use PDO;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -96,8 +98,7 @@ function scenario(PDO $pdo, PushExecutorInterface $tree, string $title, ?int $id
         }
         $root = new WriteDocumentParser()->update(
             document: ['data' => ['type' => 'certificate', 'id' => (string) $id, ...$data]],
-            resource: CertificateWithDetailResource::class,
-            id: (string) $id,
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: (string) $id)]),
         );
         $keys = new WriteRootWriter(
             root: $tree,

@@ -163,8 +163,7 @@ final class WriteExecutionTest extends TestCase
             document: ['data' => ['type' => 'certificate', 'id' => '1', 'relationships' => ['domains' => ['data' => [
                 ['type' => 'domain', 'id' => '1'],
             ]]]]],
-            resource: CertificateWithDetailResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
         );
         $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, roots: [$root]);
         $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
@@ -207,7 +206,7 @@ final class WriteExecutionTest extends TestCase
             ]],
             'included' => [['type' => 'delivery', 'id' => '2', 'attributes' => ['delivery_channel' => 'SMS']]],
         ];
-        $root = new WriteDocumentParser()->update(document: $document, resource: CertificateWithDetailResource::class, id: '1');
+        $root = new WriteDocumentParser()->update(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
         $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, roots: [$root]);
         $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
 
@@ -308,7 +307,7 @@ final class WriteExecutionTest extends TestCase
 
     public function testDeleteRemovesRowAndDatabaseCascades(): void
     {
-        $root = new WriteDocumentParser()->delete(resource: CertificateWithDetailResource::class, id: '1');
+        $root = new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
         $keys = $this->execute(resource: CertificateWithDetailResource::class, roots: [$root]);
 
         self::assertSame([['id' => 1]], $keys);
@@ -319,7 +318,7 @@ final class WriteExecutionTest extends TestCase
 
     public function testDeleteOfMissingResourceIsNotFound(): void
     {
-        $root = new WriteDocumentParser()->delete(resource: CertificateWithDetailResource::class, id: '999');
+        $root = new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '999')]));
 
         $this->expectException(WriteNotFoundException::class);
         $this->execute(resource: CertificateWithDetailResource::class, roots: [$root]);
@@ -370,7 +369,7 @@ final class WriteExecutionTest extends TestCase
         // Таблица, которая ссылается на сертификат без каскада (DDL в SQLite откатывается вместе с транзакцией теста)
         $this->pdo->exec('create table certificate_audit (certificate_id integer not null references certificates(id))');
         $this->pdo->exec('insert into certificate_audit (certificate_id) values (1)');
-        $root = new WriteDocumentParser()->delete(resource: CertificateWithDetailResource::class, id: '1');
+        $root = new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
 
         try {
             $this->execute(resource: CertificateWithDetailResource::class, roots: [$root]);
@@ -456,8 +455,7 @@ final class WriteExecutionTest extends TestCase
     {
         $root = new WriteDocumentParser()->update(
             document: ['data' => ['type' => 'certificate', 'id' => $id, ...$data], 'included' => $included],
-            resource: CertificateWithDetailResource::class,
-            id: $id,
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: $id)]),
         );
 
         return $this->execute(resource: CertificateWithDetailResource::class, roots: [$root])[0];

@@ -90,8 +90,7 @@ final class CompositeKeyTest extends TestCase
     {
         $this->expectErrorLog();
         $this->execute(resource: AccountMapComponentResource::class, roots: [new WriteDocumentParser()->update(
-            resource: AccountMapComponentResource::class,
-            id: '101',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '101')]),
             document: ['data' => ['type' => 'map-component', 'id' => '101', 'attributes' => ['settings' => ['map' => 'google', 'refresh' => 30]]]],
         )]);
 
@@ -111,8 +110,7 @@ final class CompositeKeyTest extends TestCase
         $this->expectErrorLog();
         try {
             $this->execute(resource: AccountMapComponentResource::class, roots: [new WriteDocumentParser()->update(
-                resource: AccountMapComponentResource::class,
-                id: '102',
+                route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '102')]),
                 document: ['data' => ['type' => 'map-component', 'id' => '102', 'attributes' => ['settings' => ['map' => 'google']]]],
             )]);
             self::fail('a row of another component must not be found');
@@ -132,8 +130,7 @@ final class CompositeKeyTest extends TestCase
     {
         $this->expectErrorLog();
         $this->execute(resource: AccountProfileResource::class, roots: [new WriteDocumentParser()->update(
-            resource: AccountProfileResource::class,
-            id: '102',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountProfileResource::class, id: '102')]),
             document: [
                 'data' => [
                     'type' => 'account',
@@ -159,7 +156,7 @@ final class CompositeKeyTest extends TestCase
         $this->expectErrorLog();
         $this->execute(
             resource: AccountMapComponentResource::class,
-            roots: [new WriteDocumentParser()->delete(resource: AccountMapComponentResource::class, id: '101')],
+            roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '101')]))],
         );
 
         self::assertSame([['pbcom_id' => 1200]], $this->getRows('select pbcom_id from pb_user_component where pbup_id = 101'));

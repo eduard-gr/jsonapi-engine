@@ -28,6 +28,8 @@ use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\SelfUpdatedCertificateResource
 use LogicException;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require_once __DIR__ . '/../../../example/db/connection.php';
 
@@ -146,8 +148,7 @@ final class ResourceDeserializerTest extends TestCase
                 'id' => '1',
                 'attributes' => ['price' => 'abc'],
             ]],
-            resource: PricedCertificateResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: PricedCertificateResource::class, id: '1')]),
         );
         $plan = new WritePlanner()->plan(resource: PricedCertificateResource::class, roots: [$root]);
         $writer = new WriterBuilder(
@@ -263,8 +264,7 @@ final class ResourceDeserializerTest extends TestCase
                 'id' => '1',
                 'attributes' => ['price' => ['amount' => '777.00', 'currency' => 'EUR']],
             ]],
-            resource: PricedCertificateResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: PricedCertificateResource::class, id: '1')]),
         );
         $plan = new WritePlanner()->plan(resource: PricedCertificateResource::class, roots: [$root]);
         $builder = new WriterBuilder(
@@ -375,8 +375,7 @@ final class ResourceDeserializerTest extends TestCase
                 'id' => '1',
                 'attributes' => ['price' => ['amount' => '777.00', 'currency' => 'EUR']],
             ]],
-            resource: SelfUpdatedCertificateResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfUpdatedCertificateResource::class, id: '1')]),
         );
         self::assertSame(['amount' => '777.00', 'currency' => 'EUR'], $operation->attributes->getArray('price'));
     }

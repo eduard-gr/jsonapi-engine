@@ -12,6 +12,8 @@ use Ggs\JsonApiEngine\Test\Parser\Write\Fixture\RequiredStationResource;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Обязательные атрибуты и связи (`required` — маска `AbstractResource::INSERT` и `AbstractResource::UPDATE`): `WriteDocumentParser`
@@ -30,16 +32,14 @@ final class RequiredTest extends TestCase
         // PATCH: обязательное только при вставке можно не присылать, `status` — нужен
         $update = $parser->update(
             document: ['data' => ['type' => 'station', 'id' => '1', 'attributes' => ['status' => 'ACTIVE']]],
-            resource: RequiredStationResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: RequiredStationResource::class, id: '1')]),
         );
         self::assertSame(['status' => 'ACTIVE'], $update->attributes->toArray());
 
         // PATCH может обнулить `currency`: он `nullable`, а обязателен только при вставке
         $update = $parser->update(
             document: ['data' => ['type' => 'station', 'id' => '1', 'attributes' => ['status' => 'ACTIVE', 'currency' => null]]],
-            resource: RequiredStationResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: RequiredStationResource::class, id: '1')]),
         );
         self::assertNull($update->attributes->getValue('currency'));
 
@@ -51,8 +51,7 @@ final class RequiredTest extends TestCase
                 'attributes' => ['status' => 'ACTIVE'],
                 'relationships' => ['pumps' => ['data' => []], 'provider' => ['data' => null]],
             ]],
-            resource: RequiredStationResource::class,
-            id: '1',
+            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: RequiredStationResource::class, id: '1')]),
         );
         self::assertSame([], $update->relationships['pumps']->children);
     }
@@ -69,7 +68,7 @@ final class RequiredTest extends TestCase
             if ($method === 'insert') {
                 $parser->insert(document: $document, resource: RequiredStationResource::class);
             } else {
-                $parser->update(document: $document, resource: RequiredStationResource::class, id: '1');
+                $parser->update(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: RequiredStationResource::class, id: '1')]));
             }
             self::fail('an incomplete document must be rejected');
         } catch (InvalidDocumentException $exception) {
