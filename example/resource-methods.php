@@ -69,6 +69,8 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use InvalidArgumentException;
 use PDO;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -364,12 +366,22 @@ function run(PDO $pdo, WriterBuilder $builder, string $title, string $resource, 
     $plan = new WritePlanner()->plan(
         resource: $resource,
         roots: $roots,
-        // Путь маршрута `/certificates/{certificate_id}/domains…`: связь сертификата с ресурсом находится по классам
-        path: [CertificateResource::class => 'certificate_id', $resource => null],
+        // Путь маршрута `/certificates/{id}/domains…`: связь сертификата с ресурсом находится по классам
+        route: RoutePath::ofCollection(
+            segments: [
+                new RouteSegment(
+                    resource: CertificateResource::class,
+                    id: CERTIFICATE_ID,
+                ),
+                new RouteSegment(
+                    resource: $resource,
+                ),
+            ],
+        ),
     );
     printPlan(plan: $plan);
-    // Значения: корни и id родителя из адреса
-    $writer = $builder->getRoot(plan: $plan, data: $roots, arguments: ['certificate_id' => CERTIFICATE_ID]);
+    // Значения операций — корни; id родителя из адреса уже в плане
+    $writer = $builder->getRoot(plan: $plan, data: $roots);
     echo json_encode($writer->explain(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
 
     $last_log_id = (int) $pdo->query('select max(id) from domain_logs')->fetchColumn();

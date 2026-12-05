@@ -4,33 +4,26 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Write;
 
-use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Route\RouteLink;
 
 /**
- * Узел плана записи: предок из пути вложенного маршрута (`POST /certificates/{certificate_id}/domains`). Ближайший
- * предок — родитель ресурса точки входа — стоит в `WriteRootNode::$route`, его собственный предок — в `ancestor`,
- * и так до дальнего: путь — односвязный список от ближайшего.
+ * Узел плана записи: предки ресурса точки входа из пути вложенного маршрута (`POST /certificates/1/domains`), от
+ * ближайшего (родителя) к дальнему. Строит `WritePlanner::plan()` из `Route\RoutePath::getLinks()`.
  *
- * Форма — какой ресурс предок, имя его аргумента и колонки связи с ребёнком; id — значение из адреса, в плане его
- * нет (его получает `WriterBuilder::getRoot()` в `arguments`). Исполнитель — `Executor\Write\EntityRouteParentWriter`:
- * проверка, что родитель есть под всеми своими предками, и колонка связи для корней.
+ * У каждого звена — ресурс-предок, его id из адреса и колонки связи с его ребёнком по пути. Исполнитель —
+ * `Executor\Write\EntityRouteParentWriter`: проверка, что родитель есть под всеми своими предками, и колонка связи
+ * для корней (`links[0]->column` со значением `links[0]->id`).
  *
- * Связь звена — по владению (первичный ключ на стороне предка) и ведёт к следующему ресурсу пути; колонка связи
- * предка с его собственным предком лежит в его главной таблице: это проверяет `WritePlanner` (иначе LogicException).
- * Пара при чтении — предки корневой строки в `Plan\Select\SelectPlanner::plan()`. Неизменяемый, без состояния.
+ * Связь звена — по владению (это проверил `RoutePath`); колонка связи предка с его собственным предком лежит в его
+ * главной таблице (это проверяет `WritePlanner`, иначе LogicException). Пара при чтении — предки корневой строки в
+ * `Plan\Select\SelectPlanner::plan()`. Неизменяемый, без состояния.
  */
 final readonly class EntityRouteParentNode
 {
     /**
-     * @param class-string<AbstractResource> $parent
-     * @param string                         $argument имя аргумента маршрута с id этого ресурса
-     * @param array{0: string, 1: string}    $relation [первичный ключ этого ресурса, колонка связи его ребёнка]
-     * @param self|null                      $ancestor предок этого ресурса по пути; null — он дальний
+     * @param non-empty-list<RouteLink> $links предки от ближайшего: первый — родитель ресурса точки входа
      */
     public function __construct(
-        public string $parent,
-        public string $argument,
-        public array $relation,
-        public ?self $ancestor = null,
+        public array $links,
     ) {}
 }

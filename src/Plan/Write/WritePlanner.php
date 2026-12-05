@@ -15,6 +15,8 @@ use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\RelationshipOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
+use Ggs\JsonApiEngine\Route\RouteLink;
+use Ggs\JsonApiEngine\Route\RoutePath;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteEntityNode;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
@@ -39,9 +41,9 @@ use LogicException;
  *
  * Поток: класс ресурса, корни дерева операций (+ путь вложенного маршрута) → `WriteRootNode` над
  * `WriteJoinNode|EntityReplaceNode|WriteOperationNode`. Корни — одно место (несколько корней POST — объединение).
- * Вложенный маршрут — форма (`EntityRouteParentNode`: предки от ближайшего, имена их аргументов, колонки связи); id
- * предков — значения из адреса, в план они не попадают (`WriterBuilder::getRoot()` получает их в `arguments`). Путь
- * тот же, что у чтения; своё: связь звена — по владению (не только `OneToMany`), а родитель проверяется до записи.
+ * Вложенный маршрут — путь `Route\RoutePath`, тот же объект, что у чтения: его предки с их id из адреса ложатся в план
+ * узлом `EntityRouteParentNode` (значения пути — единственные значения в плане записи; id и атрибутов операций в нём
+ * по-прежнему нет). Своё у записи: родитель проверяется до первой записи, а не при пустом результате.
  *
  * План строится по форме дерева операций (как план SELECT — по дереву запроса с его `include`): место — ресурс и все
  * его операции этого места (корень; все дети одной связи у всех родителей места). У места:
@@ -92,120 +94,84 @@ use LogicException;
  * Форма плана говорит, что в месте бывает; для какого элемента — данные: класс операции выбирает ветвь
  * `WriteOperationNode`, `RelationshipOperation::$replace` — выполнять ли удаление в `EntityReplaceNode`. Поэтому
  * вставка, изменение, поиск и удаление в одной связи — один узел места с четырьмя ветвями. План зависит от формы документа,
- * поэтому строится на каждый запрос, но значений (id, атрибутов) в нём нет: один план годится для любого запроса той
- * же формы. Циклов нет: дерево операций — дерево (это гарантирует парсер). Вход проверен парсером; несоответствие
+ * поэтому строится на каждый запрос, но значений операций (id, атрибутов) в нём нет: один план годится для любого
+ * запроса той же формы по тому же адресу (id ресурсов пути маршрута — в плане, в `EntityRouteParentNode`). Циклов нет: дерево операций — дерево (это гарантирует парсер). Вход проверен парсером; несоответствие
  * (ресурс без `INSERT` в `getMethods()` в ветви `add`, неизвестная связь) — LogicException.
  */
 final class WritePlanner
 {
     /**
-     * @param class-string<AbstractResource>                 $resource ресурс точки входа
-     * @param list<WriteOperation>                           $roots    корни дерева операций: список из `insert()`,
-     *                                                                 `[update()]` или `[delete()]`
-     * @param array<class-string<AbstractResource>, ?string> $path     путь маршрута, как у чтения
-     *                                                                 (`Plan\Select\SelectPlanner::plan()`): ресурс →
-     *                                                                 имя его аргумента, от дальнего предка до ресурса
-     *                                                                 точки входа (`/certificates/{certificate_id}/domains`
-     *                                                                 → `[CertificateResource::class => 'certificate_id',
-     *                                                                 DomainResource::class => null]`); пусто — маршрут
-     *                                                                 не вложенный
-     * @throws LogicException если путь не кончается ресурсом точки входа, предок не назвал аргумент, имена аргументов
-     *                        повторяются, соседние ресурсы пути не связаны единственной связью по владению, колонка
-     *                        связи предка не в его главной таблице или одна из сторон звена — чужой источник
+     * @param class-string<AbstractResource> $resource ресурс точки входа
+     * @param list<WriteOperation>           $roots    корни дерева операций: список из `insert()`, `[update()]` или
+     *                                                 `[delete()]`
+     * @param RoutePath|null                 $route    путь маршрута, тот же объект, что у чтения
+     *                                                 (`Plan\Select\SelectPlanner::plan()`): звенья от дальнего предка
+     *                                                 до ресурса точки входа с их id; null — маршрут не вложенный
+     * @throws LogicException если путь ведёт не к ресурсу точки входа, его звенья не связаны (см.
+     *                        `RoutePath::getLinks()`), колонка связи предка не в его главной таблице или id ресурса
+     *                        из пути не совпадает с id корневой операции
      */
-    public function plan(string $resource, array $roots, array $path = []): WriteRootNode
+    public function plan(string $resource, array $roots, ?RoutePath $route = null): WriteRootNode
     {
-        $route = self::getRoute(path: $path, resource: $resource);
+        if ($route !== null && $route->getResource() !== $resource) {
+            throw new LogicException("Route path leads to {$route->getResource()}, the entry point is {$resource}");
+        }
+        $links = $route?->getLinks() ?? [];
+        self::checkRoute(links: $links);
+        self::checkRouteId(id: $route?->getId(), roots: $roots);
 
         return new WriteRootNode(
             input: $this->getPlace(
                 resource: $resource,
                 operations: $roots,
                 // Корень получает колонку связи только от родителя вложенного маршрута
-                link_columns: $route === null ? [] : [$route->relation[1]],
+                link_columns: $links === [] ? [] : [$links[0]->column],
             ),
-            route: $route,
-            argument: $path[$resource] ?? null,
+            route: $links === [] ? null : new EntityRouteParentNode(
+                links: $links,
+            ),
         );
     }
 
     /**
-     * Предки пути списком от ближайшего: родитель ресурса точки входа, в нём — его предок, и так до дальнего.
+     * Предок проверяется запросом к главной таблице своего ребёнка по пути: колонка связи с предком должна быть в ней.
      *
-     * @param array<class-string<AbstractResource>, ?string> $path
-     * @param class-string<AbstractResource>                 $resource ресурс точки входа
-     * @throws LogicException см. plan()
+     * @param list<RouteLink> $links предки от ближайшего
+     * @throws LogicException если колонка связи лежит в другой таблице модели
      */
-    private static function getRoute(array $path, string $resource): ?EntityRouteParentNode
+    private static function checkRoute(array $links): void
     {
-        if ($path === []) {
-            return null;
-        }
-        $resources = array_keys($path);
-        if ($resources[\count($resources) - 1] !== $resource) {
-            throw new LogicException("Route path must end with the resource of the entry point: {$resource}");
-        }
-        $names = array_filter($path, static fn(?string $argument): bool => $argument !== null);
-        if (\count(array_unique($names)) !== \count($names)) {
-            throw new LogicException('Route path: argument names must be unique');
-        }
-
-        $route = null;
-        foreach (\array_slice($resources, 0, -1) as $position => $parent) {
-            $child = $resources[$position + 1];
-            $argument = $path[$parent]
-                ?? throw new LogicException("Route path: {$parent} needs an argument name");
-            if (ModelTree::of($parent)->isForeignData() || ModelTree::of($child)->isForeignData()) {
+        foreach (\array_slice($links, 1) as $position => $ancestor) {
+            // Ребёнок предка — предыдущее (более близкое) звено
+            $child = $links[$position]->resource;
+            $entity = ModelTree::of($child)->getRootEntity();
+            if ($entity === null || !isset($entity::getColumns()[$ancestor->column])) {
                 throw new LogicException(
-                    "Route path {$parent} → {$child}: a route parent is checked by SQL, with a foreign data source the "
-                    . 'route arguments go to the source as is — plan without the path',
+                    "Route path {$ancestor->resource} → {$child}: link column {$ancestor->column} is not in the main table of {$child}",
                 );
             }
-            // Предок проверяется запросом к главной таблице родителя: колонка связи с предком должна быть в ней
-            if ($route !== null) {
-                $entity = ModelTree::of($parent)->getRootEntity();
-                if ($entity === null || !isset($entity::getColumns()[$route->relation[1]])) {
-                    throw new LogicException(
-                        "Route path {$route->parent} → {$parent}: link column {$route->relation[1]} is not in the main table of {$parent}",
-                    );
-                }
-            }
-            $route = new EntityRouteParentNode(
-                parent: $parent,
-                argument: $argument,
-                relation: self::getRouteRelation(parent: $parent, child: $child),
-                ancestor: $route,
-            );
         }
-
-        return $route;
     }
 
     /**
-     * Колонки связи соседних ресурсов пути: единственная связь родителя на ребёнка по владению (первичный ключ на
-     * стороне родителя).
+     * Путь к ресурсу (`PATCH /certificates/1/domains/2`) называет его id; сам id лежит в операции (его проверил
+     * парсер) — они обязаны совпасть.
      *
-     * @param class-string<AbstractResource> $parent
-     * @param class-string<AbstractResource> $child
-     * @return array{0: string, 1: string}
-     * @throws LogicException если связи нет или их несколько
+     * @param list<WriteOperation> $roots
+     * @throws LogicException если корневая операция — не изменение и не удаление этого ресурса
      */
-    private static function getRouteRelation(string $parent, string $child): array
+    private static function checkRouteId(?int $id, array $roots): void
     {
-        $found = [];
-        foreach ($parent::getRelationships() as $name => $relationship) {
-            if ($relationship->resource === $child && $relationship->relation[0] === $parent::getPrimaryKeyColumnName()) {
-                $found[$name] = [$relationship->relation[0], $relationship->relation[1]];
+        if ($id === null) {
+            return;
+        }
+        foreach ($roots as $operation) {
+            if ((!$operation instanceof UpdateOperation && !$operation instanceof DeleteOperation) || $operation->identity->id !== $id) {
+                throw new LogicException(
+                    "Route path names the resource {$id}: every root operation must update or delete this resource",
+                );
             }
         }
-        if (\count($found) !== 1) {
-            throw new LogicException(
-                "Route path {$parent} → {$child}: "
-                . ($found === [] ? 'no owner-side relationship' : 'the relationship is ambiguous: ' . implode(', ', array_keys($found))),
-            );
-        }
-
-        return array_values($found)[0];
     }
 
     /**

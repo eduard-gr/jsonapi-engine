@@ -20,6 +20,8 @@ use Ggs\JsonApiEngine\Test\SchemaTable\Fixture\GadgetResource;
 use Ggs\JsonApiEngine\Test\SchemaTable\Fixture\GadgetsEntity;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Имя таблицы сущности — список частей (`TABLE = ['main', 'gadgets']`): и чтение, и каждый запрос записи обращаются
@@ -145,10 +147,20 @@ final class SchemaTableTest extends TestCase
         $plan = new WritePlanner()->plan(
             resource: GadgetPartResource::class,
             roots: $roots,
-            path: [GadgetResource::class => 'gadget_id', GadgetPartResource::class => null],
+            route: RoutePath::ofCollection(
+                segments: [
+                    new RouteSegment(
+                        resource: GadgetResource::class,
+                        id: 2,
+                    ),
+                    new RouteSegment(
+                        resource: GadgetPartResource::class,
+                    ),
+                ],
+            ),
         );
         $this->expectErrorLog();
-        $this->getBuilder()->getRoot(plan: $plan, data: $roots, arguments: ['gadget_id' => 2])->execute();
+        $this->getBuilder()->getRoot(plan: $plan, data: $roots)->execute();
 
         self::assertSame(
             [['name' => 'bulb'], ['name' => 'shade']],

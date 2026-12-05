@@ -24,11 +24,11 @@ final class SelectPlanPrinter
     {
         // Обёртки маршрута в корне плана: подпись и план под ними
         if ($node instanceof ThrowIfNotFoundNode) {
-            return "{$indent}ThrowIfNotFoundNode " . self::getShortClassName(class: $node->resource) . " {{$node->argument}}\n"
+            return "{$indent}ThrowIfNotFoundNode " . self::getShortClassName(class: $node->resource) . " {$node->id}\n"
                 . "{$indent}  input:\n" . self::getTree(node: $node->input, indent: "{$indent}    ");
         }
         if ($node instanceof EntityThrowIfRouteNotFoundNode) {
-            return "{$indent}EntityThrowIfRouteNotFoundNode " . self::getShortClassName(class: $node->resource) . " {{$node->argument}}\n"
+            return "{$indent}EntityThrowIfRouteNotFoundNode " . self::getShortClassName(class: $node->resource) . " {$node->id}\n"
                 . "{$indent}  chain:\n" . self::getTree(node: $node->chain, indent: "{$indent}    ")
                 . "{$indent}  input:\n" . self::getTree(node: $node->input, indent: "{$indent}    ");
         }

@@ -22,6 +22,8 @@ use LogicException;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Параметр `lock` атрибута `#[Entity]`: блокировать ли строку таблицы, когда движок проверяет родителя вложенного
@@ -110,10 +112,20 @@ final class EntityLockTest extends TestCase
         $plan = new WritePlanner()->plan(
             resource: CalibrationResource::class,
             roots: $roots,
-            path: [SensorResource::class => 'sensor_id', CalibrationResource::class => null],
+            route: RoutePath::ofCollection(
+                segments: [
+                    new RouteSegment(
+                        resource: SensorResource::class,
+                        id: $sensor_id,
+                    ),
+                    new RouteSegment(
+                        resource: CalibrationResource::class,
+                    ),
+                ],
+            ),
         );
 
-        return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, data: $roots, arguments: ['sensor_id' => $sensor_id]);
+        return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, data: $roots);
     }
 
     private function getPointsWriter(bool $lock): WriteRootWriter
@@ -125,10 +137,20 @@ final class EntityLockTest extends TestCase
         $plan = new WritePlanner()->plan(
             resource: PointResource::class,
             roots: $roots,
-            path: [CalibrationResource::class => 'calibration_id', PointResource::class => null],
+            route: RoutePath::ofCollection(
+                segments: [
+                    new RouteSegment(
+                        resource: CalibrationResource::class,
+                        id: 50,
+                    ),
+                    new RouteSegment(
+                        resource: PointResource::class,
+                    ),
+                ],
+            ),
         );
 
-        return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, data: $roots, arguments: ['calibration_id' => 50]);
+        return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, data: $roots);
     }
 
     private function getBuilder(bool $lock): WriterBuilder

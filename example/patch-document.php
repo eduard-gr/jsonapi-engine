@@ -51,6 +51,8 @@ use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use LogicException;
 use PDO;
 
@@ -160,6 +162,24 @@ function planTree(object $node, string $indent = '', string $role = ''): string
     }
 
     return $output;
+}
+
+/**
+ * Путь маршрута `/certificates/{id}/domains`.
+ */
+function getDomainsRoute(int $certificate_id): RoutePath
+{
+    return RoutePath::ofCollection(
+        segments: [
+            new RouteSegment(
+                resource: CertificateResource::class,
+                id: $certificate_id,
+            ),
+            new RouteSegment(
+                resource: DomainResource::class,
+            ),
+        ],
+    );
 }
 
 /**
@@ -360,10 +380,10 @@ try {
     $route_plan = new WritePlanner()->plan(
         resource: DomainResource::class,
         roots: $route_roots,
-        path: [CertificateResource::class => 'certificate_id', DomainResource::class => null],
+        route: getDomainsRoute(certificate_id: 1),
     );
     echo "######## plan\n", planTree($route_plan), "\n";
-    $route_writer = new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $route_plan, data: $route_roots, arguments: ['certificate_id' => 1]);
+    $route_writer = new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $route_plan, data: $route_roots);
     echo "######## execution tree\n", executionTree($route_writer->explain()), "\n";
     $route_keys = $route_writer->execute();
     echo "######## response\n201 Created\n", json(['data' => array_map(
@@ -377,13 +397,18 @@ try {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// 5. POST /certificates/999/domains — тот же план (он переиспользуемый, id из адреса — значение аргумента), сертификата 999 нет:
-//    EntityRouteParentWriter отвечает 404 до первой вставки
+// 5. POST /certificates/999/domains — тот же документ по другому адресу (id сертификата — часть пути, поэтому и плана):
+//    сертификата 999 нет, EntityRouteParentWriter отвечает 404 до первой вставки
 
-echo "\n######## 5. POST /certificates/999/domains (same plan, certificate_id = 999)\n";
+echo "\n######## 5. POST /certificates/999/domains (the same document, certificate 999)\n";
 $pdo->beginTransaction();
 try {
-    new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $route_plan, data: $route_roots, arguments: ['certificate_id' => 999])->execute();
+    $missing_plan = new WritePlanner()->plan(
+        resource: DomainResource::class,
+        roots: $route_roots,
+        route: getDomainsRoute(certificate_id: 999),
+    );
+    new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $missing_plan, data: $route_roots)->execute();
 } catch (InvalidDocumentException|WriteNotFoundException $exception) {
     echo "######## response\n", json(['errors' => [$exception->toError()]]), "\n";
 } finally {

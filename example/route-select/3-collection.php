@@ -5,24 +5,23 @@
  *
  *     GET /certificates/1/domains?fields[domain]=domain_name
  *
- *     path: [CertificateResource::class => 'certificate_id', DomainResource::class => null]
- *     arguments: ['certificate_id' => 1]
+ *     RoutePath::ofCollection([certificate 1, domain])
  *
  * Коллекция под цепочкой предков. Детей отбирает сам запрос доменов (сертификат — CTE `p1`). Пустой список законен
  * (у сертификата может не быть доменов), поэтому над потоком стоит `EntityThrowIfRouteNotFoundReader`: он пропускает ресурсы
  * насквозь и, только если не прошло ни одного, выполняет запрос цепочки — есть строка сертификата — 200 и пустой
  * список, нет — 404.
  *
- * План, который строит планировщик по дереву запроса и пути (значений в нём нет — только имена аргументов):
+ * План, который строит планировщик по дереву запроса и пути:
  *
- *     EntityThrowIfRouteNotFoundNode CertificateResource {certificate_id}
+ *     EntityThrowIfRouteNotFoundNode CertificateResource 1
  *       chain:
  *         EntityScanNode row CertificateResource
  *       input:
  *         EntityScanNode row DomainResource (order by id)
  *
  * Ниже руками написано дерево читателей, которое сборщик строит по этому плану: запросы плана — текстом, запись
- * колонок — как `EntityScanNode::columns`, значение аргумента — в параметрах обоих запросов и у читателя проверки
+ * колонок — как `EntityScanNode::columns`, id из адреса — в параметрах обоих запросов и у читателя проверки
  * (для текста 404). Тот же запрос через `SelectPlanner` и `ReaderBuilder` — `example/route-select.php`.
  *
  * Ожидается: 200, три домена сертификата 1; запрос цепочки не выполняется.
@@ -44,8 +43,8 @@ use Ggs\JsonApiEngine\Executor\Select\SerializeReader;
 require __DIR__ . '/../../vendor/autoload.php';
 require __DIR__ . '/../db/connection.php';
 
-/** Значения адреса: их даёт вызывающий сборщику */
-$arguments = ['certificate_id' => 1];
+/** id из адреса: в плане они лежат в запросах и в узле маршрута */
+$ids = ['certificate_id' => 1];
 
 /** Запрос цепочки: строка ближайшего предка. Выполняется, только если коллекция пуста */
 const CHAIN_QUERY = <<<'SQL'
@@ -91,7 +90,7 @@ $tree = new EntityThrowIfRouteNotFoundReader(
         pdo: $pdo,
         sql: CHAIN_QUERY,
         parameters: [
-            't0_id_0' => $arguments['certificate_id'],
+            't0_id_0' => $ids['certificate_id'],
         ],
     ),
     source: new RegisterReader(
@@ -100,7 +99,7 @@ $tree = new EntityThrowIfRouteNotFoundReader(
                 pdo: $pdo,
                 sql: DOMAIN_QUERY,
                 parameters: [
-                    'p1_t0_id_0' => $arguments['certificate_id'],
+                    'p1_t0_id_0' => $ids['certificate_id'],
                 ],
             ),
             resource: new DomainResource(),
@@ -109,7 +108,7 @@ $tree = new EntityThrowIfRouteNotFoundReader(
         registry: $registry,
     ),
     type: 'certificate',
-    id: $arguments['certificate_id'],
+    id: $ids['certificate_id'],
 );
 
 if (in_array('--explain', $argv, true)) {

@@ -14,6 +14,8 @@ use Ggs\JsonApiEngine\Plan\Select\EntityThrowIfRouteNotFoundNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
 use Ggs\JsonApiEngine\Plan\Select\ThrowIfNotFoundNode;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\Route\Fixture\AssetResource;
 use Ggs\JsonApiEngine\Test\Route\Fixture\AssetsEntity;
 use Ggs\JsonApiEngine\Test\Route\Fixture\AssetTagResource;
@@ -26,11 +28,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Маршрут при чтении: путь ресурсов с именами аргументов получает планировщик (`plan()` с `path`), значения —
- * сборщик (`execute()` с `arguments`). Строгий путь (`GET /assets/{asset_id}`, `…/tags/{tag_id}`) — `data`-объект,
- * пустой результат — 404 без запроса проверки; коллекция под предками (`GET /assets/{asset_id}/tags`) — дети по
- * связи, пустой список — 200, если предок есть, и 404, если его нет. Объекты 1 и 2 с метками (10, 11 у первого, 12 у
- * второго; заметки у меток 10 и 12), объект 3 без меток. База — SQLite в памяти.
+ * Маршрут при чтении: путь (`Route\RoutePath`) со звеньями и их id получает планировщик (`plan()` с `route`). Путь к
+ * ресурсу (`GET /assets/2`, `…/tags/12`) — `data`-объект, пустой результат — 404 без запроса проверки; путь к
+ * коллекции под предками (`GET /assets/1/tags`) — дети по связи, пустой список — 200, если предок есть, и 404, если
+ * его нет. Объекты 1 и 2 с метками (10, 11 у первого, 12 у второго; заметки у меток 10 и 12), объект 3 без меток.
+ * База — SQLite в памяти.
  */
 final class RouteTest extends TestCase
 {
@@ -70,23 +72,17 @@ final class RouteTest extends TestCase
             tree: new QueryParser()->parse(resource: AssetResource::class, query_request: new QueryRequest(
                 include: 'tags',
             )),
-            path: [AssetResource::class => 'asset_id'],
+            route: self::getRoute(ids: [2], resources: [AssetResource::class]),
         )['sql'];
         self::assertInstanceOf(ThrowIfNotFoundNode::class, $plan);
-        self::assertStringStartsWith("ThrowIfNotFoundNode AssetResource {asset_id}\n", SelectPlanPrinter::getTree(node: $plan));
-        // Значения в плане нет: на его месте имя аргумента, и в запросе детей тоже
-        self::assertStringContainsString('"t0_id_0":"{asset_id}"', SelectPlanPrinter::getQueries(node: $plan));
-        self::assertStringContainsString('"p1_t0_id_0":"{asset_id}"', SelectPlanPrinter::getQueries(node: $plan));
+        self::assertStringStartsWith("ThrowIfNotFoundNode AssetResource 2\n", SelectPlanPrinter::getTree(node: $plan));
 
-        $document = $this->getDocument(plan: $plan, arguments: ['asset_id' => 2]);
+        $document = $this->getDocument(plan: $plan);
         // data — объект, а не список
         self::assertSame('2', $document['data']['id']);
         self::assertSame(['name' => 'van'], $document['data']['attributes']);
         // Условие по id стоит и в запросе детей: меток других объектов нет
         self::assertSame(['12'], array_column($document['included'], 'id'));
-
-        // Тот же план — другое значение
-        self::assertSame('1', $this->getDocument(plan: $plan, arguments: ['asset_id' => 1])['data']['id']);
     }
 
     public function testSingleResourceNeedsNoDeclaredFilter(): void
@@ -102,11 +98,11 @@ final class RouteTest extends TestCase
     {
         $plan = new SelectPlanner()->plan(
             tree: new QueryParser()->parse(resource: AssetResource::class, query_request: new QueryRequest()),
-            path: [AssetResource::class => 'asset_id'],
+            route: self::getRoute(ids: [999], resources: [AssetResource::class]),
         )['sql'];
 
         try {
-            $this->getDocument(plan: $plan, arguments: ['asset_id' => 999]);
+            $this->getDocument(plan: $plan);
             self::fail('SelectNotFoundException expected');
         } catch (SelectNotFoundException $exception) {
             self::assertSame('asset', $exception->type);
@@ -117,11 +113,11 @@ final class RouteTest extends TestCase
 
     public function testChildrenUnderParent(): void
     {
-        $plan = $this->getTagsPlan(query_request: new QueryRequest(
+        $plan = $this->getTagsPlan(asset_id: 1, query_request: new QueryRequest(
             sort: 'tag',
         ));
         self::assertInstanceOf(EntityThrowIfRouteNotFoundNode::class, $plan);
-        self::assertStringStartsWith("EntityThrowIfRouteNotFoundNode AssetResource {asset_id}\n  chain:\n", SelectPlanPrinter::getTree(node: $plan));
+        self::assertStringStartsWith("EntityThrowIfRouteNotFoundNode AssetResource 1\n  chain:\n", SelectPlanPrinter::getTree(node: $plan));
         $queries = SelectPlanPrinter::getQueries(node: $plan);
         // Запрос цепочки — строка предка по id
         self::assertStringContainsString("route chain row " . AssetResource::class . ":\n  select t0.id as t0_id from assets as t0 where t0.id = :t0_id_0", $queries);
@@ -129,7 +125,7 @@ final class RouteTest extends TestCase
         self::assertStringContainsString('with p1 as ( select t0.id as id from assets as t0 where t0.id = :p1_t0_id_0 )', $queries);
         self::assertStringContainsString('t0.asset_id in ( select id from p1 )', $queries);
 
-        $document = $this->getDocument(plan: $plan, arguments: ['asset_id' => 1]);
+        $document = $this->getDocument(plan: $plan);
         // Список, по сортировке клиента; меток объекта 2 нет
         self::assertSame(['11', '10'], array_column($document['data'], 'id'));
         self::assertSame(['tag' => 'cold'], $document['data'][0]['attributes']);
@@ -137,12 +133,9 @@ final class RouteTest extends TestCase
 
     public function testParentConditionReachesNestedIncludes(): void
     {
-        $document = $this->getDocument(
-            plan: $this->getTagsPlan(query_request: new QueryRequest(
-                include: 'notes,asset',
-            )),
-            arguments: ['asset_id' => 1],
-        );
+        $document = $this->getDocument(plan: $this->getTagsPlan(asset_id: 1, query_request: new QueryRequest(
+            include: 'notes,asset',
+        )));
 
         self::assertSame(['10', '11'], array_column($document['data'], 'id'));
         // Заметки — только меток этого объекта (заметки 101 метки 12 нет); справочник asset читается как обычно
@@ -157,24 +150,13 @@ final class RouteTest extends TestCase
     public function testParentWithoutChildrenIsEmptyList(): void
     {
         // Список пуст, но предок есть: 200
-        self::assertSame([], $this->getDocument(plan: $this->getTagsPlan(query_request: new QueryRequest()), arguments: ['asset_id' => 3])['data']);
-    }
-
-    public function testEmptyListBecauseOfClientFilterIsNotAnError(): void
-    {
-        $plan = new SelectPlanner()->plan(
-            tree: new QueryParser()->parse(resource: TagNoteResource::class, query_request: new QueryRequest()),
-            path: [AssetResource::class => 'asset_id', AssetTagResource::class => 'tag_id', TagNoteResource::class => null],
-        )['sql'];
-
-        // У метки 11 заметок нет, цепочка «объект 1 → метка 11» существует
-        self::assertSame([], $this->getDocument(plan: $plan, arguments: ['asset_id' => 1, 'tag_id' => 11])['data']);
+        self::assertSame([], $this->getDocument(plan: $this->getTagsPlan(asset_id: 3, query_request: new QueryRequest()))['data']);
     }
 
     public function testUnknownParentIsNotFound(): void
     {
         try {
-            $this->getDocument(plan: $this->getTagsPlan(query_request: new QueryRequest()), arguments: ['asset_id' => 999]);
+            $this->getDocument(plan: $this->getTagsPlan(asset_id: 999, query_request: new QueryRequest()));
             self::fail('SelectNotFoundException expected');
         } catch (SelectNotFoundException $exception) {
             self::assertSame('asset', $exception->type);
@@ -199,14 +181,14 @@ final class RouteTest extends TestCase
     {
         $plan = new SelectPlanner()->plan(
             tree: new QueryParser()->parse(resource: AssetTagResource::class, query_request: new QueryRequest()),
-            path: [AssetResource::class => 'asset_id', AssetTagResource::class => 'tag_id'],
+            route: self::getRoute(ids: [$asset_id, $tag_id], resources: [AssetResource::class, AssetTagResource::class]),
         )['sql'];
-        // Строгий путь: проверяющего узла цепочки нет, предок стоит в самом запросе
+        // Путь к ресурсу: проверяющего узла цепочки нет, предок стоит в самом запросе
         self::assertInstanceOf(ThrowIfNotFoundNode::class, $plan);
         self::assertStringNotContainsString('route chain', SelectPlanPrinter::getQueries(node: $plan));
 
         try {
-            $document = $this->getDocument(plan: $plan, arguments: ['asset_id' => $asset_id, 'tag_id' => $tag_id]);
+            $document = $this->getDocument(plan: $plan);
             self::assertTrue($is_found);
             self::assertSame((string) $tag_id, $document['data']['id']);
         } catch (SelectNotFoundException $exception) {
@@ -234,15 +216,18 @@ final class RouteTest extends TestCase
     {
         $plan = new SelectPlanner()->plan(
             tree: new QueryParser()->parse(resource: TagNoteResource::class, query_request: new QueryRequest()),
-            path: [AssetResource::class => 'asset_id', AssetTagResource::class => 'tag_id', TagNoteResource::class => 'note_id'],
+            route: self::getRoute(
+                ids: [$asset_id, $tag_id, $note_id],
+                resources: [AssetResource::class, AssetTagResource::class, TagNoteResource::class],
+            ),
         )['sql'];
         // Оба предка — CTE одного запроса: дальний p2, ближний p1
         $queries = SelectPlanPrinter::getQueries(node: $plan);
         self::assertStringContainsString('with p2 as ( select t0.id as id from assets as t0 where t0.id = :p2_t0_id_0 ), p1 as (', $queries);
-        self::assertStringContainsString('"p2_t0_id_0":"{asset_id}","p1_t0_id_1":"{tag_id}","t0_id_2":"{note_id}"', $queries);
+        self::assertStringContainsString("\"p2_t0_id_0\":{$asset_id},\"p1_t0_id_1\":{$tag_id},\"t0_id_2\":{$note_id}", $queries);
 
         try {
-            $document = $this->getDocument(plan: $plan, arguments: ['asset_id' => $asset_id, 'tag_id' => $tag_id, 'note_id' => $note_id]);
+            $document = $this->getDocument(plan: $plan);
             self::assertTrue($is_found);
             self::assertSame((string) $note_id, $document['data']['id']);
         } catch (SelectNotFoundException $exception) {
@@ -253,92 +238,92 @@ final class RouteTest extends TestCase
 
     public function testCollectionUnderBrokenChainNamesNearestAncestor(): void
     {
-        $plan = new SelectPlanner()->plan(
-            tree: new QueryParser()->parse(resource: TagNoteResource::class, query_request: new QueryRequest()),
-            path: [AssetResource::class => 'asset_id', AssetTagResource::class => 'tag_id', TagNoteResource::class => null],
-        )['sql'];
+        // У метки 11 заметок нет, цепочка «объект 1 → метка 11» существует: пустой список
+        self::assertSame([], $this->getDocument(plan: $this->getNotesPlan(asset_id: 1, tag_id: 11))['data']);
+        self::assertSame(['101'], array_column($this->getDocument(plan: $this->getNotesPlan(asset_id: 2, tag_id: 12))['data'], 'id'));
 
         // Метка 12 есть, но у объекта 2: под объектом 1 такой цепочки нет
         try {
-            $this->getDocument(plan: $plan, arguments: ['asset_id' => 1, 'tag_id' => 12]);
+            $this->getDocument(plan: $this->getNotesPlan(asset_id: 1, tag_id: 12));
             self::fail('SelectNotFoundException expected');
         } catch (SelectNotFoundException $exception) {
             self::assertSame('asset-tag', $exception->type);
             self::assertSame(12, $exception->id);
         }
-        self::assertSame(['101'], array_column($this->getDocument(plan: $plan, arguments: ['asset_id' => 2, 'tag_id' => 12])['data'], 'id'));
     }
 
-    /**
-     * @return iterable<string, array{class-string, array<class-string, ?string>, string}>
-     */
-    public static function getInvalidPaths(): iterable
-    {
-        yield 'path does not end with the root' => [AssetTagResource::class, [AssetResource::class => 'asset_id'], 'must end with the resource of the query tree'];
-        yield 'ancestor without an argument' => [AssetTagResource::class, [AssetResource::class => null, AssetTagResource::class => null], 'needs an argument name'];
-        yield 'repeated argument name' => [AssetTagResource::class, [AssetResource::class => 'id', AssetTagResource::class => 'id'], 'argument names must be unique'];
-        yield 'no relationship' => [TagNoteResource::class, [AssetResource::class => 'asset_id', TagNoteResource::class => null], 'no one-to-many relationship'];
-        yield 'wrong direction' => [AssetResource::class, [AssetTagResource::class => 'tag_id', AssetResource::class => null], 'no one-to-many relationship'];
-    }
-
-    /**
-     * @param class-string             $resource
-     * @param array<class-string, ?string> $path
-     */
-    #[DataProvider('getInvalidPaths')]
-    public function testInvalidPathIsPlanError(string $resource, array $path, string $message): void
+    public function testRouteMustLeadToTheRootOfTheTree(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage($message);
+        $this->expectExceptionMessage('the query tree is of ' . AssetTagResource::class);
         new SelectPlanner()->plan(
-            tree: new QueryParser()->parse(resource: $resource, query_request: new QueryRequest()),
-            path: $path,
+            tree: new QueryParser()->parse(resource: AssetTagResource::class, query_request: new QueryRequest()),
+            route: self::getRoute(ids: [1], resources: [AssetResource::class]),
         );
-    }
-
-    /**
-     * @return iterable<string, array{array<string, mixed>, string}>
-     */
-    public static function getInvalidArguments(): iterable
-    {
-        yield 'missing' => [[], 'Route argument asset_id is required by the plan and was not given'];
-        yield 'not int' => [['asset_id' => '1'], 'Route argument asset_id must be int, got string'];
-    }
-
-    /**
-     * @param array<string, mixed> $arguments
-     */
-    #[DataProvider('getInvalidArguments')]
-    public function testInvalidArgumentIsBuildError(array $arguments, string $message): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage($message);
-        $this->getDocument(plan: $this->getTagsPlan(query_request: new QueryRequest()), arguments: $arguments);
     }
 
     public function testPlanWithoutRouteIsUnchanged(): void
     {
         $tree = new QueryParser()->parse(resource: AssetTagResource::class, query_request: new QueryRequest());
-        foreach ([[], [AssetTagResource::class => null]] as $path) {
-            $plan = new SelectPlanner()->plan(tree: $tree, path: $path)['sql'];
+        // Нет пути и путь к коллекции без предков — одно и то же: обычная коллекция без обёрток
+        foreach ([null, self::getRoute(ids: [], resources: [AssetTagResource::class])] as $route) {
+            $plan = new SelectPlanner()->plan(tree: $tree, route: $route)['sql'];
             self::assertStringNotContainsString('with', SelectPlanPrinter::getQueries(node: $plan));
             self::assertSame(['10', '11', '12'], array_column($this->getDocument(plan: $plan)['data'], 'id'));
         }
     }
 
-    private function getTagsPlan(QueryRequest $query_request): mixed
+    /**
+     * Путь из ресурсов и их id по порядку: id на каждый ресурс — путь к ресурсу, на один меньше — к коллекции.
+     *
+     * @param list<int>          $ids
+     * @param list<class-string> $resources
+     */
+    private static function getRoute(array $ids, array $resources): RoutePath
+    {
+        $segments = array_map(
+            static fn(string $resource, ?int $id): RouteSegment => new RouteSegment(
+                resource: $resource,
+                id: $id,
+            ),
+            $resources,
+            array_pad($ids, \count($resources), null),
+        );
+
+        return \count($ids) === \count($resources)
+            ? RoutePath::ofResource(segments: $segments)
+            : RoutePath::ofCollection(segments: $segments);
+    }
+
+    /**
+     * `GET /assets/{asset_id}/tags`.
+     */
+    private function getTagsPlan(int $asset_id, QueryRequest $query_request): mixed
     {
         return new SelectPlanner()->plan(
             tree: new QueryParser()->parse(resource: AssetTagResource::class, query_request: $query_request),
-            path: [AssetResource::class => 'asset_id', AssetTagResource::class => null],
+            route: self::getRoute(ids: [$asset_id], resources: [AssetResource::class, AssetTagResource::class]),
         )['sql'];
     }
 
     /**
-     * @param array<string, mixed> $arguments
+     * `GET /assets/{asset_id}/tags/{tag_id}/notes`.
+     */
+    private function getNotesPlan(int $asset_id, int $tag_id): mixed
+    {
+        return new SelectPlanner()->plan(
+            tree: new QueryParser()->parse(resource: TagNoteResource::class, query_request: new QueryRequest()),
+            route: self::getRoute(
+                ids: [$asset_id, $tag_id],
+                resources: [AssetResource::class, AssetTagResource::class, TagNoteResource::class],
+            ),
+        )['sql'];
+    }
+
+    /**
      * @return array{data: mixed, included: list<array<string, mixed>>}
      */
-    private function getDocument(mixed $plan, array $arguments = []): array
+    private function getDocument(mixed $plan): array
     {
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
@@ -347,6 +332,6 @@ final class RouteTest extends TestCase
             ),
         );
 
-        return json_decode(json_encode($builder->execute(plan: $plan, arguments: $arguments), JSON_THROW_ON_ERROR), true);
+        return json_decode(json_encode($builder->execute(plan: $plan), JSON_THROW_ON_ERROR), true);
     }
 }

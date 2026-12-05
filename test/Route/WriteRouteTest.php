@@ -16,6 +16,10 @@ use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Write\EntityRouteParentNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
+use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
+use Ggs\JsonApiEngine\Route\RouteLink;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\EntityLock\Fixture\CalibrationResource;
 use Ggs\JsonApiEngine\Test\EntityLock\Fixture\PointResource;
 use Ggs\JsonApiEngine\Test\EntityLock\Fixture\SensorResource;
@@ -27,9 +31,9 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/../../example/db/connection.php';
 
 /**
- * Маршрут при записи: путь ресурсов с именами аргументов получает планировщик (`WritePlanner::plan()` с `path`),
- * значения — сборщик (`WriterBuilder::getRoot()` с `arguments`), как у чтения. Путь из нескольких предков
- * проверяется одним запросом до первой записи; аргумент самого ресурса сверяется с id корневой операции.
+ * Маршрут при записи: тот же путь (`Route\RoutePath`), что у чтения, получает `WritePlanner::plan()` с `route`.
+ * Путь из нескольких предков проверяется одним запросом до первой записи; id самого ресурса из пути сверяется с id
+ * корневой операции при планировании.
  *
  * Датчик 5 с калибровкой 50, датчик 6 без калибровок — SQLite в памяти; сертификат 1 с доменами 1–3 — база примера
  * (транзакция с откатом).
@@ -52,25 +56,27 @@ final class WriteRouteTest extends TestCase
         $this->pdo->exec('insert into calibrations (id, sensor_id, value) values (50, 5, 100)');
     }
 
-    public function testPathBecomesChainOfRouteParents(): void
+    public function testPathBecomesLinksOfRouteParent(): void
     {
-        $plan = new WritePlanner()->plan(
-            resource: PointResource::class,
-            roots: self::getPoint(),
-            path: [SensorResource::class => 'sensor_id', CalibrationResource::class => 'calibration_id', PointResource::class => null],
-        );
+        $plan = self::getPointsPlan(sensor_id: 5, calibration_id: 50);
 
-        // Ближайший предок — родитель корня, в нём — его предок; значений в плане нет
+        // Предки от ближайшего: родитель корня, затем его предок — с id из адреса
         self::assertEquals(
             new EntityRouteParentNode(
-                parent: CalibrationResource::class,
-                argument: 'calibration_id',
-                relation: ['id', 'calibration_id'],
-                ancestor: new EntityRouteParentNode(
-                    parent: SensorResource::class,
-                    argument: 'sensor_id',
-                    relation: ['id', 'sensor_id'],
-                ),
+                links: [
+                    new RouteLink(
+                        resource: CalibrationResource::class,
+                        id: 50,
+                        key: 'id',
+                        column: 'calibration_id',
+                    ),
+                    new RouteLink(
+                        resource: SensorResource::class,
+                        id: 5,
+                        key: 'id',
+                        column: 'sensor_id',
+                    ),
+                ],
             ),
             $plan->route,
         );
@@ -80,104 +86,67 @@ final class WriteRouteTest extends TestCase
     {
         // Исполнители пишут каждый запрос в error_log(): PHPUnit перехватывает его и не печатает
         $this->expectErrorLog();
-        $writer = $this->getPointsWriter(arguments: ['sensor_id' => 5, 'calibration_id' => 50]);
+        $writer = $this->getPointsWriter(sensor_id: 5, calibration_id: 50);
 
         $route = $writer->explain()['route'];
         self::assertSame(EntityRouteParentWriter::class, $route['node']);
         self::assertSame(50, $route['id']);
-        self::assertSame(5, $route['ancestor']['id']);
+        self::assertSame([5], array_column($route['ancestors'], 'id'));
 
         self::assertSame([50], array_column($writer->execute(), 'calibration_id'));
         self::assertSame([['calibration_id' => 50, 'level' => 3]], $this->pdo->query('select calibration_id, level from points')->fetchAll());
     }
 
     /**
-     * @return iterable<string, array{array<string, int>}>
+     * @return iterable<string, array{int, int}>
      */
     public static function getBrokenChains(): iterable
     {
         // Калибровка 50 есть, но у датчика 5
-        yield 'parent under another ancestor' => [['sensor_id' => 6, 'calibration_id' => 50]];
-        yield 'unknown ancestor' => [['sensor_id' => 999, 'calibration_id' => 50]];
-        yield 'unknown parent' => [['sensor_id' => 5, 'calibration_id' => 999]];
+        yield 'parent under another ancestor' => [6, 50];
+        yield 'unknown ancestor' => [999, 50];
+        yield 'unknown parent' => [5, 999];
     }
 
-    /**
-     * @param array<string, int> $arguments
-     */
     #[DataProvider('getBrokenChains')]
-    public function testBrokenChainIsNotFoundBeforeTheFirstWrite(array $arguments): void
+    public function testBrokenChainIsNotFoundBeforeTheFirstWrite(int $sensor_id, int $calibration_id): void
     {
-        // Исполнители пишут каждый запрос в error_log(): PHPUnit перехватывает его и не печатает
         $this->expectErrorLog();
         try {
-            $this->getPointsWriter(arguments: $arguments)->execute();
+            $this->getPointsWriter(sensor_id: $sensor_id, calibration_id: $calibration_id)->execute();
             self::fail('WriteNotFoundException expected');
         } catch (WriteNotFoundException $exception) {
             // Какое звено не сошлось, не выясняется: под этим путём нет родителя
-            self::assertSame(['type' => 'calibration', 'id' => (string) $arguments['calibration_id']], $exception->toError()['meta']);
+            self::assertSame(['type' => 'calibration', 'id' => (string) $calibration_id], $exception->toError()['meta']);
         }
         self::assertSame([], $this->pdo->query('select id from points')->fetchAll());
     }
 
-    /**
-     * @return iterable<string, array{array<string, mixed>, string}>
-     */
-    public static function getInvalidArguments(): iterable
-    {
-        yield 'missing' => [['calibration_id' => 50], 'Route argument sensor_id is required by the plan and was not given'];
-        yield 'not int' => [['sensor_id' => 5, 'calibration_id' => '50'], 'Route argument calibration_id must be int, got string'];
-    }
-
-    /**
-     * @param array<string, mixed> $arguments
-     */
-    #[DataProvider('getInvalidArguments')]
-    public function testInvalidArgumentIsBuildError(array $arguments, string $message): void
+    public function testRouteMustLeadToTheEntryResource(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage($message);
-        $this->getPointsWriter(arguments: $arguments);
+        $this->expectExceptionMessage('the entry point is ' . PointResource::class);
+        new WritePlanner()->plan(
+            resource: PointResource::class,
+            roots: [],
+            route: RoutePath::ofCollection(
+                segments: [
+                    new RouteSegment(
+                        resource: CalibrationResource::class,
+                    ),
+                ],
+            ),
+        );
     }
 
-    /**
-     * @return iterable<string, array{class-string, array<class-string, ?string>, string}>
-     */
-    public static function getInvalidPaths(): iterable
+    public function testResourceIdOfTheRouteIsComparedWithTheOperation(): void
     {
-        yield 'path does not end with the resource' => [PointResource::class, [CalibrationResource::class => 'calibration_id'], 'must end with the resource of the entry point'];
-        yield 'ancestor without an argument' => [PointResource::class, [CalibrationResource::class => null, PointResource::class => null], 'needs an argument name'];
-        yield 'repeated argument name' => [PointResource::class, [SensorResource::class => 'id', CalibrationResource::class => 'id', PointResource::class => null], 'argument names must be unique'];
-        yield 'no relationship' => [PointResource::class, [SensorResource::class => 'sensor_id', PointResource::class => null], 'no owner-side relationship'];
-    }
-
-    /**
-     * @param class-string                 $resource
-     * @param array<class-string, ?string> $path
-     */
-    #[DataProvider('getInvalidPaths')]
-    public function testInvalidPathIsPlanError(string $resource, array $path, string $message): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage($message);
-        new WritePlanner()->plan(resource: $resource, roots: [], path: $path);
-    }
-
-    public function testResourceArgumentIsComparedWithTheOperation(): void
-    {
-        // Исполнители пишут каждый запрос в error_log(): PHPUnit перехватывает его и не печатает
         $this->expectErrorLog();
         $pdo = getPDO();
         $pdo->beginTransaction();
         try {
-            // DELETE /certificates/1/domains/2: тот же путь, что у чтения, — с аргументом самого ресурса
+            // DELETE /certificates/1/domains/2: тот же путь, что у чтения, — с id самого ресурса
             $roots = [new WriteDocumentParser()->delete(resource: DomainResource::class, id: '2')];
-            $plan = new WritePlanner()->plan(
-                resource: DomainResource::class,
-                roots: $roots,
-                path: [CertificateResource::class => 'certificate_id', DomainResource::class => 'domain_id'],
-            );
-            self::assertSame('domain_id', $plan->argument);
             $builder = new WriterBuilder(
                 pdo: $pdo,
                 lock: false,
@@ -186,50 +155,39 @@ final class WriteRouteTest extends TestCase
                 ),
             );
 
-            // id из адреса разошёлся с id операции — ошибка вызывающего кода
+            // id из адреса разошёлся с id операции — ошибка вызывающего кода, при планировании
             try {
-                $builder->getRoot(plan: $plan, data: $roots, arguments: ['certificate_id' => 1, 'domain_id' => 3]);
+                self::getDomainPlan(roots: $roots, certificate_id: 1, domain_id: 3);
                 self::fail('LogicException expected');
             } catch (LogicException $exception) {
-                self::assertStringContainsString('Route argument domain_id = 3 is the id of the resource', $exception->getMessage());
+                self::assertStringContainsString('Route path names the resource 3', $exception->getMessage());
             }
 
             // Домен 2 под сертификатом 2 не найден: принадлежность проверяет колонка связи в WHERE
             try {
-                $builder->getRoot(plan: $plan, data: $roots, arguments: ['certificate_id' => 2, 'domain_id' => 2])->execute();
+                $builder->getRoot(plan: self::getDomainPlan(roots: $roots, certificate_id: 2, domain_id: 2), data: $roots)->execute();
                 self::fail('WriteNotFoundException expected');
             } catch (WriteNotFoundException $exception) {
                 self::assertSame(['type' => 'domain', 'id' => '2'], $exception->toError()['meta']);
             }
 
-            $builder->getRoot(plan: $plan, data: $roots, arguments: ['certificate_id' => 1, 'domain_id' => 2])->execute();
+            $builder->getRoot(plan: self::getDomainPlan(roots: $roots, certificate_id: 1, domain_id: 2), data: $roots)->execute();
             self::assertSame([1, 3], $pdo->query('select id from domains where certificate_id = 1 order by id')->fetchAll(PDO::FETCH_COLUMN));
         } finally {
             $pdo->rollBack();
         }
     }
 
-    public function testResourceArgumentDoesNotFitInsert(): void
+    public function testPathToTheResourceDoesNotFitInsert(): void
     {
         $roots = new WriteDocumentParser()->insert(
             resource: DomainResource::class,
             document: ['data' => ['type' => 'domain', 'attributes' => ['domain_name' => 'r.test']]],
         );
-        $plan = new WritePlanner()->plan(
-            resource: DomainResource::class,
-            roots: $roots,
-            path: [CertificateResource::class => 'certificate_id', DomainResource::class => 'domain_id'],
-        );
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('every root operation must update or delete this resource');
-        new WriterBuilder(
-            pdo: getPDO(),
-            lock: false,
-            container: new ArrayContainer(
-                services: ExampleResources::getAll(),
-            ),
-        )->getRoot(plan: $plan, data: $roots, arguments: ['certificate_id' => 1, 'domain_id' => 2]);
+        self::getDomainPlan(roots: $roots, certificate_id: 1, domain_id: 2);
     }
 
     /**
@@ -244,25 +202,64 @@ final class WriteRouteTest extends TestCase
     }
 
     /**
-     * `POST /sensors/{sensor_id}/calibrations/{calibration_id}/points`.
-     *
-     * @param array<string, mixed> $arguments
+     * План `POST /sensors/{sensor_id}/calibrations/{calibration_id}/points`.
      */
-    private function getPointsWriter(array $arguments): WriteRootWriter
+    private static function getPointsPlan(int $sensor_id, int $calibration_id): WriteRootNode
     {
-        $roots = self::getPoint();
-        $plan = new WritePlanner()->plan(
+        return new WritePlanner()->plan(
             resource: PointResource::class,
-            roots: $roots,
-            path: [SensorResource::class => 'sensor_id', CalibrationResource::class => 'calibration_id', PointResource::class => null],
+            roots: self::getPoint(),
+            route: RoutePath::ofCollection(
+                segments: [
+                    new RouteSegment(
+                        resource: SensorResource::class,
+                        id: $sensor_id,
+                    ),
+                    new RouteSegment(
+                        resource: CalibrationResource::class,
+                        id: $calibration_id,
+                    ),
+                    new RouteSegment(
+                        resource: PointResource::class,
+                    ),
+                ],
+            ),
         );
+    }
 
+    private function getPointsWriter(int $sensor_id, int $calibration_id): WriteRootWriter
+    {
         return new WriterBuilder(
             pdo: $this->pdo,
             lock: false,
             container: new ArrayContainer(
                 services: [new SensorResource(), new CalibrationResource(), new PointResource()],
             ),
-        )->getRoot(plan: $plan, data: $roots, arguments: $arguments);
+        )->getRoot(plan: self::getPointsPlan(sensor_id: $sensor_id, calibration_id: $calibration_id), data: self::getPoint());
+    }
+
+    /**
+     * План записи по адресу `/certificates/{certificate_id}/domains/{domain_id}`.
+     *
+     * @param list<WriteOperation> $roots
+     */
+    private static function getDomainPlan(array $roots, int $certificate_id, int $domain_id): WriteRootNode
+    {
+        return new WritePlanner()->plan(
+            resource: DomainResource::class,
+            roots: $roots,
+            route: RoutePath::ofResource(
+                segments: [
+                    new RouteSegment(
+                        resource: CertificateResource::class,
+                        id: $certificate_id,
+                    ),
+                    new RouteSegment(
+                        resource: DomainResource::class,
+                        id: $domain_id,
+                    ),
+                ],
+            ),
+        );
     }
 }

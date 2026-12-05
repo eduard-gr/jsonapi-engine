@@ -14,7 +14,6 @@ use Ggs\JsonApiEngine\Plan\Select\JoinNode;
 use Ggs\JsonApiEngine\Plan\Select\MergeNestJoinNode;
 use Ggs\JsonApiEngine\Plan\Select\PreloadNode;
 use Ggs\JsonApiEngine\Plan\Select\ResourceNode;
-use Ggs\JsonApiEngine\Plan\Select\RouteArgument;
 use Ggs\JsonApiEngine\Plan\Select\EntityThrowIfRouteNotFoundNode;
 use Ggs\JsonApiEngine\Plan\Select\EntitySharedJoinNode;
 use Ggs\JsonApiEngine\Plan\Select\ThrowIfNotFoundNode;
@@ -47,7 +46,7 @@ use sad_spirit\pg_builder\SqlBuilderWalker;
  *    relation[0] (outer) и relation[1] (inner) и именем связи; у MergeNestJoinReader оба входа обёрнуты
  *    в проверку порядка: outer — UniqueAscendingKeyReader (строго по relation[0]), inner — AscendingKeyReader
  *    (по неубыванию relation[1]).
- * В корне плана (обёртки маршрута, `SelectPlanner::plan()` с `path`; в плане бывает только одна из них):
+ * В корне плана (обёртки маршрута, `SelectPlanner::plan()` с `route`; в плане бывает только одна из них):
  *  - ThrowIfNotFoundNode — ThrowIfNotFoundReader над всем остальным: поток как есть, пустой поток —
  *    SelectNotFoundException (404); execute() по этому узлу создаёт Document с data-объектом;
  *  - EntityThrowIfRouteNotFoundNode — EntityThrowIfRouteNotFoundReader над потоком детей: запрос цепочки предков
@@ -73,13 +72,9 @@ use sad_spirit\pg_builder\SqlBuilderWalker;
  * источников (`Model\ForeignDataSource`) для ForeignDataScanNode: источник — сервис со своими зависимостями.
  *
  * Аргументы маршрута (`$arguments` у build() и execute(); `/certificates/3/notes` → `['certificate_id' => 3]`) —
- * значения одного выполнения, в плане их нет. Сборщик раздаёт их во все места:
- *  - аргументы пути (`SelectPlanner::plan()` с `path`) — в плане на их месте `Plan\Select\RouteArgument`: значение
- *    подставляется в параметры каждого запроса, где стоит условие (корень, CTE предков в запросах под ним, запрос
- *    цепочки), в условия чужого источника и уходит читателям маршрута для текста 404. Значения аргумента нет или
- *    оно не целое — LogicException при сборке;
- *  - каждому ForeignDataScanReader весь массив передаётся как есть: что с ним делать, решает источник. Поэтому
- *    лишние ключи не ошибка.
+ * значения одного выполнения, в плане их нет: сборщик передаёт их каждому ForeignDataScanReader как есть, что с ними
+ * делать, решает источник. Запросы к сущностям их не получают: id ресурсов пути маршрута (`SelectPlanner::plan()`
+ * с `route`) уже лежат в плане.
  *
  * Дерево читателей одноразовое (см. PullExecutorInterface), план — нет: на каждое выполнение нужен новый вызов
  * build() или execute(). execute() каждый раз создаёт новый реестр; build() получает реестр снаружи.
@@ -111,9 +106,7 @@ final readonly class ReaderBuilder
      * Выполняет план: документ JSON:API над новым деревом читателей с новым реестром. Сам метод запросов не
      * делает — документ ленивый: запросы идут при json_encode() документа, там же бросаются ошибки выполнения (404).
      *
-     * @param array<string, mixed> $arguments аргументы маршрута: значения аргументов пути (обязательны, целые) и всё,
-     *                                        что нужно чужим источникам, — те получают массив как есть
-     * @throws LogicException если значения аргумента пути нет или оно не целое
+     * @param array<string, mixed> $arguments аргументы маршрута — их получает каждый чужой источник
      */
     public function execute(
         ThrowIfNotFoundNode|EntityThrowIfRouteNotFoundNode|ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $plan,
@@ -133,10 +126,8 @@ final readonly class ReaderBuilder
      * Дерево читателей по плану.
      *
      * @param ResourceRegistry     $registry  реестр выполнения: его же должен получить Document
-     * @param array<string, mixed> $arguments аргументы маршрута: значения аргументов пути (обязательны, целые) и всё,
-     *                                        что нужно чужим источникам, — те получают массив как есть
-     * @throws LogicException если план не прошёл шаг sql, узел стоит не на своём месте, значения аргумента пути нет
-     *                        или оно не целое
+     * @param array<string, mixed> $arguments аргументы маршрута — их получает каждый чужой источник
+     * @throws LogicException если план не прошёл шаг sql или узел стоит не на своём месте
      */
     public function build(
         ThrowIfNotFoundNode|EntityThrowIfRouteNotFoundNode|ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode $plan,
@@ -148,7 +139,7 @@ final readonly class ReaderBuilder
             return new ThrowIfNotFoundReader(
                 source: $this->getNode(node: $plan->input, registry: $registry, arguments: $arguments),
                 type: $plan->resource::getType(),
-                id: new RouteArgument(name: $plan->argument)->getValue(arguments: $arguments),
+                id: $plan->id,
             );
         }
         if ($plan instanceof EntityThrowIfRouteNotFoundNode) {
@@ -156,11 +147,11 @@ final readonly class ReaderBuilder
                 chain: new EntityScanReader(
                     pdo: $this->pdo,
                     sql: $plan->chain->select->dispatch(new SqlBuilderWalker()),
-                    parameters: $plan->chain->getParameters(arguments: $arguments),
+                    parameters: $plan->chain->parameters,
                 ),
                 source: $this->getNode(node: $plan->input, registry: $registry, arguments: $arguments),
                 type: $plan->resource::getType(),
-                id: new RouteArgument(name: $plan->argument)->getValue(arguments: $arguments),
+                id: $plan->id,
             );
         }
 
@@ -230,7 +221,7 @@ final readonly class ReaderBuilder
         $query = new EntityScanReader(
             pdo: $this->pdo,
             sql: $node->select->dispatch(new SqlBuilderWalker()),
-            parameters: $node->getParameters(arguments: $arguments),
+            parameters: $node->parameters,
         );
 
         // Один ресурс: строку никто не делит, EntitySharedWindowReader не нужен
@@ -272,7 +263,7 @@ final readonly class ReaderBuilder
             source: new ForeignDataScanReader(
                 source: $source,
                 columns: $node->getColumns(),
-                conditions: $node->getConditions(arguments: $arguments),
+                conditions: $node->getConditions(),
                 order: $node->getSortOrder(),
                 arguments: $arguments,
             ),

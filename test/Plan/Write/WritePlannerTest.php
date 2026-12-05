@@ -34,6 +34,9 @@ use Ggs\JsonApiEngine\Parser\Write\RelationshipOperation;
 use Ggs\JsonApiEngine\Example\Resource\LogResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\BrokenLinkResource;
 use PHPUnit\Framework\TestCase;
+use Ggs\JsonApiEngine\Route\RouteLink;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * WritePlanner: план по форме дерева операций — ветви места только для встреченных операций, связи в порядке
@@ -219,20 +222,33 @@ final class WritePlannerTest extends TestCase
         $plan = new WritePlanner()->plan(
             resource: DomainResource::class,
             roots: $roots,
-            path: [CertificateResource::class => 'certificate_id', DomainResource::class => null],
+            route: RoutePath::ofCollection(
+                segments: [
+                    new RouteSegment(
+                        resource: CertificateResource::class,
+                        id: 7,
+                    ),
+                    new RouteSegment(
+                        resource: DomainResource::class,
+                    ),
+                ],
+            ),
         );
 
-        // id родителя — значение, в плане его нет
+        // Родитель с его id из адреса и колонки связи
         self::assertEquals(
             new EntityRouteParentNode(
-                parent: CertificateResource::class,
-                argument: 'certificate_id',
-                relation: self::RELATION,
+                links: [
+                    new RouteLink(
+                        resource: CertificateResource::class,
+                        id: 7,
+                        key: self::RELATION[0],
+                        column: self::RELATION[1],
+                    ),
+                ],
             ),
             $plan->route,
         );
-        // Путь не называет аргумент самого ресурса
-        self::assertNull($plan->argument);
     }
 
     public function testNestedRouteNeedsOwnerSideRelationship(): void
@@ -241,7 +257,17 @@ final class WritePlannerTest extends TestCase
         new WritePlanner()->plan(
             resource: ProviderResource::class,
             roots: [],
-            path: [CertificateResource::class => 'certificate_id', ProviderResource::class => null],
+            route: RoutePath::ofCollection(
+                segments: [
+                    new RouteSegment(
+                        resource: CertificateResource::class,
+                        id: 7,
+                    ),
+                    new RouteSegment(
+                        resource: ProviderResource::class,
+                    ),
+                ],
+            ),
         );
     }
 

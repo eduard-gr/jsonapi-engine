@@ -21,6 +21,9 @@ use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\AbstractResource;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
 
 require_once __DIR__ . '/../../../example/db/connection.php';
 
@@ -282,14 +285,9 @@ final class WriteExecutionTest extends TestCase
             ['type' => 'domain', 'lid' => 'd1', 'attributes' => ['domain_name' => 'r1.test']],
             ['type' => 'domain', 'lid' => 'd2', 'attributes' => ['domain_name' => 'r2.test']],
         ]]);
-        $plan = new WritePlanner()->plan(
-            resource: DomainResource::class,
-            roots: $roots,
-            path: [CertificateResource::class => 'certificate_id', DomainResource::class => null],
-        );
         $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
 
-        $writer = $builder->getRoot(plan: $plan, data: $roots, arguments: ['certificate_id' => 3]);
+        $writer = $builder->getRoot(plan: self::getDomainsPlan(roots: $roots, certificate_id: 3), data: $roots);
         self::assertSame(EntityRouteParentWriter::class, $writer->explain()['route']['node']);
         self::assertSame([3, 3], array_column($writer->execute(), 'certificate_id'));
         self::assertSame(
@@ -297,9 +295,9 @@ final class WriteExecutionTest extends TestCase
             $this->getRows("select certificate_id from domains where domain_name in ('r1.test', 'r2.test') order by id"),
         );
 
-        // тот же план, другого родителя нет: 404 до первой вставки
+        // родителя нет: 404 до первой вставки
         try {
-            $builder->getRoot(plan: $plan, data: $roots, arguments: ['certificate_id' => 999])->execute();
+            $builder->getRoot(plan: self::getDomainsPlan(roots: $roots, certificate_id: 999), data: $roots)->execute();
             self::fail('WriteNotFoundException expected');
         } catch (WriteNotFoundException $exception) {
             self::assertSame(['type' => 'certificate', 'id' => '999'], $exception->toError()['meta']);
@@ -484,5 +482,29 @@ final class WriteExecutionTest extends TestCase
     {
         /** @var list<array<string, mixed>> */
         return $this->pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * План `POST /certificates/{certificate_id}/domains`.
+     *
+     * @param list<WriteOperation> $roots
+     */
+    private static function getDomainsPlan(array $roots, int $certificate_id): WriteRootNode
+    {
+        return new WritePlanner()->plan(
+            resource: DomainResource::class,
+            roots: $roots,
+            route: RoutePath::ofCollection(
+                segments: [
+                    new RouteSegment(
+                        resource: CertificateResource::class,
+                        id: $certificate_id,
+                    ),
+                    new RouteSegment(
+                        resource: DomainResource::class,
+                    ),
+                ],
+            ),
+        );
     }
 }

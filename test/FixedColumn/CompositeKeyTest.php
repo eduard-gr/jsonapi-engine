@@ -21,6 +21,8 @@ use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AccountProfileResource;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AccountProfilesEntity;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Таблица с составным первичным ключом без суррогатной колонки: `pb_user_component`, ключ — (аккаунт, компонент).
@@ -172,14 +174,21 @@ final class CompositeKeyTest extends TestCase
             tree: new QueryParser()->parse(resource: AccountProfileResource::class, query_request: new QueryRequest(
                 include: 'map-component',
             )),
-            path: [AccountProfileResource::class => 'account_id'],
+            route: RoutePath::ofResource(
+                segments: [
+                    new RouteSegment(
+                        resource: AccountProfileResource::class,
+                        id: $id,
+                    ),
+                ],
+            ),
         )['sql'];
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
             container: self::getContainer(),
         );
 
-        return json_decode(json_encode($builder->execute(plan: $plan, arguments: ['account_id' => $id]), JSON_THROW_ON_ERROR), true);
+        return json_decode(json_encode($builder->execute(plan: $plan), JSON_THROW_ON_ERROR), true);
     }
 
     /**

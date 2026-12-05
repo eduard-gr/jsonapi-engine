@@ -27,6 +27,8 @@ use Ggs\JsonApiEngine\Example\Resource\DomainResource;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -47,13 +49,22 @@ $roots = new WriteDocumentParser()->insert(document: DOCUMENT, resource: DomainR
 $plan = new WritePlanner()->plan(
     resource: DomainResource::class,
     roots: $roots,
-    path: [CertificateResource::class => 'certificate_id', DomainResource::class => null],
+    route: RoutePath::ofCollection(
+        segments: [
+            new RouteSegment(
+                resource: CertificateResource::class,
+                id: CERTIFICATE_ID,
+            ),
+            new RouteSegment(
+                resource: DomainResource::class,
+            ),
+        ],
+    ),
 );
 // lock — FOR KEY SHARE в проверке родителя: в PostgreSQL true; SQLite примера такой конструкции не знает
 $insert = new WriterBuilder(pdo: $pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()))->getRoot(
     plan: $plan,
     data: $roots,
-    arguments: ['certificate_id' => CERTIFICATE_ID],
 );
 
 echo json_encode($insert->explain(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n\n";

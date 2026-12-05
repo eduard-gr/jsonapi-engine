@@ -5,21 +5,20 @@
  *
  *     GET /certificates/2/domains/2?fields[domain]=domain_name
  *
- *     path: [CertificateResource::class => 'certificate_id', DomainResource::class => 'domain_id']
- *     arguments: ['certificate_id' => 2, 'domain_id' => 2]
+ *     RoutePath::ofResource([certificate 2, domain 2])
  *
  * Строгий путь: читается один ресурс. Условие «домен под сертификатом» стоит в самом запросе домена (сертификат —
  * CTE `p1`), поэтому проверяющего узла в дереве нет и дополнительных запросов нет: пустой результат — по этому
  * адресу ничего нет, 404.
  *
- * План, который строит планировщик по дереву запроса и пути (значений в нём нет — только имена аргументов):
+ * План, который строит планировщик по дереву запроса и пути:
  *
- *     ThrowIfNotFoundNode DomainResource {domain_id}
+ *     ThrowIfNotFoundNode DomainResource 2
  *       input:
  *         EntityScanNode row DomainResource (order by id)
  *
  * Ниже руками написано дерево читателей, которое сборщик строит по этому плану: запросы плана — текстом, записи
- * колонок — как `EntityScanNode::columns`, значения аргументов — в параметрах запросов и у читателя одного ресурса
+ * колонок — как `EntityScanNode::columns`, id из адреса — в параметрах запросов и у читателя одного ресурса
  * (для текста 404). Тот же запрос через `SelectPlanner` и `ReaderBuilder` — `example/route-select.php`.
  *
  * Ожидается: 404 `domain 2 not found` — домен 2 принадлежит сертификату 1; запрос один.
@@ -41,8 +40,8 @@ use Ggs\JsonApiEngine\Executor\Select\ThrowIfNotFoundReader;
 require __DIR__ . '/../../vendor/autoload.php';
 require __DIR__ . '/../db/connection.php';
 
-/** Значения адреса: их даёт вызывающий сборщику */
-$arguments = ['certificate_id' => 2, 'domain_id' => 2];
+/** id из адреса: в плане они лежат в запросах и в узле маршрута */
+$ids = ['certificate_id' => 2, 'domain_id' => 2];
 
 /** Запрос домена: сертификат из адреса — предок корневой строки (CTE `p1`) */
 const DOMAIN_QUERY = <<<'SQL'
@@ -83,8 +82,8 @@ $tree = new ThrowIfNotFoundReader(
                 pdo: $pdo,
                 sql: DOMAIN_QUERY,
                 parameters: [
-                    'p1_t0_id_0' => $arguments['certificate_id'],
-                    't0_id_1' => $arguments['domain_id'],
+                    'p1_t0_id_0' => $ids['certificate_id'],
+                    't0_id_1' => $ids['domain_id'],
                 ],
             ),
             resource: new DomainResource(),
@@ -93,7 +92,7 @@ $tree = new ThrowIfNotFoundReader(
         registry: $registry,
     ),
     type: 'domain',
-    id: $arguments['domain_id'],
+    id: $ids['domain_id'],
 );
 
 if (in_array('--explain', $argv, true)) {

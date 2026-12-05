@@ -29,6 +29,8 @@ use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\WritableNoteResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\WritableNotesSource;
 use LogicException;
 use PHPUnit\Framework\TestCase;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require_once __DIR__ . '/../../../example/db/connection.php';
 
@@ -172,7 +174,17 @@ final class ForeignDataWriteTest extends TestCase
         new WritePlanner()->plan(
             resource: WritableNoteResource::class,
             roots: self::getInsert(),
-            path: [NotedCertificateResource::class => 'certificate_id', WritableNoteResource::class => null],
+            route: RoutePath::ofCollection(
+                segments: [
+                    new RouteSegment(
+                        resource: NotedCertificateResource::class,
+                        id: 3,
+                    ),
+                    new RouteSegment(
+                        resource: WritableNoteResource::class,
+                    ),
+                ],
+            ),
         );
     }
 

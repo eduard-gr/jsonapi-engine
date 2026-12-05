@@ -99,7 +99,7 @@ final class WriteDocumentParser
     /**
      * POST: каждый элемент `data` (ресурс или непустой список ресурсов) — новый корень. У корня нет `id` (403),
      * `lid` не обязателен, `type` — ресурс точки входа (409). Колонку связи вложенного маршрута
-     * (`POST /certificates/1/domains`) парсер не знает: это путь у планировщика (`EntityRouteParentNode`) и аргументы маршрута у сборщика.
+     * (`POST /certificates/1/domains`) парсер не знает: это путь маршрута у планировщика (`Route\RoutePath` → `EntityRouteParentNode`).
      *
      * @param mixed                  $document тело запроса после `json_decode(…, true)`; не объект — 400
      * @param class-string<AbstractResource> $resource ресурс точки входа (`POST /certificates` → CertificateResource)
