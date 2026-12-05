@@ -145,11 +145,10 @@ final class SchemaTableTest extends TestCase
         $plan = new WritePlanner()->plan(
             resource: GadgetPartResource::class,
             roots: $roots,
-            parent: GadgetResource::class,
-            relationship: 'parts',
+            path: [GadgetResource::class => 'gadget_id', GadgetPartResource::class => null],
         );
         $this->expectErrorLog();
-        $this->getBuilder()->getRoot(plan: $plan, data: $roots, route_id: 2)->execute();
+        $this->getBuilder()->getRoot(plan: $plan, data: $roots, arguments: ['gadget_id' => 2])->execute();
 
         self::assertSame(
             [['name' => 'bulb'], ['name' => 'shade']],

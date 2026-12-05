@@ -219,12 +219,20 @@ final class WritePlannerTest extends TestCase
         $plan = new WritePlanner()->plan(
             resource: DomainResource::class,
             roots: $roots,
-            parent: CertificateResource::class,
-            relationship: 'domains',
+            path: [CertificateResource::class => 'certificate_id', DomainResource::class => null],
         );
 
         // id родителя — значение, в плане его нет
-        self::assertEquals(new EntityRouteParentNode(parent: CertificateResource::class, relation: self::RELATION), $plan->route);
+        self::assertEquals(
+            new EntityRouteParentNode(
+                parent: CertificateResource::class,
+                argument: 'certificate_id',
+                relation: self::RELATION,
+            ),
+            $plan->route,
+        );
+        // Путь не называет аргумент самого ресурса
+        self::assertNull($plan->argument);
     }
 
     public function testNestedRouteNeedsOwnerSideRelationship(): void
@@ -233,8 +241,7 @@ final class WritePlannerTest extends TestCase
         new WritePlanner()->plan(
             resource: ProviderResource::class,
             roots: [],
-            parent: CertificateResource::class,
-            relationship: 'provider',
+            path: [CertificateResource::class => 'certificate_id', ProviderResource::class => null],
         );
     }
 

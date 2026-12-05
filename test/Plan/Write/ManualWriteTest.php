@@ -247,7 +247,7 @@ final class ManualWriteTest extends TestCase
         self::assertInstanceOf(ManualInsertResourceNode::class, $plan->input->add);
         self::assertSame(
             [[DomainsEntity::ID => SelfWritingDomainResource::NEW_ID]],
-            self::getRouteWriter(domain: $domain, plan: $plan, roots: $roots, route_id: 1)->execute(),
+            self::getRouteWriter(domain: $domain, plan: $plan, roots: $roots, certificate_id: 1)->execute(),
         );
 
         // PATCH /certificates/1/domains/5
@@ -261,7 +261,7 @@ final class ManualWriteTest extends TestCase
         self::assertInstanceOf(ManualUpdateResourceNode::class, $plan->input->update);
         self::assertSame(
             [[DomainsEntity::ID => 5]],
-            self::getRouteWriter(domain: $domain, plan: $plan, roots: $roots, route_id: 1)->execute(),
+            self::getRouteWriter(domain: $domain, plan: $plan, roots: $roots, certificate_id: 1)->execute(),
         );
 
         // DELETE /certificates/1/domains/5
@@ -271,7 +271,7 @@ final class ManualWriteTest extends TestCase
         self::assertInstanceOf(ManualDeleteResourceNode::class, $plan->input->remove);
         self::assertSame(
             [[DomainsEntity::ID => 5]],
-            self::getRouteWriter(domain: $domain, plan: $plan, roots: $roots, route_id: 1)->execute(),
+            self::getRouteWriter(domain: $domain, plan: $plan, roots: $roots, certificate_id: 1)->execute(),
         );
 
         // Каждый метод получил колонку связи с id родителя из маршрута
@@ -295,7 +295,7 @@ final class ManualWriteTest extends TestCase
             domain: $domain,
             plan: self::getRoutePlan(roots: $roots),
             roots: $roots,
-            route_id: 999_999,
+            certificate_id: 999_999,
         );
 
         try {
@@ -394,8 +394,7 @@ final class ManualWriteTest extends TestCase
         return new WritePlanner()->plan(
             resource: SelfWritingDomainResource::class,
             roots: $roots,
-            parent: SelfRoutedCertificateResource::class,
-            relationship: 'domains',
+            path: [SelfRoutedCertificateResource::class => 'certificate_id', SelfWritingDomainResource::class => null],
         );
     }
 
@@ -406,7 +405,7 @@ final class ManualWriteTest extends TestCase
         SelfWritingDomainResource $domain,
         WriteRootNode $plan,
         array $roots,
-        int $route_id,
+        int $certificate_id,
     ): WriteRootWriter {
         return new WriterBuilder(
             pdo: getPDO(),
@@ -414,7 +413,7 @@ final class ManualWriteTest extends TestCase
             container: new ArrayContainer(
                 services: [$domain],
             ),
-        )->getRoot(plan: $plan, data: $roots, route_id: $route_id);
+        )->getRoot(plan: $plan, data: $roots, arguments: ['certificate_id' => $certificate_id]);
     }
 
     /**

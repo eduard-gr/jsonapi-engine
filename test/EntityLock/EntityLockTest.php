@@ -110,11 +110,10 @@ final class EntityLockTest extends TestCase
         $plan = new WritePlanner()->plan(
             resource: CalibrationResource::class,
             roots: $roots,
-            parent: SensorResource::class,
-            relationship: 'calibrations',
+            path: [SensorResource::class => 'sensor_id', CalibrationResource::class => null],
         );
 
-        return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, data: $roots, route_id: $sensor_id);
+        return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, data: $roots, arguments: ['sensor_id' => $sensor_id]);
     }
 
     private function getPointsWriter(bool $lock): WriteRootWriter
@@ -126,11 +125,10 @@ final class EntityLockTest extends TestCase
         $plan = new WritePlanner()->plan(
             resource: PointResource::class,
             roots: $roots,
-            parent: CalibrationResource::class,
-            relationship: 'points',
+            path: [CalibrationResource::class => 'calibration_id', PointResource::class => null],
         );
 
-        return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, data: $roots, route_id: 50);
+        return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, data: $roots, arguments: ['calibration_id' => 50]);
     }
 
     private function getBuilder(bool $lock): WriterBuilder

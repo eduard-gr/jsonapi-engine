@@ -26,7 +26,7 @@ use Ggs\JsonApiEngine\AbstractResource;
  *
  * Только сущности: предок или ребёнок над чужим источником (`Model\ForeignDataSource`) — `LogicException`
  * планировщика. Пара для одного ресурса — `ThrowIfNotFoundNode` (там проверки цепочки нет: пустой результат — сразу
- * 404). При записи родителя маршрута проверяет `Plan\Write\EntityRouteParentNode`. Иммутабелен.
+ * 404). При записи тот же путь даёт `Plan\Write\EntityRouteParentNode` (родитель проверяется до первой записи). Иммутабелен.
  */
 final readonly class EntityThrowIfRouteNotFoundNode
 {

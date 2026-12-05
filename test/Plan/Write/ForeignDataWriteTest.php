@@ -172,8 +172,7 @@ final class ForeignDataWriteTest extends TestCase
         new WritePlanner()->plan(
             resource: WritableNoteResource::class,
             roots: self::getInsert(),
-            parent: NotedCertificateResource::class,
-            relationship: 'notes',
+            path: [NotedCertificateResource::class => 'certificate_id', WritableNoteResource::class => null],
         );
     }
 

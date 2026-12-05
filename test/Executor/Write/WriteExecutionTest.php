@@ -285,12 +285,11 @@ final class WriteExecutionTest extends TestCase
         $plan = new WritePlanner()->plan(
             resource: DomainResource::class,
             roots: $roots,
-            parent: CertificateResource::class,
-            relationship: 'domains',
+            path: [CertificateResource::class => 'certificate_id', DomainResource::class => null],
         );
         $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
 
-        $writer = $builder->getRoot(plan: $plan, data: $roots, route_id: 3);
+        $writer = $builder->getRoot(plan: $plan, data: $roots, arguments: ['certificate_id' => 3]);
         self::assertSame(EntityRouteParentWriter::class, $writer->explain()['route']['node']);
         self::assertSame([3, 3], array_column($writer->execute(), 'certificate_id'));
         self::assertSame(
@@ -300,7 +299,7 @@ final class WriteExecutionTest extends TestCase
 
         // тот же план, другого родителя нет: 404 до первой вставки
         try {
-            $builder->getRoot(plan: $plan, data: $roots, route_id: 999)->execute();
+            $builder->getRoot(plan: $plan, data: $roots, arguments: ['certificate_id' => 999])->execute();
             self::fail('WriteNotFoundException expected');
         } catch (WriteNotFoundException $exception) {
             self::assertSame(['type' => 'certificate', 'id' => '999'], $exception->toError()['meta']);

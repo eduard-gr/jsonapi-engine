@@ -18,7 +18,11 @@ use Ggs\JsonApiEngine\Executor\Update\UpdateOptionalEntityWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateResourceWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateEntityJoinWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateEntityWriter;
+use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
+use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
+use Ggs\JsonApiEngine\Plan\Select\RouteArgument;
+use Ggs\JsonApiEngine\Plan\Write\EntityRouteParentNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertOptionalEntityNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertEntityJoinNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertEntityNode;
@@ -68,7 +72,7 @@ use Psr\Container\ContainerInterface;
  * переиспользуемый). Чего нет в плане, даёт вызывающий: корни дерева операций и id родителя из вложенного маршрута.
  *
  * Узел плана и исполнитель соответствуют по основе имени: `WriteRootNode` → `WriteRootWriter`, `EntityRouteParentNode` →
- * `EntityRouteParentWriter` (с id из маршрута), `WriteJoinNode` → `WriteJoinWriter`, `EntityReplaceNode` →
+ * `EntityRouteParentWriter` (с id из аргументов маршрута; предки родителя — вложенные `EntityRouteParentWriter`), `WriteJoinNode` → `WriteJoinWriter`, `EntityReplaceNode` →
  * `EntityReplaceWriter` (его наследник `EntityManualReplaceNode` → `EntityManualReplaceWriter` с объектом ресурса
  * ребёнка из контейнера), `WriteOperationNode` → `WriteOperationWriter`; ветви места — `InsertResourceNode` →
  * `InsertResourceWriter`, `ManualInsertResourceNode` → `ManualInsertResourceWriter`, `UpdateResourceNode` →
@@ -110,6 +114,11 @@ use Psr\Container\ContainerInterface;
  * контейнера по классу из плана; аргументы маршрута (`$arguments` у `getRoot()` и `build()`) — значения одного
  * выполнения, в плане их нет — передаёт каждому такому исполнителю как есть. Вид источника сборщик не выясняет:
  * это сделал `WritePlanner`.
+ *
+ * Те же `$arguments` несут значения аргументов пути вложенного маршрута (`WritePlanner::plan()` с `path`): id каждого
+ * предка — проверке родителя (`EntityRouteParentWriter`), id самого ресурса, если путь его называет, — на сверку с
+ * корневой операцией. Значения нет или оно не целое — LogicException при сборке; лишние ключи не ошибка (их читают
+ * чужие источники).
  */
 final readonly class WriterBuilder
 {
@@ -124,28 +133,51 @@ final readonly class WriterBuilder
     ) {}
 
     /**
-     * Корень записи. Значения, которых нет в плане, даёт вызывающий: корни дерева операций и id родителя из маршрута.
+     * Корень записи. Значения, которых нет в плане, даёт вызывающий: корни дерева операций и аргументы маршрута.
      *
      * @param list<WriteOperation> $data      корни дерева операций
-     * @param int|null             $route_id  id родителя из вложенного маршрута; обязателен, если в плане есть `route`
-     * @param array<string, mixed> $arguments аргументы маршрута — их получает каждый чужой источник, как есть
+     * @param array<string, mixed> $arguments аргументы маршрута: значения аргументов пути (id предков — обязательны,
+     *                                        целые; `WritePlanner::plan()` с `path`) и всё, что нужно чужим
+     *                                        источникам, — те получают массив как есть
+     * @throws LogicException если значения аргумента пути нет, оно не целое или id ресурса из аргументов не
+     *                        совпадает с id корневой операции
      */
-    public function getRoot(WriteRootNode $plan, array $data, ?int $route_id = null, array $arguments = []): WriteRootWriter
+    public function getRoot(WriteRootNode $plan, array $data, array $arguments = []): WriteRootWriter
     {
-        if (($plan->route === null) !== ($route_id === null)) {
-            throw new LogicException('route id must be given exactly when the plan has a route parent');
+        // Путь назвал аргумент самого ресурса: id лежит в операции (его проверил парсер), аргумент обязан совпасть
+        if ($plan->argument !== null) {
+            $id = new RouteArgument(name: $plan->argument)->getValue(arguments: $arguments);
+            foreach ($data as $operation) {
+                if ((!$operation instanceof UpdateOperation && !$operation instanceof DeleteOperation) || $operation->identity->id !== $id) {
+                    throw new LogicException(
+                        "Route argument {$plan->argument} = {$id} is the id of the resource: every root operation must update or delete this resource",
+                    );
+                }
+            }
         }
 
         return new WriteRootWriter(
             root: $this->build(plan: $plan->input, arguments: $arguments),
             data: $data,
-            route: $plan->route === null ? null : new EntityRouteParentWriter(
-                pdo: $this->pdo,
-                parent: $plan->route->parent,
-                relation: $plan->route->relation,
-                id: (int) $route_id,
-                lock: $this->isLocked(resource: $plan->route->parent),
-            ),
+            route: $plan->route === null ? null : $this->getRouteParent(plan: $plan->route, arguments: $arguments),
+        );
+    }
+
+    /**
+     * Проверка родителя маршрута со всеми его предками; значения id — из аргументов.
+     *
+     * @param array<string, mixed> $arguments аргументы маршрута
+     * @throws LogicException если значения аргумента нет или оно не целое
+     */
+    private function getRouteParent(EntityRouteParentNode $plan, array $arguments): EntityRouteParentWriter
+    {
+        return new EntityRouteParentWriter(
+            pdo: $this->pdo,
+            parent: $plan->parent,
+            relation: $plan->relation,
+            id: new RouteArgument(name: $plan->argument)->getValue(arguments: $arguments),
+            lock: $this->isLocked(resource: $plan->parent),
+            ancestor: $plan->ancestor === null ? null : $this->getRouteParent(plan: $plan->ancestor, arguments: $arguments),
         );
     }
 

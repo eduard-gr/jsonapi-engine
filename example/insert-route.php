@@ -47,14 +47,13 @@ $roots = new WriteDocumentParser()->insert(document: DOCUMENT, resource: DomainR
 $plan = new WritePlanner()->plan(
     resource: DomainResource::class,
     roots: $roots,
-    parent: CertificateResource::class,
-    relationship: 'domains',
+    path: [CertificateResource::class => 'certificate_id', DomainResource::class => null],
 );
 // lock — FOR KEY SHARE в проверке родителя: в PostgreSQL true; SQLite примера такой конструкции не знает
 $insert = new WriterBuilder(pdo: $pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()))->getRoot(
     plan: $plan,
     data: $roots,
-    route_id: CERTIFICATE_ID,
+    arguments: ['certificate_id' => CERTIFICATE_ID],
 );
 
 echo json_encode($insert->explain(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n\n";

@@ -353,10 +353,9 @@ function getBranch(?object $node): ?string
  * только UseCase).
  *
  * @param class-string<AbstractResource> $resource     ресурс точки входа
- * @param string                 $relationship связь сертификата, по которой идёт вложенный маршрут
  * @param list<WriteOperation>   $roots        корни дерева операций (из `WriteDocumentParser`)
  */
-function run(PDO $pdo, WriterBuilder $builder, string $title, string $resource, string $relationship, array $roots): void
+function run(PDO $pdo, WriterBuilder $builder, string $title, string $resource, array $roots): void
 {
     echo "\n#### {$title}\n";
     error_log("#### {$title}");
@@ -365,12 +364,12 @@ function run(PDO $pdo, WriterBuilder $builder, string $title, string $resource, 
     $plan = new WritePlanner()->plan(
         resource: $resource,
         roots: $roots,
-        parent: CertificateResource::class,
-        relationship: $relationship,
+        // Путь маршрута `/certificates/{certificate_id}/domains…`: связь сертификата с ресурсом находится по классам
+        path: [CertificateResource::class => 'certificate_id', $resource => null],
     );
     printPlan(plan: $plan);
-    // Значения: корни и id родителя из маршрута
-    $writer = $builder->getRoot(plan: $plan, data: $roots, route_id: CERTIFICATE_ID);
+    // Значения: корни и id родителя из адреса
+    $writer = $builder->getRoot(plan: $plan, data: $roots, arguments: ['certificate_id' => CERTIFICATE_ID]);
     echo json_encode($writer->explain(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
 
     $last_log_id = (int) $pdo->query('select max(id) from domain_logs')->fetchColumn();
@@ -424,7 +423,6 @@ function compare(PDO $pdo, WriterBuilder $builder, string $request, array $own, 
         builder: $builder,
         title: "1. {$request}: the resource writes itself, the use case does everything",
         resource: DomainResource::class,
-        relationship: 'domains',
         roots: $own,
     );
     run(
@@ -432,7 +430,6 @@ function compare(PDO $pdo, WriterBuilder $builder, string $request, array $own, 
         builder: $builder,
         title: "2. {$request}: without custom logic, the engine writes the table",
         resource: DirectDomainResource::class,
-        relationship: 'direct_domains',
         roots: $direct,
     );
 }

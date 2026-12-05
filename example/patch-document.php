@@ -360,11 +360,10 @@ try {
     $route_plan = new WritePlanner()->plan(
         resource: DomainResource::class,
         roots: $route_roots,
-        parent: CertificateResource::class,
-        relationship: 'domains',
+        path: [CertificateResource::class => 'certificate_id', DomainResource::class => null],
     );
     echo "######## plan\n", planTree($route_plan), "\n";
-    $route_writer = new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $route_plan, data: $route_roots, route_id: 1);
+    $route_writer = new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $route_plan, data: $route_roots, arguments: ['certificate_id' => 1]);
     echo "######## execution tree\n", executionTree($route_writer->explain()), "\n";
     $route_keys = $route_writer->execute();
     echo "######## response\n201 Created\n", json(['data' => array_map(
@@ -378,13 +377,13 @@ try {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// 5. POST /certificates/999/domains — тот же план (он переиспользуемый, id маршрута — значение), сертификата 999 нет:
+// 5. POST /certificates/999/domains — тот же план (он переиспользуемый, id из адреса — значение аргумента), сертификата 999 нет:
 //    EntityRouteParentWriter отвечает 404 до первой вставки
 
-echo "\n######## 5. POST /certificates/999/domains (same plan, route id 999)\n";
+echo "\n######## 5. POST /certificates/999/domains (same plan, certificate_id = 999)\n";
 $pdo->beginTransaction();
 try {
-    new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $route_plan, data: $route_roots, route_id: 999)->execute();
+    new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $route_plan, data: $route_roots, arguments: ['certificate_id' => 999])->execute();
 } catch (InvalidDocumentException|WriteNotFoundException $exception) {
     echo "######## response\n", json(['errors' => [$exception->toError()]]), "\n";
 } finally {

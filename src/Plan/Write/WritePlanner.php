@@ -37,9 +37,11 @@ use LogicException;
  * → план (неизменяемые узлы `Plan\Write`, `Plan\Insert`, `Plan\Update`, `Plan\Delete`). Исполнителей по плану строит
  * `Executor\Write\WriterBuilder`.
  *
- * Поток: класс ресурса, корни дерева операций (+ родитель и связь вложенного маршрута) → `WriteRootNode` над
+ * Поток: класс ресурса, корни дерева операций (+ путь вложенного маршрута) → `WriteRootNode` над
  * `WriteJoinNode|EntityReplaceNode|WriteOperationNode`. Корни — одно место (несколько корней POST — объединение).
- * Вложенный маршрут — форма (`EntityRouteParentNode`: кто родитель, колонки связи), его id — значение, в план не попадает.
+ * Вложенный маршрут — форма (`EntityRouteParentNode`: предки от ближайшего, имена их аргументов, колонки связи); id
+ * предков — значения из адреса, в план они не попадают (`WriterBuilder::getRoot()` получает их в `arguments`). Путь
+ * тот же, что у чтения; своё: связь звена — по владению (не только `OneToMany`), а родитель проверяется до записи.
  *
  * План строится по форме дерева операций (как план SELECT — по дереву запроса с его `include`): место — ресурс и все
  * его операции этого места (корень; все дети одной связи у всех родителей места). У места:
@@ -97,28 +99,23 @@ use LogicException;
 final class WritePlanner
 {
     /**
-     * @param class-string<AbstractResource>      $resource     ресурс точки входа
-     * @param list<WriteOperation>        $roots        корни дерева операций: список из `insert()`, `[update()]`
-     *                                                  или `[delete()]`
-     * @param class-string<AbstractResource>|null $parent       родитель вложенного маршрута (`/certificates/{id}/domains` →
-     *                                                  CertificateResource), null — маршрут не вложенный
-     * @param string|null                 $relationship связь родителя к ресурсу точки входа (`domains`)
+     * @param class-string<AbstractResource>                 $resource ресурс точки входа
+     * @param list<WriteOperation>                           $roots    корни дерева операций: список из `insert()`,
+     *                                                                 `[update()]` или `[delete()]`
+     * @param array<class-string<AbstractResource>, ?string> $path     путь маршрута, как у чтения
+     *                                                                 (`Plan\Select\SelectPlanner::plan()`): ресурс →
+     *                                                                 имя его аргумента, от дальнего предка до ресурса
+     *                                                                 точки входа (`/certificates/{certificate_id}/domains`
+     *                                                                 → `[CertificateResource::class => 'certificate_id',
+     *                                                                 DomainResource::class => null]`); пусто — маршрут
+     *                                                                 не вложенный
+     * @throws LogicException если путь не кончается ресурсом точки входа, предок не назвал аргумент, имена аргументов
+     *                        повторяются, соседние ресурсы пути не связаны единственной связью по владению, колонка
+     *                        связи предка не в его главной таблице или одна из сторон звена — чужой источник
      */
-    public function plan(
-        string $resource,
-        array $roots,
-        ?string $parent = null,
-        ?string $relationship = null,
-    ): WriteRootNode {
-        if ($parent !== null && (ModelTree::of($parent)->isForeignData() || ModelTree::of($resource)->isForeignData())) {
-            throw new LogicException(
-                "Route {$parent} → {$resource}: a route parent is checked by SQL, with a foreign data source the route "
-                . 'arguments go to the source as is — plan without the parent',
-            );
-        }
-        $route = $parent === null
-            ? null
-            : self::getRoute(parent: $parent, relationship: (string) $relationship, resource: $resource);
+    public function plan(string $resource, array $roots, array $path = []): WriteRootNode
+    {
+        $route = self::getRoute(path: $path, resource: $resource);
 
         return new WriteRootNode(
             input: $this->getPlace(
@@ -128,29 +125,87 @@ final class WritePlanner
                 link_columns: $route === null ? [] : [$route->relation[1]],
             ),
             route: $route,
+            argument: $path[$resource] ?? null,
         );
     }
 
     /**
-     * Связь родителя маршрута: первичный ключ на стороне родителя, цель — ресурс точки входа.
+     * Предки пути списком от ближайшего: родитель ресурса точки входа, в нём — его предок, и так до дальнего.
      *
-     * @param class-string<AbstractResource> $parent
-     * @param class-string<AbstractResource> $resource
+     * @param array<class-string<AbstractResource>, ?string> $path
+     * @param class-string<AbstractResource>                 $resource ресурс точки входа
+     * @throws LogicException см. plan()
      */
-    private static function getRoute(string $parent, string $relationship, string $resource): EntityRouteParentNode
+    private static function getRoute(array $path, string $resource): ?EntityRouteParentNode
     {
-        $definition = $parent::getRelationship($relationship)
-            ?? throw new LogicException("{$parent}: unknown relationship {$relationship}");
-        /** @var array{0: string, 1: string} $relation */
-        $relation = $definition->relation;
-        if ($definition->resource !== $resource || $relation[0] !== $parent::getPrimaryKeyColumnName()) {
-            throw new LogicException("{$parent}::{$relationship} is not an owner-side relationship to {$resource}");
+        if ($path === []) {
+            return null;
+        }
+        $resources = array_keys($path);
+        if ($resources[\count($resources) - 1] !== $resource) {
+            throw new LogicException("Route path must end with the resource of the entry point: {$resource}");
+        }
+        $names = array_filter($path, static fn(?string $argument): bool => $argument !== null);
+        if (\count(array_unique($names)) !== \count($names)) {
+            throw new LogicException('Route path: argument names must be unique');
         }
 
-        return new EntityRouteParentNode(
-            parent: $parent,
-            relation: $relation,
-        );
+        $route = null;
+        foreach (\array_slice($resources, 0, -1) as $position => $parent) {
+            $child = $resources[$position + 1];
+            $argument = $path[$parent]
+                ?? throw new LogicException("Route path: {$parent} needs an argument name");
+            if (ModelTree::of($parent)->isForeignData() || ModelTree::of($child)->isForeignData()) {
+                throw new LogicException(
+                    "Route path {$parent} → {$child}: a route parent is checked by SQL, with a foreign data source the "
+                    . 'route arguments go to the source as is — plan without the path',
+                );
+            }
+            // Предок проверяется запросом к главной таблице родителя: колонка связи с предком должна быть в ней
+            if ($route !== null) {
+                $entity = ModelTree::of($parent)->getRootEntity();
+                if ($entity === null || !isset($entity::getColumns()[$route->relation[1]])) {
+                    throw new LogicException(
+                        "Route path {$route->parent} → {$parent}: link column {$route->relation[1]} is not in the main table of {$parent}",
+                    );
+                }
+            }
+            $route = new EntityRouteParentNode(
+                parent: $parent,
+                argument: $argument,
+                relation: self::getRouteRelation(parent: $parent, child: $child),
+                ancestor: $route,
+            );
+        }
+
+        return $route;
+    }
+
+    /**
+     * Колонки связи соседних ресурсов пути: единственная связь родителя на ребёнка по владению (первичный ключ на
+     * стороне родителя).
+     *
+     * @param class-string<AbstractResource> $parent
+     * @param class-string<AbstractResource> $child
+     * @return array{0: string, 1: string}
+     * @throws LogicException если связи нет или их несколько
+     */
+    private static function getRouteRelation(string $parent, string $child): array
+    {
+        $found = [];
+        foreach ($parent::getRelationships() as $name => $relationship) {
+            if ($relationship->resource === $child && $relationship->relation[0] === $parent::getPrimaryKeyColumnName()) {
+                $found[$name] = [$relationship->relation[0], $relationship->relation[1]];
+            }
+        }
+        if (\count($found) !== 1) {
+            throw new LogicException(
+                "Route path {$parent} → {$child}: "
+                . ($found === [] ? 'no owner-side relationship' : 'the relationship is ambiguous: ' . implode(', ', array_keys($found))),
+            );
+        }
+
+        return array_values($found)[0];
     }
 
     /**
