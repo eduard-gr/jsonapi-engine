@@ -168,7 +168,7 @@ final class JsonAttributeTest extends TestCase
         $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: ComponentResource::class, query_request: new QueryRequest()))['sql'];
 
         // Без assoc: иначе пустой объект и пустой список после разбора не различить
-        return ['data' => json_decode((string) json_encode($builder->getDocument(plan: $plan)), false)->data];
+        return ['data' => json_decode((string) json_encode($builder->execute(plan: $plan)), false)->data];
     }
 
     private function getData(int $id): ?string

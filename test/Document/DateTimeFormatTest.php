@@ -63,7 +63,7 @@ final class DateTimeFormatTest extends TestCase
             pdo: $pdo,
             container: $container,
         );
-        $document = json_decode((string) json_encode($builder->getDocument(plan: $plan)), true);
+        $document = json_decode((string) json_encode($builder->execute(plan: $plan)), true);
         self::assertSame(
             [null, '2026-12-01T10:00:00+02:00'],
             array_column(array_column($document['data'], 'attributes'), 'deleted_at'),
@@ -75,7 +75,7 @@ final class DateTimeFormatTest extends TestCase
             container: $container,
             date_time_format: DateTimeFormat::Database,
         );
-        $document = json_decode((string) json_encode($builder->getDocument(plan: $plan)), true);
+        $document = json_decode((string) json_encode($builder->execute(plan: $plan)), true);
         self::assertSame(
             [null, '2026-12-01 10:00:00.25+02'],
             array_column(array_column($document['data'], 'attributes'), 'deleted_at'),

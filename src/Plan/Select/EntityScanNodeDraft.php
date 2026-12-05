@@ -245,7 +245,7 @@ final class EntityScanNodeDraft
      * CTE цепочки предков (см. withSelect()) в порядке WITH: от дальнего предка (pn) к ближнему (p1).
      *
      * @param list<Ancestor>                       $ancestors  цепочка от ближайшего
-     * @param array<string, int|float|string|bool> $parameters по ссылке: параметры запроса, сюда добавляются
+     * @param array<string, int|float|string|bool|RouteArgument> $parameters по ссылке: параметры запроса, сюда добавляются
      *                                                         значения фильтров предков
      * @return list<CommonTableExpression>
      * @throws \LogicException см. getAncestorSelect()
@@ -279,7 +279,7 @@ final class EntityScanNodeDraft
      * @param Ancestor|null                        $parent     предок этого запроса или null, если его нет
      * @param string                               $parent_cte  имя CTE предка этого запроса
      * @param string                               $prefix     префикс имён параметров (p1_)
-     * @param array<string, int|float|string|bool> $parameters по ссылке: параметры запроса, в котором стоит CTE
+     * @param array<string, int|float|string|bool|RouteArgument> $parameters по ссылке: параметры запроса, в котором стоит CTE
      * @throws \LogicException если ресурса нет в строке, колонки нет в модели или оператор фильтра не поддержан
      */
     private function getAncestorSelect(
@@ -338,7 +338,7 @@ final class EntityScanNodeDraft
      * @param bool                                 $fields     нужны ли колонки атрибутов fields и колонки
      *                                                         AbstractResource::getRequiredColumns() (в CTE — нет)
      * @param string                               $prefix     префикс имён параметров ('' или p1_)
-     * @param array<string, int|float|string|bool> $parameters по ссылке: параметры запроса
+     * @param array<string, int|float|string|bool|RouteArgument> $parameters по ссылке: параметры запроса
      * @return array{list<ResourceNode>, list<array<string, true>>, list<array<string, true>>, list<list<string>>, list<ScalarExpression>}
      *         ресурсы; колонки списка каждого ресурса; колонки FROM (ещё и колонки фильтров); ключи соединений;
      *         условия WHERE
@@ -387,7 +387,7 @@ final class EntityScanNodeDraft
      * Фильтры одного ресурса строки через AND (см. withSelect()); null — фильтров нет.
      *
      * @param string                               $prefix     префикс имён параметров ('' или p1_ в CTE предка)
-     * @param array<string, int|float|string|bool> $parameters по ссылке: параметры запроса, сюда добавляются
+     * @param array<string, int|float|string|bool|RouteArgument> $parameters по ссылке: параметры запроса, сюда добавляются
      *                                                         значения фильтров ресурса
      * @throws \LogicException если оператор не поддержан
      */
@@ -446,11 +446,16 @@ final class EntityScanNodeDraft
     /**
      * Значение фильтра из дерева запроса — скаляр для PDO: date — 'Y-m-d', datetime — с микросекундами и смещением
      * (PostgreSQL сравнивает его с timestamptz точно; с timestamp смещение отбрасывается).
+     * Аргумент маршрута (`RouteArgument`) остаётся как есть: его значение знает только сборщик.
      *
      * @throws \LogicException если значение не скаляр и не дата
      */
-    private static function getParameter(mixed $value, ?string $type): int|float|string|bool
+    private static function getParameter(mixed $value, ?string $type): int|float|string|bool|RouteArgument
     {
+        // Значение из адреса: в плане — имя аргумента, значение подставит сборщик
+        if ($value instanceof RouteArgument) {
+            return $value;
+        }
         if ($value instanceof \DateTimeInterface) {
             return $type === AbstractResource::DATE ? $value->format('Y-m-d') : $value->format('Y-m-d H:i:s.uP');
         }

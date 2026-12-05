@@ -117,11 +117,15 @@ final class ForeignDataScanNode
     }
 
     /**
-     * Условия клиента в колонках, все через И.
+     * Условия клиента в колонках, все через И. Условие по id из адреса (`SelectPlanner::plan()` с `path`) стоит
+     * здесь же: без аргументов на месте его значения — `RouteArgument` (так план печатается), с аргументами
+     * выполнения — само значение (так условия получает источник).
      *
+     * @param array<string, mixed>|null $arguments аргументы маршрута одного выполнения; null — значения не подставлять
      * @return list<array{column: string, operator: Operator, value: mixed}>
+     * @throws \LogicException если значения аргумента нет или оно не целое
      */
-    public function getConditions(): array
+    public function getConditions(?array $arguments = null): array
     {
         $resource = $this->input->resource;
 
@@ -129,7 +133,9 @@ final class ForeignDataScanNode
             static fn(array $filter): array => [
                 'column' => $resource::getFilterColumn(name: $filter['attribute']),
                 'operator' => Operator::from($filter['operator']),
-                'value' => $filter['value'],
+                'value' => $filter['value'] instanceof RouteArgument && $arguments !== null
+                    ? $filter['value']->getValue(arguments: $arguments)
+                    : $filter['value'],
             ],
             $this->input->filters,
         );

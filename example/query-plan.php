@@ -127,4 +127,4 @@ if (in_array('--explain', $argv, true)) {
 }
 
 // Стадии 5–6: дерево выполняется внутри json_encode(): data — поток от корня, included — обход связей по реестру
-echo json_encode($builder->getDocument(plan: $plan), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
+echo json_encode($builder->execute(plan: $plan), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";

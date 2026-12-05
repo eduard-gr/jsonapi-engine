@@ -45,19 +45,36 @@ use Ggs\JsonApiEngine\Resource\OneToMany;
  * (sprintf, array_diff): у них аргументы позиционные. Вызовы pg_builder — позиционные, чтобы имена
  * параметров библиотеки не становились частью нашего кода.
  *
- * Параметры маршрута парсер не разбирает — их получает планировщик (`plan()`):
- *  - `id` — один ресурс по адресу (`GET /assets/{id}`): корневому ресурсу добавляется условие
- *    `<первичный ключ> = id` (фильтр `eq` в его узле — объявлять фильтр по `id` у ресурса не нужно; условие стоит и
- *    в цепочке предков детей), а над планом встаёт `SingleResourceNode`: документ с `data`-объектом, нет ресурса —
+ * Маршрут парсер не разбирает — его получает планировщик (`plan()` с `path`). Путь — ресурсы от дальнего предка до
+ * ресурса точки входа (корня дерева), каждое звено называет свой аргумент: имя параметра адреса, значение — id
+ * ресурса звена.
+ *
+ *     GET /certificates/1/domains/2   path: [CertificateResource::class => 'certificate_id', DomainResource::class => 'domain_id']
+ *     GET /certificates/1/domains     path: [CertificateResource::class => 'certificate_id', DomainResource::class => null]
+ *     GET /domains/2                  path: [DomainResource::class => 'domain_id']
+ *
+ * Значений в плане нет — только имена: условие по id ресурса звена — фильтр `eq` со значением
+ * `RouteArgument` (объявлять фильтр по `id` у ресурса не нужно), значения даёт сборщик при каждом выполнении
+ * (`ReaderBuilder::build()`/`execute()` с `arguments`). Поэтому план не зависит от значений адреса: один план на
+ * маршрут. Имя аргумента задаёт маршрут, с именами колонок оно не связано.
+ *
+ * Что делает путь:
+ *  - каждый предок — предок корневой строки: его запрос по id приходит в шаг sql начальной цепочкой
+ *    (`BuildSqlPass`) и становится CTE запроса корня и всех запросов под ним — дети отбираются по связи без
+ *    атрибута родителя у ребёнка, условия предка (его постоянные колонки, view, RLS) применяются целиком. Связь
+ *    соседних ресурсов пути ищется по классам: единственная `OneToMany` родителя на ребёнка; обе стороны — сущности;
+ *  - у последнего звена есть аргумент — строгий путь, один ресурс: корневому ресурсу добавляется условие по
+ *    первичному ключу, над планом встаёт `ThrowIfNotFoundNode` — документ с `data`-объектом, пустой результат —
+ *    404 (по этому адресу ничего нет; запроса проверки нет);
+ *  - у последнего звена аргумента нет (`null`), а предки есть — коллекция под предками: над планом встаёт
+ *    `EntityThrowIfRouteNotFoundNode` с запросом цепочки (строка ближайшего предка со всеми его предками). Пустой
+ *    список законен, поэтому запрос цепочки выполняется только при пустом результате: цепочка есть — 200, нет —
  *    404;
- *  - `parent`, `relationship`, `parent_id` — чтение под родителем (`GET /assets/{id}/tags`), та же тройка, что у
- *    записи (`Plan\Write\WritePlanner::plan()`): запрос родителя по id становится дальним предком корневой строки
- *    (`BuildSqlPass`) — дети отбираются по связи без атрибута родителя у ребёнка, — а над планом встаёт
- *    `EntityRouteParentCheckNode`: нет родителя — 404, а не пустой список. Связь — `OneToMany` родителя на корневой
- *    ресурс; обе стороны — сущности.
- * Оба сочетаются (`GET /assets/{id}/tags/{id}`). Значения — целые: что строка из адреса — число, проверяет
- * вызывающий (маршрутизатор). Они лежат в плане, как и значения фильтров. Обе обёртки ставятся только над
- * результатом последнего шага (`sql`); деревья остальных шагов — без них.
+ *  - путь пуст или в нём один ресурс без аргумента — обычная коллекция, обёрток нет.
+ * Обёртка ставится только над результатом последнего шага (`sql`); деревья остальных шагов — без неё.
+ *
+ * Чего путь не делает: не называет звено, которое не сошлось; ресурс не может встретиться в пути дважды (класс —
+ * ключ массива); при записи маршрут описывается иначе (`Plan\Write\WritePlanner::plan()` с `parent`).
  *
  * Ошибки: дерево запроса проверил парсер, поэтому несоответствие здесь — ошибка кода, LogicException.
  *
@@ -76,63 +93,58 @@ final class SelectPlanner
     private const array TREE_INCLUDE_KEYS = ['type', 'relation', 'resource'];
 
     /**
-     * @param TreeResource                        $tree         дерево запроса от QueryParser
-     * @param int|null                            $id           id из адреса: читается один ресурс (см. описание
-     *                                                          класса)
-     * @param class-string<AbstractResource>|null $parent       родитель вложенного маршрута
-     * @param string|null                         $relationship имя связи родителя, под которой читается корень
-     * @param int|null                            $parent_id    id родителя из адреса
-     * @return array<string, SingleResourceNode|EntityRouteParentCheckNode|ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode>
-     *         название шага => дерево после него ('nodes' — дерево сразу после fromTree()); обёртки маршрута — только
+     * @param TreeResource                                   $tree дерево запроса от QueryParser
+     * @param array<class-string<AbstractResource>, ?string> $path путь маршрута: ресурс → имя его аргумента, от
+     *                                                             дальнего предка до корня дерева; у предка имя
+     *                                                             обязательно, у корня null — коллекция (см. описание
+     *                                                             класса). Пусто — маршрута нет
+     * @return array<string, ThrowIfNotFoundNode|EntityThrowIfRouteNotFoundNode|ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode>
+     *         название шага => дерево после него ('nodes' — дерево сразу после fromTree()); обёртка маршрута — только
      *         у 'sql'
-     * @throws \LogicException если родитель назван не полностью, связь не `OneToMany` родителя на корневой ресурс или
-     *                         одна из сторон — чужой источник
+     * @throws \LogicException если путь не кончается корнем дерева, предок не назвал аргумент, имена аргументов
+     *                         повторяются, соседние ресурсы пути не связаны единственной `OneToMany` или одна из
+     *                         сторон звена — чужой источник
      */
-    public function plan(
-        array $tree,
-        ?int $id = null,
-        ?string $parent = null,
-        ?string $relationship = null,
-        ?int $parent_id = null,
-    ): array {
+    public function plan(array $tree, array $path = []): array
+    {
         $resource = $tree['resource'] ?? throw new \LogicException(message: 'Query tree resource is missing keys: resource');
-        if ($id !== null) {
+        $ancestors = self::getRouteAncestors(path: $path, resource: $resource);
+        $argument = $path[$resource] ?? null;
+        if ($argument !== null) {
             // Условие по первичному ключу — обычный фильтр корневого ресурса: объявлять его у ресурса не нужно
-            $tree['filters'][] = self::getIdentityFilter(resource: $resource, id: $id);
+            $tree['filters'][] = self::getIdentityFilter(resource: $resource, argument: $argument);
         }
-        $route = $parent === null
-            ? null
-            : self::getRouteParent(parent: $parent, relationship: $relationship, parent_id: $parent_id, resource: $resource);
 
         // Дерево запроса → узлы; дальше только узлы
         $plan = $this->fromTree(input: $tree);
 
         // Результат каждого шага сохраняется: узлы иммутабельны, следующий шаг его не испортит
         $result = ['nodes' => $plan];
-        foreach ($this->getSteps(ancestors: $route === null ? [] : [$route]) as $name => $step) {
+        foreach ($this->getSteps(ancestors: $ancestors) as $name => $step) {
             $plan = $step(plan: $plan);
             $result[$name] = $plan;
         }
 
-        // Обёртки маршрута — над готовым планом: проверка родителя ниже, один ресурс — самым верхом
-        if ($route !== null) {
-            if (!$plan instanceof EntityScanNode && !$plan instanceof JoinNode) {
-                throw new \LogicException(message: "Route parent {$parent}: the plan of {$resource} has no query to restrict");
-            }
-            $plan = new EntityRouteParentCheckNode(
-                parent: $route['node']->withSelect(),
-                id: (int) $parent_id,
-                name: (string) $relationship,
-                input: $plan,
-            );
-        }
-        if ($id !== null) {
+        // Обёртка маршрута — над готовым планом. Строгий путь: один ресурс, проверка цепочки не нужна
+        if ($argument !== null) {
             if ($plan instanceof ResourceNode || $plan instanceof EntityScanNodeDraft) {
                 throw new \LogicException(message: "Single resource {$resource}: the plan did not pass the sql step");
             }
-            $plan = new SingleResourceNode(
+            $plan = new ThrowIfNotFoundNode(
                 resource: $resource,
-                id: $id,
+                argument: $argument,
+                input: $plan,
+            );
+        } elseif ($ancestors !== []) {
+            // Коллекция под предками: пустой результат проверяется запросом ближайшего предка с его предками
+            if (!$plan instanceof EntityScanNode && !$plan instanceof JoinNode) {
+                throw new \LogicException(message: "Route path to {$resource}: the plan has no query to restrict");
+            }
+            $nearest = $ancestors[0];
+            $plan = new EntityThrowIfRouteNotFoundNode(
+                resource: $nearest['resource']->resource,
+                argument: (string) $path[$nearest['resource']->resource],
+                chain: $nearest['node']->withSelect(ancestors: \array_slice($ancestors, 1)),
                 input: $plan,
             );
         }
@@ -142,61 +154,106 @@ final class SelectPlanner
     }
 
     /**
-     * Условие «первичный ключ равен id» в виде фильтра дерева запроса.
+     * Условие «первичный ключ равен аргументу маршрута» в виде фильтра дерева запроса: значения ещё нет, на его
+     * месте — `RouteArgument`.
      *
      * @param class-string<AbstractResource> $resource
-     * @return array{attribute: string, operator: string, value: int}
+     * @return array{attribute: string, operator: string, value: RouteArgument}
      */
-    private static function getIdentityFilter(string $resource, int $id): array
+    private static function getIdentityFilter(string $resource, string $argument): array
     {
-        return ['attribute' => $resource::getPrimaryAttribute(), 'operator' => Operator::Eq->value, 'value' => $id];
+        return [
+            'attribute' => $resource::getPrimaryAttribute(),
+            'operator' => Operator::Eq->value,
+            'value' => new RouteArgument(
+                name: $argument,
+            ),
+        ];
     }
 
     /**
-     * Родитель вложенного маршрута как предок корневой строки: запрос строки родителя по id (без полей — в теле CTE
-     * и в проверке нужен только ключ), ключ связи у родителя и колонка связи у ребёнка.
+     * Предки пути как цепочка предков корневой строки, от ближайшего: запрос строки предка по id (без полей — в теле
+     * CTE и в запросе цепочки нужен только ключ), ключ связи у предка и колонка связи у его ребёнка.
      *
-     * @param class-string<AbstractResource> $parent
-     * @param class-string<AbstractResource> $resource корневой ресурс дерева
-     * @return Ancestor
+     * @param array<class-string<AbstractResource>, ?string> $path
+     * @param class-string<AbstractResource>                 $resource корневой ресурс дерева
+     * @return list<Ancestor>
      * @throws \LogicException см. plan()
      */
-    private static function getRouteParent(string $parent, ?string $relationship, ?int $parent_id, string $resource): array
+    private static function getRouteAncestors(array $path, string $resource): array
     {
-        if ($relationship === null || $parent_id === null) {
-            throw new \LogicException(message: "Route parent {$parent}: relationship and parent_id are required");
+        if ($path === []) {
+            return [];
         }
-        $definition = $parent::getRelationship($relationship)
-            ?? throw new \LogicException(message: "{$parent}: unknown relationship {$relationship}");
-        if (!$definition instanceof OneToMany || $definition->resource !== $resource) {
-            throw new \LogicException(message: "{$parent}::{$relationship} is not a one-to-many relationship to {$resource}");
+        $resources = array_keys($path);
+        if ($resources[\count($resources) - 1] !== $resource) {
+            throw new \LogicException(message: "Route path must end with the resource of the query tree: {$resource}");
         }
-        if (ModelTree::of($parent)->isForeignData() || ModelTree::of($resource)->isForeignData()) {
+        $names = array_filter($path, static fn(?string $argument): bool => $argument !== null);
+        if (\count(array_unique($names)) !== \count($names)) {
+            throw new \LogicException(message: 'Route path: argument names must be unique');
+        }
+
+        $ancestors = [];
+        foreach (\array_slice($resources, 0, -1) as $position => $parent) {
+            $child = $resources[$position + 1];
+            $argument = $path[$parent]
+                ?? throw new \LogicException(message: "Route path: {$parent} needs an argument name");
+            if (ModelTree::of($parent)->isForeignData() || ModelTree::of($child)->isForeignData()) {
+                throw new \LogicException(
+                    message: "Route path {$parent} → {$child}: an ancestor is a condition in SQL, with a foreign data "
+                        . 'source the route arguments go to the source as is — plan without the path',
+                );
+            }
+            $relation = self::getRouteRelation(parent: $parent, child: $child);
+            $node = new ResourceNode(
+                resource: $parent,
+                filters: [self::getIdentityFilter(resource: $parent, argument: $argument)],
+            );
+            // Цепочка — от ближайшего: каждый следующий предок встаёт перед уже собранными
+            array_unshift($ancestors, [
+                'node' => new EntityScanNodeDraft(
+                    input: $node,
+                ),
+                'resource' => $node,
+                'key' => $relation[0],
+                'column' => $relation[1],
+            ]);
+        }
+
+        return $ancestors;
+    }
+
+    /**
+     * Колонки связи соседних ресурсов пути: единственная `OneToMany` родителя на ребёнка.
+     *
+     * @param class-string<AbstractResource> $parent
+     * @param class-string<AbstractResource> $child
+     * @return array{string, string}
+     * @throws \LogicException если связи нет или их несколько
+     */
+    private static function getRouteRelation(string $parent, string $child): array
+    {
+        $found = [];
+        foreach ($parent::getRelationships() as $name => $relationship) {
+            if ($relationship instanceof OneToMany && $relationship->resource === $child) {
+                $found[$name] = [(string) $relationship->relation[0], (string) $relationship->relation[1]];
+            }
+        }
+        if (\count($found) !== 1) {
             throw new \LogicException(
-                message: "Route {$parent} → {$resource}: a route parent is checked by SQL, with a foreign data source "
-                    . 'the route arguments go to the source as is — plan without the parent',
+                message: "Route path {$parent} → {$child}: "
+                    . ($found === [] ? 'no one-to-many relationship' : 'the relationship is ambiguous: ' . implode(', ', array_keys($found))),
             );
         }
 
-        $node = new ResourceNode(
-            resource: $parent,
-            filters: [self::getIdentityFilter(resource: $parent, id: $parent_id)],
-        );
-
-        return [
-            'node' => new EntityScanNodeDraft(
-                input: $node,
-            ),
-            'resource' => $node,
-            'key' => (string) $definition->relation[0],
-            'column' => (string) $definition->relation[1],
-        ];
+        return array_values($found)[0];
     }
 
     /**
      * Шаги по порядку: имя шага => PassInterface. Порядок важен — каждый шаг рассчитан на результат предыдущих.
      *
-     * @param list<Ancestor> $ancestors предки корня плана: родитель вложенного маршрута или пусто
+     * @param list<Ancestor> $ancestors предки корня плана: предки пути маршрута, от ближайшего, или пусто
      * @return Generator<string, PassInterface>
      */
     private function getSteps(array $ancestors = []): Generator

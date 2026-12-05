@@ -25,7 +25,7 @@
 - **Ошибка описания ловится при планировании:** ресурс не над чужим источником или источник без
   `SelectForeignDataInterface` — `LogicException` в конструкторе узла.
 - **Ответы на вопросы 1 и 3** (приняты как предлагалось): аргументы маршрута — параметр
-  `ReaderBuilder::build(plan, registry, arguments)` и `getDocument(plan, arguments)`; ключи соединений — точные, а не
+  `ReaderBuilder::build(plan, registry, arguments)` и `execute(plan, arguments)`; ключи соединений — точные, а не
   «все целочисленные колонки».
 - **Ограничение:** связь 1-1 с чужим источником у ресурса внутри общей строки — `LogicException` на шаге `close`.
 

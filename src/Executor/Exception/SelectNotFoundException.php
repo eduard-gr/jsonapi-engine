@@ -8,10 +8,10 @@ use Ggs\JsonApiEngine\Exception\ErrorReason;
 use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
 
 /**
- * Ресурс, названный в адресе, не найден при чтении: нет самого ресурса (`GET /assets/{id}`, `SingleResourceReader`)
- * или родителя вложенного маршрута (`GET /assets/{id}/tags`, `EntityRouteParentCheckReader`). Превращается в ошибку
- * JSON:API со статусом 404. Невидимый пользователю ресурс (view, RLS, постоянная колонка сущности) от
- * несуществующего не отличается.
+ * Ресурс, названный в адресе, не найден при чтении: нет самого ресурса (`GET /assets/{id}`, `ThrowIfNotFoundReader`)
+ * или предков коллекции во вложенном маршруте (`GET /assets/{id}/tags`, `EntityThrowIfRouteNotFoundReader`).
+ * Превращается в ошибку JSON:API со статусом 404. Невидимый пользователю ресурс (view, RLS, постоянная колонка
+ * сущности) от несуществующего не отличается.
  *
  * Бросается при выполнении, то есть внутри `json_encode()` документа: до этого запросов нет. Пара при записи —
  * `Executor\Exception\WriteNotFoundException`.

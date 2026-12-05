@@ -235,7 +235,7 @@ final class FixedColumnTest extends TestCase
             container: self::getContainer(),
         );
 
-        return json_decode((string) json_encode($builder->getDocument(plan: self::getPlan(resource: $resource, query_request: $query_request))), true);
+        return json_decode((string) json_encode($builder->execute(plan: self::getPlan(resource: $resource, query_request: $query_request))), true);
     }
 
     /**

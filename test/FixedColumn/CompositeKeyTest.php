@@ -172,14 +172,14 @@ final class CompositeKeyTest extends TestCase
             tree: new QueryParser()->parse(resource: AccountProfileResource::class, query_request: new QueryRequest(
                 include: 'map-component',
             )),
-            id: $id,
+            path: [AccountProfileResource::class => 'account_id'],
         )['sql'];
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
             container: self::getContainer(),
         );
 
-        return json_decode(json_encode($builder->getDocument(plan: $plan), JSON_THROW_ON_ERROR), true);
+        return json_decode(json_encode($builder->execute(plan: $plan, arguments: ['account_id' => $id]), JSON_THROW_ON_ERROR), true);
     }
 
     /**

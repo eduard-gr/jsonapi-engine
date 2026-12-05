@@ -65,7 +65,7 @@ final class LinkEntityTest extends TestCase
                 include: 'driver',
             )),
         )['sql'];
-        $document = json_decode((string) json_encode($builder->getDocument(plan: $plan)), true);
+        $document = json_decode((string) json_encode($builder->execute(plan: $plan)), true);
 
         $relationships = array_column($document['data'], 'relationships', 'id');
         self::assertSame(['id' => '7', 'type' => 'driver'], $relationships['1']['driver']['data']);

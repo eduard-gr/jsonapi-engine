@@ -31,7 +31,7 @@ use sad_spirit\pg_builder\Select;
  *     keys: list<string>,
  * }
  * @psalm-type RowColumns = list<RowResource>
- * @psalm-type QueryParameters = array<string, int|float|string|bool>
+ * @psalm-type QueryParameters = array<string, int|float|string|bool|RouteArgument>
  */
 final readonly class EntityScanNode
 {
@@ -51,7 +51,9 @@ final readonly class EntityScanNode
      *                                                   (fields узла) и колонки модели — ключи соединений (keys
      *                                                   ResourceRecord)
      * @param QueryParameters                $parameters значения именованных параметров select (:t0_status_0) по имени
-     *                                                   без двоеточия, уже скаляры для PDO; без фильтров — пусто
+     *                                                   без двоеточия, уже скаляры для PDO; на месте значения из
+     *                                                   адреса — `RouteArgument` (см. getParameters()); без
+     *                                                   фильтров — пусто
      */
     public function __construct(
         public EntitySharedJoinNode|ResourceNode $input,
@@ -60,6 +62,23 @@ final readonly class EntityScanNode
         public array $columns,
         public array $parameters,
     ) {}
+
+    /**
+     * Параметры запроса для одного выполнения: на месте аргументов маршрута (`RouteArgument`) — их значения.
+     *
+     * @param array<string, mixed> $arguments аргументы маршрута: имя → значение
+     * @return array<string, int|float|string|bool>
+     * @throws \LogicException если значения аргумента нет или оно не целое
+     */
+    public function getParameters(array $arguments): array
+    {
+        return array_map(
+            static fn(int|float|string|bool|RouteArgument $parameter): int|float|string|bool => $parameter instanceof RouteArgument
+                ? $parameter->getValue(arguments: $arguments)
+                : $parameter,
+            $this->parameters,
+        );
+    }
 
     /**
      * Ресурс, которому принадлежит строка: самый левый ResourceNode (как EntityScanNodeDraft::getRootResourceNode()).

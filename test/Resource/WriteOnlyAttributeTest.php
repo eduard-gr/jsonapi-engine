@@ -74,7 +74,7 @@ final class WriteOnlyAttributeTest extends TestCase
             pdo: $this->pdo,
             container: self::getContainer(),
         );
-        $document = json_decode((string) json_encode($builder->getDocument(plan: $plan)), true);
+        $document = json_decode((string) json_encode($builder->execute(plan: $plan)), true);
         self::assertSame(['name' => 'FM-17', 'username' => 'fm17'], $document['data'][0]['attributes']);
     }
 
@@ -155,7 +155,7 @@ final class WriteOnlyAttributeTest extends TestCase
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('attribute password is write-only and can not be selected');
-        $builder->getDocument(plan: $plan);
+        $builder->execute(plan: $plan);
     }
 
     /**

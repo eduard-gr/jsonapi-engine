@@ -24,7 +24,7 @@ use Psr\Container\ContainerInterface;
  * Поток: вход — параметры запроса JSON:API (`$_GET`) → выход — `Document` (get()) или план select после всех
  * шагов планировщика, где каждый владелец запроса — `EntityScanNode` с pg_builder `Select` (plan()).
  *
- * get() = plan() + `ReaderBuilder::getDocument()`: дерево читателей с новым реестром на каждый вызов. Запросы
+ * get() = plan() + `ReaderBuilder::execute()`: дерево читателей с новым реестром на каждый вызов. Запросы
  * выполняются, только когда документ сериализуют (`json_encode()`).
  *
  * Контейнер зависимостей (PSR-11) контроллер получает от приложения и передаёт сборщику: из него берутся объекты
@@ -53,7 +53,7 @@ final class CertificatesController
      */
     public function get(QueryRequest $query_request): Document
     {
-        return (new ReaderBuilder(pdo: $this->pdo, container: $this->container))->getDocument(plan: $this->plan(query_request: $query_request));
+        return (new ReaderBuilder(pdo: $this->pdo, container: $this->container))->execute(plan: $this->plan(query_request: $query_request));
     }
 
     /**

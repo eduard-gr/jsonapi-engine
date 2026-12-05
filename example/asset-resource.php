@@ -449,7 +449,7 @@ function printAssets(PDO $pdo, ArrayContainer $container): void
         include: 'vehicle,fuel_station',
     ));
     $plan = new SelectPlanner()->plan(tree: $tree)['sql'];
-    $document = new ReaderBuilder(pdo: $pdo, container: $container)->getDocument(plan: $plan);
+    $document = new ReaderBuilder(pdo: $pdo, container: $container)->execute(plan: $plan);
     $result = json_decode((string) json_encode($document), true);
     echo "  data:\n";
     foreach ($result['data'] as $resource) {

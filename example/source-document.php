@@ -13,7 +13,7 @@ declare(strict_types=1);
  * интерфейсы `Model\InsertForeignDataInterface`, `UpdateForeignDataInterface`, `DeleteForeignDataInterface`, узлы
  * плана `InsertForeignDataNode`, `UpdateForeignDataNode`, `KeepForeignDataNode`, `DeleteForeignDataNode` (их ставит
  * `WritePlanner`), исполнители `…ForeignDataWriter` (их ставит `WriterBuilder`). Аргументы маршрута — параметр
- * `ReaderBuilder::getDocument()` и `WriterBuilder::getRoot()`.
+ * `ReaderBuilder::execute()` и `WriterBuilder::getRoot()`.
  *
  * Источник реализует те операции, которые поддерживает: `NotesSource` — все четыре, `RatingsSource` и
  * `VendorsSource` — только чтение.
@@ -715,7 +715,7 @@ function select(PDO $pdo, string $title, string $resource, string $url, array $a
         pdo: $pdo,
         container: container(),
     );
-    $document = json($builder->getDocument(plan: $plan, arguments: $arguments));
+    $document = json($builder->execute(plan: $plan, arguments: $arguments));
     echo "#### document\n{$document}\n";
 }
 

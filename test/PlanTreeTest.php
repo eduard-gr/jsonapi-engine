@@ -77,8 +77,8 @@ final class PlanTreeTest extends TestCase
         $builder = new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll()));
 
         self::assertSame(
-            json_encode($builder->getDocument(plan: $plan), \JSON_THROW_ON_ERROR),
-            json_encode($builder->getDocument(plan: $plan), \JSON_THROW_ON_ERROR),
+            json_encode($builder->execute(plan: $plan), \JSON_THROW_ON_ERROR),
+            json_encode($builder->execute(plan: $plan), \JSON_THROW_ON_ERROR),
         );
     }
 
@@ -122,7 +122,7 @@ final class PlanTreeTest extends TestCase
         $explain = $builder->build(plan: $plan, registry: new ResourceRegistry())->explain();
         self::assertSame(HashJoinReader::class, $explain['source']['inner']['node']);
 
-        $document = self::getDecoded($builder->getDocument(plan: $plan));
+        $document = self::getDecoded($builder->execute(plan: $plan));
         self::assertCount(20, $document['data']);
 
         $domains = [];

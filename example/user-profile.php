@@ -447,7 +447,7 @@ function select(PDO $pdo, string $title, string $resource, string $url, array $q
         pdo: $pdo,
         container: container(),
     );
-    $document = json($builder->getDocument(plan: $plan));
+    $document = json($builder->execute(plan: $plan));
     echo "#### document\n{$document}\n";
 }
 

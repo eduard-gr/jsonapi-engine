@@ -179,7 +179,7 @@ final class SchemaTableTest extends TestCase
             container: self::getContainer(),
         );
 
-        return json_decode((string) json_encode($builder->getDocument(plan: $plan)), true);
+        return json_decode((string) json_encode($builder->execute(plan: $plan)), true);
     }
 
     /**

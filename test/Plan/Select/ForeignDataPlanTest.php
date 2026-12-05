@@ -151,7 +151,7 @@ final class ForeignDataPlanTest extends TestCase
         self::assertStringContainsString(json_encode(HashOneJoinReader::class), (string) $explain);
 
         /** @var array{data: list<array<string, mixed>>, included: list<array<string, mixed>>} $document */
-        $document = json_decode((string) json_encode($builder->getDocument(plan: $plan, arguments: ['tenant' => 7])), true);
+        $document = json_decode((string) json_encode($builder->execute(plan: $plan, arguments: ['tenant' => 7])), true);
 
         self::assertSame(['1', '2', '3'], array_column($document['data'], 'id'));
         $relationships = array_column($document['data'], 'relationships', 'id');
@@ -187,7 +187,7 @@ final class ForeignDataPlanTest extends TestCase
             container: self::getContainer(sources: [new ForeignGroupsSource()]),
         );
         /** @var array{data: list<array<string, mixed>>} $document */
-        $document = json_decode((string) json_encode($builder->getDocument(plan: $plan)), true);
+        $document = json_decode((string) json_encode($builder->execute(plan: $plan)), true);
 
         // Сертификаты 1, 2, 3 — у групп 3, 4, 1; сертификат группы, которой нет в источнике, был бы пропущен
         $certificates = array_map(
