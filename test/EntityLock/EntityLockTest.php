@@ -9,8 +9,10 @@ use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Model\RowLock;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\EntityLock\Fixture\CalibrationResource;
 use Ggs\JsonApiEngine\Test\EntityLock\Fixture\CalibrationsEntity;
 use Ggs\JsonApiEngine\Test\EntityLock\Fixture\EntityOnForeignSource;
@@ -22,8 +24,6 @@ use LogicException;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Параметр `lock` атрибута `#[Entity]`: блокировать ли строку таблицы, когда движок проверяет родителя вложенного
@@ -105,13 +105,13 @@ final class EntityLockTest extends TestCase
 
     private function getCalibrationsWriter(bool $lock, int $sensor_id): WriteRootWriter
     {
-        $roots = new WriteDocumentParser()->insert(
-            resource: CalibrationResource::class,
+        $statements = new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CalibrationResource::class)]),
             document: ['data' => ['type' => 'calibration', 'attributes' => ['value' => 7]]],
         );
         $plan = new WritePlanner()->plan(
             resource: CalibrationResource::class,
-            roots: $roots,
+            statements: $statements,
             route: RoutePath::ofCollection(
                 segments: [
                     new RouteSegment(
@@ -125,18 +125,18 @@ final class EntityLockTest extends TestCase
             ),
         );
 
-        return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, data: $roots);
+        return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, statements: $statements);
     }
 
     private function getPointsWriter(bool $lock): WriteRootWriter
     {
-        $roots = new WriteDocumentParser()->insert(
-            resource: PointResource::class,
+        $statements = new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: PointResource::class)]),
             document: ['data' => ['type' => 'point', 'attributes' => ['level' => 3]]],
         );
         $plan = new WritePlanner()->plan(
             resource: PointResource::class,
-            roots: $roots,
+            statements: $statements,
             route: RoutePath::ofCollection(
                 segments: [
                     new RouteSegment(
@@ -150,7 +150,7 @@ final class EntityLockTest extends TestCase
             ),
         );
 
-        return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, data: $roots);
+        return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, statements: $statements);
     }
 
     private function getBuilder(bool $lock): WriterBuilder

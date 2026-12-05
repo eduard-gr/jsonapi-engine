@@ -3,7 +3,7 @@
 /**
  * Изменение с деревом исполнителей, собранным руками: `PATCH /certificates/{id}` над
  * `CertificateWithDetailResource` (`LeftJoin(certificates, certificate_details)`). Документ →
- * `Parser\Write\WriteDocumentParser::update()` (дерево операций) → дерево исполнителей (`…Writer`, push) → строки
+ * `UpdateDocumentParser::parse()` (дерево операций) → дерево исполнителей (`…Writer`, push) → строки
  * в таблицах SQLite базы example/db. То же дерево по плану строит `WritePlanner` + `WriterBuilder` —
  * example/patch-document.php (там же связи по владению, POST и DELETE); вставка руками — example/insert-document.php.
  *
@@ -44,21 +44,21 @@ namespace Ggs\JsonApiEngine\Example\UpdateDocument;
 use Ggs\JsonApiEngine\Example\Entity\CertificateDetailsEntity;
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Example\Resource\CertificateWithDetailResource;
+use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Insert\InsertEntityWriter;
 use Ggs\JsonApiEngine\Executor\PushExecutorInterface;
-use Ggs\JsonApiEngine\Executor\Update\UpdateOptionalEntityWriter;
-use Ggs\JsonApiEngine\Executor\Update\UpdateResourceWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateEntityJoinWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateEntityWriter;
+use Ggs\JsonApiEngine\Executor\Update\UpdateOptionalEntityWriter;
+use Ggs\JsonApiEngine\Executor\Update\UpdateResourceWriter;
 use Ggs\JsonApiEngine\Executor\Write\ResourceDeserializer;
-use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\WriteOperationWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
-use PDO;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Route\RoutePath;
 use Ggs\JsonApiEngine\Route\RouteSegment;
+use PDO;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -96,13 +96,13 @@ function scenario(PDO $pdo, PushExecutorInterface $tree, string $title, ?int $id
             $pdo->exec("insert into certificates (provider_id, code, nominal) values (1, 'NO-DETAIL', '1.00')");
             $id = (int) $pdo->lastInsertId();
         }
-        $root = new WriteDocumentParser()->update(
+        $statement = new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'certificate', 'id' => (string) $id, ...$data]],
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: (string) $id)]),
         );
         $keys = new WriteRootWriter(
             root: $tree,
-            data: [$root],
+            statements: [$statement],
             route: null,
         )->execute();
         echo 'keys:  ', json_encode($keys), "\n";
@@ -174,7 +174,7 @@ $tree = new WriteOperationWriter(
 
 $explain = new WriteRootWriter(
     root: $tree,
-    data: [],
+    statements: [],
     route: null,
 )->explain();
 echo json_encode($explain, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n\n";

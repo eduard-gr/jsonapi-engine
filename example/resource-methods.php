@@ -48,29 +48,31 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Example\ResourceMethods;
 
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
-use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
-use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
-use InvalidArgumentException;
-use PDO;
 use Ggs\JsonApiEngine\Route\RoutePath;
 use Ggs\JsonApiEngine\Route\RouteSegment;
+use InvalidArgumentException;
+use PDO;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -355,9 +357,9 @@ function getBranch(?object $node): ?string
  * только UseCase).
  *
  * @param class-string<AbstractResource> $resource     ресурс точки входа
- * @param list<WriteOperation>   $roots        корни дерева операций (из `WriteDocumentParser`)
+ * @param list<WriteOperation>   $statements        корни дерева операций (из `WriteDocumentParser`)
  */
-function run(PDO $pdo, WriterBuilder $builder, string $title, string $resource, array $roots): void
+function run(PDO $pdo, WriterBuilder $builder, string $title, string $resource, array $statements): void
 {
     echo "\n#### {$title}\n";
     error_log("#### {$title}");
@@ -365,7 +367,7 @@ function run(PDO $pdo, WriterBuilder $builder, string $title, string $resource, 
     // Форма: какой узел нужен ветви, решает планировщик — по интерфейсам ресурса
     $plan = new WritePlanner()->plan(
         resource: $resource,
-        roots: $roots,
+        statements: $statements,
         // Путь маршрута `/certificates/{id}/domains…`: связь сертификата с ресурсом находится по классам
         route: RoutePath::ofCollection(
             segments: [
@@ -381,7 +383,7 @@ function run(PDO $pdo, WriterBuilder $builder, string $title, string $resource, 
     );
     printPlan(plan: $plan);
     // Значения операций — корни; id родителя из адреса уже в плане
-    $writer = $builder->getRoot(plan: $plan, data: $roots);
+    $writer = $builder->getRoot(plan: $plan, statements: $statements);
     echo json_encode($writer->explain(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
 
     $last_log_id = (int) $pdo->query('select max(id) from domain_logs')->fetchColumn();
@@ -435,14 +437,14 @@ function compare(PDO $pdo, WriterBuilder $builder, string $request, array $own, 
         builder: $builder,
         title: "1. {$request}: the resource writes itself, the use case does everything",
         resource: DomainResource::class,
-        roots: $own,
+        statements: $own,
     );
     run(
         pdo: $pdo,
         builder: $builder,
         title: "2. {$request}: without custom logic, the engine writes the table",
         resource: DirectDomainResource::class,
-        roots: $direct,
+        statements: $direct,
     );
 }
 
@@ -470,7 +472,6 @@ const PATCH_DOCUMENT = [
 ];
 
 $pdo = getPDO();
-$parser = new WriteDocumentParser();
 
 // Контейнер зависимостей приложения: объекты ресурсов, DomainResource — со своими зависимостями (UseCase).
 // lock — FOR KEY SHARE в проверке родителя: в PostgreSQL true; SQLite примера такой конструкции не знает
@@ -500,8 +501,8 @@ compare(
     pdo: $pdo,
     builder: $builder,
     request: 'POST /certificates/1/domains',
-    own: $parser->insert(document: POST_DOCUMENT, resource: DomainResource::class),
-    direct: $parser->insert(document: POST_DOCUMENT, resource: DirectDomainResource::class),
+    own: new InsertDocumentParser()->parse(document: POST_DOCUMENT, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: DomainResource::class)])),
+    direct: new InsertDocumentParser()->parse(document: POST_DOCUMENT, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: DirectDomainResource::class)])),
 );
 
 echo "\n", json_encode(PATCH_DOCUMENT, JSON_UNESCAPED_SLASHES), "\n";
@@ -509,14 +510,14 @@ compare(
     pdo: $pdo,
     builder: $builder,
     request: 'PATCH /certificates/1/domains/2',
-    own: [$parser->update(document: PATCH_DOCUMENT, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '2')]))],
-    direct: [$parser->update(document: PATCH_DOCUMENT, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DirectDomainResource::class, id: '2')]))],
+    own: [new UpdateDocumentParser()->parse(document: PATCH_DOCUMENT, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '2')]))],
+    direct: [new UpdateDocumentParser()->parse(document: PATCH_DOCUMENT, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DirectDomainResource::class, id: '2')]))],
 );
 
 compare(
     pdo: $pdo,
     builder: $builder,
     request: 'DELETE /certificates/1/domains/3',
-    own: [$parser->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '3')]))],
-    direct: [$parser->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DirectDomainResource::class, id: '3')]))],
+    own: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '3')]))],
+    direct: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DirectDomainResource::class, id: '3')]))],
 );

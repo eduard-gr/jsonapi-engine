@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Вставка с деревом исполнителей, собранным руками: документ → `Parser\Write\WriteDocumentParser::insert()` (дерево
+ * Вставка с деревом исполнителей, собранным руками: документ → `InsertDocumentParser::parse()` (дерево
  * операций) → дерево исполнителей (`…Writer`, push) → строки в таблицах SQLite базы example/db. То же дерево по плану
  * строит `WritePlanner` + `WriterBuilder` — example/insert-plan.php.
  *
@@ -31,17 +31,19 @@ use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Example\Resource\CertificateWithDetailResource;
 use Ggs\JsonApiEngine\Example\Resource\DeliveryResource;
 use Ggs\JsonApiEngine\Example\Resource\DomainResource;
-use Ggs\JsonApiEngine\Executor\Insert\InsertOptionalEntityWriter;
-use Ggs\JsonApiEngine\Executor\Insert\InsertResourceWriter;
 use Ggs\JsonApiEngine\Executor\Insert\InsertEntityJoinWriter;
 use Ggs\JsonApiEngine\Executor\Insert\InsertEntityWriter;
+use Ggs\JsonApiEngine\Executor\Insert\InsertOptionalEntityWriter;
+use Ggs\JsonApiEngine\Executor\Insert\InsertResourceWriter;
 use Ggs\JsonApiEngine\Executor\Write\ResourceDeserializer;
 use Ggs\JsonApiEngine\Executor\Write\WriteJoinWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriteOperationWriter;
-use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -170,7 +172,7 @@ $insert = new WriteRootWriter(
             remove: null,
         ),
     ),
-    data: new WriteDocumentParser()->insert(document: DOCUMENT, resource: CertificateWithDetailResource::class),
+    statements: new InsertDocumentParser()->parse(document: DOCUMENT, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)])),
     route: null,
 );
 

@@ -128,14 +128,14 @@ final readonly class WriterBuilder
     /**
      * Корень записи. Значения, которых нет в плане, даёт вызывающий: корни дерева операций и аргументы маршрута.
      *
-     * @param list<WriteOperation> $data      корни дерева операций
+     * @param list<WriteOperation> $statements разобранный запрос клиента — корни дерева операций
      * @param array<string, mixed> $arguments аргументы маршрута — их получает каждый чужой источник, как есть
      */
-    public function getRoot(WriteRootNode $plan, array $data, array $arguments = []): WriteRootWriter
+    public function getRoot(WriteRootNode $plan, array $statements, array $arguments = []): WriteRootWriter
     {
         return new WriteRootWriter(
             root: $this->build(plan: $plan->input, arguments: $arguments),
-            data: $data,
+            statements: $statements,
             route: $plan->route === null ? null : new EntityRouteParentWriter(
                 pdo: $this->pdo,
                 links: $plan->route->links,

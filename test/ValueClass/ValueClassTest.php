@@ -7,10 +7,13 @@ namespace Ggs\JsonApiEngine\Test\ValueClass;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\DistanceUnit;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\EngineVehicleResource;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\LicenseEndAttribute;
@@ -24,8 +27,6 @@ use LogicException;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require_once __DIR__ . '/Fixture/InvalidValueClasses.php';
 
@@ -165,8 +166,8 @@ final class ValueClassTest extends TestCase
         );
 
         $this->expectErrorLog();
-        $roots = new WriteDocumentParser()->insert(
-            resource: EngineVehicleResource::class,
+        $statements = new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: EngineVehicleResource::class)]),
             document: ['data' => ['type' => 'engine-vehicle', 'attributes' => [
                 'name' => 'truck',
                 'vin' => self::VIN,
@@ -174,8 +175,8 @@ final class ValueClassTest extends TestCase
                 'license_end' => '2030-05-01',
             ]]],
         );
-        self::assertSame(DistanceUnit::Kilometer, $roots[0]->attributes->getObject('distance_unit'));
-        $builder->getRoot(plan: new WritePlanner()->plan(resource: EngineVehicleResource::class, roots: $roots), data: $roots)->execute();
+        self::assertSame(DistanceUnit::Kilometer, $statements[0]->attributes->getObject('distance_unit'));
+        $builder->getRoot(plan: new WritePlanner()->plan(resource: EngineVehicleResource::class, statements: $statements), statements: $statements)->execute();
         self::assertSame(
             [['vin' => self::VIN, 'distance_unit' => 'km', 'license_end' => '2030-05-01']],
             $pdo->query('select vin, distance_unit, license_end from vehicles')->fetchAll(),
@@ -183,7 +184,7 @@ final class ValueClassTest extends TestCase
 
         // Плохое значение не доходит до базы: отказ при разборе
         try {
-            new WriteDocumentParser()->update(
+            new UpdateDocumentParser()->parse(
                 route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: EngineVehicleResource::class, id: '1')]),
                 document: ['data' => ['type' => 'engine-vehicle', 'id' => '1', 'attributes' => ['vin' => 'short']]],
             );
@@ -232,7 +233,7 @@ final class ValueClassTest extends TestCase
      */
     private static function getAttributes(string $resource, string $type, array $attributes): AttributeValues
     {
-        return new WriteDocumentParser()->update(
+        return new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: $resource, id: '1')]),
             document: ['data' => ['type' => $type, 'id' => '1', 'attributes' => $attributes]],
         )->attributes;

@@ -5,15 +5,17 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Parser\Write;
 
 use Ggs\JsonApiEngine\Example\Resource\CertificateWithDetailResource;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\PricedCertificateResource;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Документы, которые парсер раньше принимал молча (найдены враждебными запросами 2026-11-28): id не из цифр или
@@ -29,7 +31,7 @@ final class HostileDocumentTest extends TestCase
     public function testPatchRootIdMustBeCanonical(string $id): void
     {
         $this->expectException(ResourceNotFoundException::class);
-        new WriteDocumentParser()->update(
+        new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'certificate', 'id' => $id, 'attributes' => ['status' => 'ACTIVE']]],
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: $id)]),
         );
@@ -60,16 +62,15 @@ final class HostileDocumentTest extends TestCase
     #[DataProvider('getBrokenDocuments')]
     public function testDocumentMustBeObject(mixed $document): void
     {
-        $parser = new WriteDocumentParser();
         try {
-            $parser->insert(document: $document, resource: CertificateWithDetailResource::class);
+            new InsertDocumentParser()->parse(document: $document, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)]));
             self::fail('a document that is not an object must be rejected');
         } catch (InvalidDocumentException $exception) {
             self::assertSame('400', $exception->status);
             self::assertSame('', $exception->pointer);
         }
         try {
-            $parser->update(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
+            new UpdateDocumentParser()->parse(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
             self::fail('a document that is not an object must be rejected');
         } catch (InvalidDocumentException $exception) {
             self::assertSame('400', $exception->status);
@@ -95,12 +96,12 @@ final class HostileDocumentTest extends TestCase
     public function testDeleteRootIdMustBeCanonical(string $id): void
     {
         $this->expectException(ResourceNotFoundException::class);
-        new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: $id)]));
+        new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: $id)]));
     }
 
     public function testMaximumIdIsAccepted(): void
     {
-        $delete = new WriteDocumentParser()->delete(
+        $delete = new DeleteDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: (string) PHP_INT_MAX)]),
         );
         self::assertSame(PHP_INT_MAX, $delete->identity->id);
@@ -114,7 +115,7 @@ final class HostileDocumentTest extends TestCase
     public function testRelationshipElementIdMustBeCanonical(mixed $id): void
     {
         try {
-            new WriteDocumentParser()->update(
+            new UpdateDocumentParser()->parse(
                 document: self::getDomainsPatch(identifier: ['type' => 'domain', 'id' => $id]),
                 route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
             );
@@ -129,7 +130,7 @@ final class HostileDocumentTest extends TestCase
     public function testForeignKeyTargetIdMustBeCanonical(mixed $id): void
     {
         try {
-            new WriteDocumentParser()->update(
+            new UpdateDocumentParser()->parse(
                 document: ['data' => [
                     'type' => 'certificate',
                     'id' => '1',
@@ -161,7 +162,7 @@ final class HostileDocumentTest extends TestCase
     public function testSameChildUnderTwoSpellingsIsRejected(): void
     {
         $this->expectException(InvalidDocumentException::class);
-        new WriteDocumentParser()->update(
+        new UpdateDocumentParser()->parse(
             document: ['data' => [
                 'type' => 'certificate',
                 'id' => '1',
@@ -181,7 +182,7 @@ final class HostileDocumentTest extends TestCase
     public function testRelationshipElementLidMustBeString(mixed $lid): void
     {
         try {
-            new WriteDocumentParser()->update(
+            new UpdateDocumentParser()->parse(
                 document: self::getDomainsPatch(identifier: ['type' => 'domain', 'lid' => $lid]),
                 route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
             );
@@ -196,7 +197,7 @@ final class HostileDocumentTest extends TestCase
     public function testIncludedLidMustBeString(mixed $lid): void
     {
         try {
-            new WriteDocumentParser()->update(
+            new UpdateDocumentParser()->parse(
                 document: [
                     'data' => ['type' => 'certificate', 'id' => '1'],
                     'included' => [['type' => 'domain', 'lid' => $lid, 'attributes' => ['name' => 'a.example']]],
@@ -232,7 +233,7 @@ final class HostileDocumentTest extends TestCase
     public function testBrokenMarkerIsRejected(mixed $meta, string $pointer): void
     {
         try {
-            new WriteDocumentParser()->update(
+            new UpdateDocumentParser()->parse(
                 document: ['data' => [
                     'type' => 'certificate',
                     'id' => '1',
@@ -266,17 +267,16 @@ final class HostileDocumentTest extends TestCase
 
     public function testMarkerRulesStayAsTheyWere(): void
     {
-        $parser = new WriteDocumentParser();
 
         // `meta` без `op` — пометки нет: список по-прежнему полная замена
-        $update = $parser->update(
+        $update = new UpdateDocumentParser()->parse(
             document: self::getDomainsPatch(identifier: ['type' => 'domain', 'id' => '1', 'meta' => ['note' => 'x']]),
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
         );
         self::assertTrue($update->relationships['domains']->replace);
 
         // правильная пометка — частичное изменение
-        $update = $parser->update(
+        $update = new UpdateDocumentParser()->parse(
             document: self::getDomainsPatch(identifier: ['type' => 'domain', 'id' => '1', 'meta' => ['op' => 'remove']]),
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
         );
@@ -291,7 +291,7 @@ final class HostileDocumentTest extends TestCase
     public function testNonScalarAttributeValueIsRejected(mixed $value): void
     {
         try {
-            new WriteDocumentParser()->update(
+            new UpdateDocumentParser()->parse(
                 document: ['data' => ['type' => 'certificate', 'id' => '1', 'attributes' => ['status' => $value]]],
                 route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
             );
@@ -317,7 +317,7 @@ final class HostileDocumentTest extends TestCase
     public function testResourceWithItsOwnCodeTakesStructuredValues(): void
     {
         // Составной атрибут `price` разбирает `deserialize()` ресурса: объект в значении — его дело
-        $update = new WriteDocumentParser()->update(
+        $update = new UpdateDocumentParser()->parse(
             document: ['data' => [
                 'type' => PricedCertificateResource::getType(),
                 'id' => '1',

@@ -2,7 +2,7 @@
 
 /**
  * Вставка по вложенному маршруту: `POST /certificates/1/domains` — новые домены существующего сертификата 1.
- * Документ → `WriteDocumentParser::insert()` → `WritePlanner` (план с родителем маршрута) → `WriterBuilder::getRoot()` с
+ * Документ → `InsertDocumentParser::parse()` → `WritePlanner` (план с родителем маршрута) → `WriterBuilder::getRoot()` с
  * id из маршрута → строки в SQLite базе example/db.
  *
  *     php example/insert-route.php            # дерево исполнителей (explain) и ключи корней; SQL каждого INSERT — в stderr
@@ -25,7 +25,7 @@ use Ggs\JsonApiEngine\Example\Container\ExampleResources;
 use Ggs\JsonApiEngine\Example\Resource\CertificateResource;
 use Ggs\JsonApiEngine\Example\Resource\DomainResource;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Route\RoutePath;
 use Ggs\JsonApiEngine\Route\RouteSegment;
@@ -45,26 +45,31 @@ const DOCUMENT = [
 
 $pdo = getPDO();
 
-$roots = new WriteDocumentParser()->insert(document: DOCUMENT, resource: DomainResource::class);
+// Один путь на парсер и планировщик: парсер берёт из него ресурс коллекции, планировщик — родителя
+$route = RoutePath::ofCollection(
+    segments: [
+        new RouteSegment(
+            resource: CertificateResource::class,
+            id: CERTIFICATE_ID,
+        ),
+        new RouteSegment(
+            resource: DomainResource::class,
+        ),
+    ],
+);
+$statements = new InsertDocumentParser()->parse(
+    document: DOCUMENT,
+    route: $route,
+);
 $plan = new WritePlanner()->plan(
     resource: DomainResource::class,
-    roots: $roots,
-    route: RoutePath::ofCollection(
-        segments: [
-            new RouteSegment(
-                resource: CertificateResource::class,
-                id: CERTIFICATE_ID,
-            ),
-            new RouteSegment(
-                resource: DomainResource::class,
-            ),
-        ],
-    ),
+    statements: $statements,
+    route: $route,
 );
 // lock — FOR KEY SHARE в проверке родителя: в PostgreSQL true; SQLite примера такой конструкции не знает
 $insert = new WriterBuilder(pdo: $pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()))->getRoot(
     plan: $plan,
-    data: $roots,
+    statements: $statements,
 );
 
 echo json_encode($insert->explain(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n\n";

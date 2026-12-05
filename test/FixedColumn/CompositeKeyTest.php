@@ -6,23 +6,24 @@ namespace Ggs\JsonApiEngine\Test\FixedColumn;
 
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
-use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
+use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AccountMapComponentEntity;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AccountMapComponentResource;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AccountProfileResource;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AccountProfilesEntity;
 use PDO;
 use PHPUnit\Framework\TestCase;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Таблица с составным первичным ключом без суррогатной колонки: `pb_user_component`, ключ — (аккаунт, компонент).
@@ -89,7 +90,7 @@ final class CompositeKeyTest extends TestCase
     public function testUpdateTouchesOnlyRowOfItsComponent(): void
     {
         $this->expectErrorLog();
-        $this->execute(resource: AccountMapComponentResource::class, roots: [new WriteDocumentParser()->update(
+        $this->execute(resource: AccountMapComponentResource::class, statements: [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '101')]),
             document: ['data' => ['type' => 'map-component', 'id' => '101', 'attributes' => ['settings' => ['map' => 'google', 'refresh' => 30]]]],
         )]);
@@ -109,7 +110,7 @@ final class CompositeKeyTest extends TestCase
         // У аккаунта 102 строка в таблице есть, но это трекинг: карты с id 102 нет
         $this->expectErrorLog();
         try {
-            $this->execute(resource: AccountMapComponentResource::class, roots: [new WriteDocumentParser()->update(
+            $this->execute(resource: AccountMapComponentResource::class, statements: [new UpdateDocumentParser()->parse(
                 route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '102')]),
                 document: ['data' => ['type' => 'map-component', 'id' => '102', 'attributes' => ['settings' => ['map' => 'google']]]],
             )]);
@@ -129,7 +130,7 @@ final class CompositeKeyTest extends TestCase
     public function testComponentIsCreatedThroughItsAccount(): void
     {
         $this->expectErrorLog();
-        $this->execute(resource: AccountProfileResource::class, roots: [new WriteDocumentParser()->update(
+        $this->execute(resource: AccountProfileResource::class, statements: [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountProfileResource::class, id: '102')]),
             document: [
                 'data' => [
@@ -156,7 +157,7 @@ final class CompositeKeyTest extends TestCase
         $this->expectErrorLog();
         $this->execute(
             resource: AccountMapComponentResource::class,
-            roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '101')]))],
+            statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '101')]))],
         );
 
         self::assertSame([['pbcom_id' => 1200]], $this->getRows('select pbcom_id from pb_user_component where pbup_id = 101'));
@@ -190,16 +191,16 @@ final class CompositeKeyTest extends TestCase
 
     /**
      * @param class-string<AbstractResource> $resource
-     * @param list<WriteOperation>           $roots
+     * @param list<WriteOperation>           $statements
      */
-    private function execute(string $resource, array $roots): void
+    private function execute(string $resource, array $statements): void
     {
         $builder = new WriterBuilder(
             pdo: $this->pdo,
             lock: false,
             container: self::getContainer(),
         );
-        $builder->getRoot(plan: new WritePlanner()->plan(resource: $resource, roots: $roots), data: $roots)->execute();
+        $builder->getRoot(plan: new WritePlanner()->plan(resource: $resource, statements: $statements), statements: $statements)->execute();
     }
 
     private static function getContainer(): ArrayContainer

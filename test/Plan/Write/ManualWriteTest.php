@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Plan\Write;
 
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
 use Ggs\JsonApiEngine\Executor\Delete\ManualDeleteResourceWriter;
+use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Update\ManualUpdateResourceWriter;
 use Ggs\JsonApiEngine\Executor\Write\EntityManualReplaceWriter;
-use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
-use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
 use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
@@ -23,7 +26,8 @@ use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
-use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingDomainResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingWithoutDeleteResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDomainedCertificateResource;
@@ -37,8 +41,6 @@ use LogicException;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require_once __DIR__ . '/../../../example/db/connection.php';
 
@@ -56,11 +58,11 @@ final class ManualWriteTest extends TestCase
 {
     public function testPlannerPutsManualNodes(): void
     {
-        $update = self::getPlace(roots: [self::getUpdate(id: '1')])->update;
+        $update = self::getPlace(statements: [self::getUpdate(id: '1')])->update;
         self::assertInstanceOf(ManualUpdateResourceNode::class, $update);
         self::assertSame(SelfWritingNoteResource::class, $update->resource);
 
-        $remove = self::getPlace(roots: [self::getDelete(id: '1')])->remove;
+        $remove = self::getPlace(statements: [self::getDelete(id: '1')])->remove;
         self::assertInstanceOf(ManualDeleteResourceNode::class, $remove);
         self::assertSame(SelfWritingNoteResource::class, $remove->resource);
     }
@@ -69,7 +71,7 @@ final class ManualWriteTest extends TestCase
     {
         $note = new SelfWritingNoteResource();
 
-        $writer = self::getWriter(note: $note, resource: SelfWritingNoteResource::class, roots: [self::getUpdate(id: '1')]);
+        $writer = self::getWriter(note: $note, resource: SelfWritingNoteResource::class, statements: [self::getUpdate(id: '1')]);
         self::assertStringContainsString(
             (string) json_encode(ManualUpdateResourceWriter::class),
             (string) json_encode($writer->explain()),
@@ -77,7 +79,7 @@ final class ManualWriteTest extends TestCase
         self::assertSame([[WritableNotesSource::ID => 1]], $writer->execute());
         self::assertSame('changed', $note->rows[1][WritableNotesSource::TEXT]);
 
-        $writer = self::getWriter(note: $note, resource: SelfWritingNoteResource::class, roots: [self::getDelete(id: '2')]);
+        $writer = self::getWriter(note: $note, resource: SelfWritingNoteResource::class, statements: [self::getDelete(id: '2')]);
         self::assertStringContainsString(
             (string) json_encode(ManualDeleteResourceWriter::class),
             (string) json_encode($writer->explain()),
@@ -96,7 +98,7 @@ final class ManualWriteTest extends TestCase
         $writer = self::getWriter(
             note: new SelfWritingNoteResource(),
             resource: SelfWritingNoteResource::class,
-            roots: [self::getUpdate(id: '99')],
+            statements: [self::getUpdate(id: '99')],
         );
 
         $this->expectException(WriteNotFoundException::class);
@@ -108,7 +110,7 @@ final class ManualWriteTest extends TestCase
         // Родителя (сертификат 1) ищет движок и пишет запрос в error_log(): PHPUnit перехватывает его и не печатает
         $this->expectErrorLog();
         $note = new SelfWritingNoteResource();
-        $roots = [self::getParentUpdate(notes: [
+        $statements = [self::getParentUpdate(notes: [
             ['type' => 'note', 'id' => '1', 'meta' => ['op' => 'update']],
             ['type' => 'note', 'lid' => 'n1', 'meta' => ['op' => 'add']],
         ], included: [
@@ -116,13 +118,13 @@ final class ManualWriteTest extends TestCase
             ['type' => 'note', 'lid' => 'n1', 'attributes' => ['text' => 'new']],
         ])];
 
-        $plan = new WritePlanner()->plan(resource: SelfNotedCertificateResource::class, roots: $roots);
+        $plan = new WritePlanner()->plan(resource: SelfNotedCertificateResource::class, statements: $statements);
         self::assertInstanceOf(WriteJoinNode::class, $plan->input);
         self::assertInstanceOf(WriteOperationNode::class, $plan->input->child);
         self::assertInstanceOf(ManualInsertResourceNode::class, $plan->input->child->add);
         self::assertInstanceOf(ManualUpdateResourceNode::class, $plan->input->child->update);
 
-        self::getWriter(note: $note, resource: SelfNotedCertificateResource::class, roots: $roots)->execute();
+        self::getWriter(note: $note, resource: SelfNotedCertificateResource::class, statements: $statements)->execute();
 
         $link = [WritableNotesSource::CERTIFICATE_ID => 1];
         self::assertSame(
@@ -141,11 +143,11 @@ final class ManualWriteTest extends TestCase
         // Родителя (сертификат 1) ищет движок и пишет запрос в error_log(): PHPUnit перехватывает его и не печатает
         $this->expectErrorLog();
         // Заметка 2 принадлежит сертификату 2: метод ресурса сам сверяет колонку связи и возвращает пусто
-        $roots = [self::getParentUpdate(notes: [
+        $statements = [self::getParentUpdate(notes: [
             ['type' => 'note', 'id' => '2', 'meta' => ['op' => 'remove']],
         ], included: [])];
         $note = new SelfWritingNoteResource();
-        $writer = self::getWriter(note: $note, resource: SelfNotedCertificateResource::class, roots: $roots);
+        $writer = self::getWriter(note: $note, resource: SelfNotedCertificateResource::class, statements: $statements);
 
         try {
             $writer->execute();
@@ -167,13 +169,13 @@ final class ManualWriteTest extends TestCase
             pdo: $pdo,
             absent: [$ids[2]],
         );
-        $roots = [self::getDomainsReplacement(domains: [['type' => 'domain', 'id' => (string) $ids[0]]])];
+        $statements = [self::getDomainsReplacement(domains: [['type' => 'domain', 'id' => (string) $ids[0]]])];
 
-        $plan = new WritePlanner()->plan(resource: SelfDomainedCertificateResource::class, roots: $roots);
+        $plan = new WritePlanner()->plan(resource: SelfDomainedCertificateResource::class, statements: $statements);
         self::assertInstanceOf(WriteJoinNode::class, $plan->input);
         self::assertInstanceOf(EntityManualReplaceNode::class, $plan->input->parent);
 
-        $writer = self::getDomainsWriter(pdo: $pdo, domain: $domain, plan: $plan, roots: $roots);
+        $writer = self::getDomainsWriter(pdo: $pdo, domain: $domain, plan: $plan, statements: $statements);
         self::assertStringContainsString(
             (string) json_encode(EntityManualReplaceWriter::class),
             (string) json_encode($writer->explain()),
@@ -205,15 +207,15 @@ final class ManualWriteTest extends TestCase
         $domain = new SelfDeletingDomainResource(
             pdo: $pdo,
         );
-        $roots = [self::getDomainsReplacement(domains: [])];
+        $statements = [self::getDomainsReplacement(domains: [])];
 
         // Замена пустым: детей нет, узла связи нет — только узел замены
-        $plan = new WritePlanner()->plan(resource: SelfDomainedCertificateResource::class, roots: $roots);
+        $plan = new WritePlanner()->plan(resource: SelfDomainedCertificateResource::class, statements: $statements);
         self::assertInstanceOf(EntityManualReplaceNode::class, $plan->input);
 
         $pdo->beginTransaction();
         try {
-            self::getDomainsWriter(pdo: $pdo, domain: $domain, plan: $plan, roots: $roots)->execute();
+            self::getDomainsWriter(pdo: $pdo, domain: $domain, plan: $plan, statements: $statements)->execute();
             self::assertSame($ids, array_column($domain->calls, 'id'));
             self::assertSame([], self::getDomainIds(pdo: $pdo));
         } finally {
@@ -224,11 +226,11 @@ final class ManualWriteTest extends TestCase
     public function testFullReplacementOfChildrenInForeignDataIsStillRejected(): void
     {
         // Неназванных детей находит SQL по таблице: у ребёнка над чужим источником это невозможно и со своим delete()
-        $roots = [self::getParentUpdate(notes: [['type' => 'note', 'id' => '1']], included: [])];
+        $statements = [self::getParentUpdate(notes: [['type' => 'note', 'id' => '1']], included: [])];
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('full replacement of children kept in a foreign data source');
-        new WritePlanner()->plan(resource: SelfNotedCertificateResource::class, roots: $roots);
+        new WritePlanner()->plan(resource: SelfNotedCertificateResource::class, statements: $statements);
     }
 
     public function testNestedRouteGivesTheLinkToTheMethods(): void
@@ -236,43 +238,42 @@ final class ManualWriteTest extends TestCase
         // Родителя из маршрута проверяет движок и пишет запрос в error_log()
         $this->expectErrorLog();
         $domain = new SelfWritingDomainResource();
-        $parser = new WriteDocumentParser();
 
         // POST /certificates/1/domains
-        $roots = $parser->insert(
-            resource: SelfWritingDomainResource::class,
+        $statements = new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: SelfWritingDomainResource::class)]),
             document: ['data' => ['type' => 'domain', 'attributes' => ['domain_name' => 'new.example.org']]],
         );
-        $plan = self::getRoutePlan(roots: $roots, certificate_id: 1);
+        $plan = self::getRoutePlan(statements: $statements, certificate_id: 1);
         self::assertInstanceOf(EntityRouteParentNode::class, $plan->route);
         self::assertInstanceOf(WriteOperationNode::class, $plan->input);
         self::assertInstanceOf(ManualInsertResourceNode::class, $plan->input->add);
         self::assertSame(
             [[DomainsEntity::ID => SelfWritingDomainResource::NEW_ID]],
-            self::getRouteWriter(domain: $domain, plan: $plan, roots: $roots)->execute(),
+            self::getRouteWriter(domain: $domain, plan: $plan, statements: $statements)->execute(),
         );
 
         // PATCH /certificates/1/domains/5
-        $roots = [$parser->update(
+        $statements = [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingDomainResource::class, id: '5')]),
             document: ['data' => ['type' => 'domain', 'id' => '5', 'attributes' => ['domain_name' => 'renamed.example.org']]],
         )];
-        $plan = self::getRoutePlan(roots: $roots, certificate_id: 1);
+        $plan = self::getRoutePlan(statements: $statements, certificate_id: 1);
         self::assertInstanceOf(WriteOperationNode::class, $plan->input);
         self::assertInstanceOf(ManualUpdateResourceNode::class, $plan->input->update);
         self::assertSame(
             [[DomainsEntity::ID => 5]],
-            self::getRouteWriter(domain: $domain, plan: $plan, roots: $roots)->execute(),
+            self::getRouteWriter(domain: $domain, plan: $plan, statements: $statements)->execute(),
         );
 
         // DELETE /certificates/1/domains/5
-        $roots = [$parser->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingDomainResource::class, id: '5')]))];
-        $plan = self::getRoutePlan(roots: $roots, certificate_id: 1);
+        $statements = [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingDomainResource::class, id: '5')]))];
+        $plan = self::getRoutePlan(statements: $statements, certificate_id: 1);
         self::assertInstanceOf(WriteOperationNode::class, $plan->input);
         self::assertInstanceOf(ManualDeleteResourceNode::class, $plan->input->remove);
         self::assertSame(
             [[DomainsEntity::ID => 5]],
-            self::getRouteWriter(domain: $domain, plan: $plan, roots: $roots)->execute(),
+            self::getRouteWriter(domain: $domain, plan: $plan, statements: $statements)->execute(),
         );
 
         // Каждый метод получил колонку связи с id родителя из маршрута
@@ -291,11 +292,11 @@ final class ManualWriteTest extends TestCase
     {
         $this->expectErrorLog();
         $domain = new SelfWritingDomainResource();
-        $roots = [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingDomainResource::class, id: '5')]))];
+        $statements = [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingDomainResource::class, id: '5')]))];
         $writer = self::getRouteWriter(
             domain: $domain,
-            plan: self::getRoutePlan(roots: $roots, certificate_id: 999_999),
-            roots: $roots,
+            plan: self::getRoutePlan(statements: $statements, certificate_id: 999_999),
+            statements: $statements,
         );
 
         try {
@@ -350,7 +351,7 @@ final class ManualWriteTest extends TestCase
 
     private static function getUpdate(string $id): WriteOperation
     {
-        return new WriteDocumentParser()->update(
+        return new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingNoteResource::class, id: $id)]),
             document: ['data' => ['type' => 'note', 'id' => $id, 'attributes' => ['text' => 'changed']]],
         );
@@ -358,7 +359,7 @@ final class ManualWriteTest extends TestCase
 
     private static function getDelete(string $id): WriteOperation
     {
-        return new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingNoteResource::class, id: $id)]));
+        return new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingNoteResource::class, id: $id)]));
     }
 
     /**
@@ -369,7 +370,7 @@ final class ManualWriteTest extends TestCase
      */
     private static function getParentUpdate(array $notes, array $included): WriteOperation
     {
-        return new WriteDocumentParser()->update(
+        return new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfNotedCertificateResource::class, id: '1')]),
             document: [
                 'data' => [
@@ -385,13 +386,13 @@ final class ManualWriteTest extends TestCase
     /**
      * План вложенного маршрута `/certificates/{id}/domains…`.
      *
-     * @param list<WriteOperation> $roots
+     * @param list<WriteOperation> $statements
      */
-    private static function getRoutePlan(array $roots, int $certificate_id): WriteRootNode
+    private static function getRoutePlan(array $statements, int $certificate_id): WriteRootNode
     {
         return new WritePlanner()->plan(
             resource: SelfWritingDomainResource::class,
-            roots: $roots,
+            statements: $statements,
             route: RoutePath::ofCollection(
                 segments: [
                     new RouteSegment(
@@ -407,12 +408,12 @@ final class ManualWriteTest extends TestCase
     }
 
     /**
-     * @param list<WriteOperation> $roots
+     * @param list<WriteOperation> $statements
      */
     private static function getRouteWriter(
         SelfWritingDomainResource $domain,
         WriteRootNode $plan,
-        array $roots,
+        array $statements,
     ): WriteRootWriter {
         return new WriterBuilder(
             pdo: getPDO(),
@@ -420,7 +421,7 @@ final class ManualWriteTest extends TestCase
             container: new ArrayContainer(
                 services: [$domain],
             ),
-        )->getRoot(plan: $plan, data: $roots);
+        )->getRoot(plan: $plan, statements: $statements);
     }
 
     /**
@@ -430,7 +431,7 @@ final class ManualWriteTest extends TestCase
      */
     private static function getDomainsReplacement(array $domains): WriteOperation
     {
-        return new WriteDocumentParser()->update(
+        return new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfDomainedCertificateResource::class, id: '1')]),
             document: [
                 'data' => [
@@ -443,13 +444,13 @@ final class ManualWriteTest extends TestCase
     }
 
     /**
-     * @param list<WriteOperation> $roots
+     * @param list<WriteOperation> $statements
      */
     private static function getDomainsWriter(
         PDO $pdo,
         SelfDeletingDomainResource $domain,
         WriteRootNode $plan,
-        array $roots,
+        array $statements,
     ): WriteRootWriter {
         return new WriterBuilder(
             pdo: $pdo,
@@ -460,7 +461,7 @@ final class ManualWriteTest extends TestCase
                     new SelfDomainedCertificateResource(),
                 ],
             ),
-        )->getRoot(plan: $plan, data: $roots);
+        )->getRoot(plan: $plan, statements: $statements);
     }
 
     /**
@@ -477,11 +478,11 @@ final class ManualWriteTest extends TestCase
     }
 
     /**
-     * @param list<WriteOperation> $roots
+     * @param list<WriteOperation> $statements
      */
-    private static function getPlace(array $roots): WriteOperationNode
+    private static function getPlace(array $statements): WriteOperationNode
     {
-        $place = new WritePlanner()->plan(resource: SelfWritingNoteResource::class, roots: $roots)->input;
+        $place = new WritePlanner()->plan(resource: SelfWritingNoteResource::class, statements: $statements)->input;
         self::assertInstanceOf(WriteOperationNode::class, $place);
 
         return $place;
@@ -489,9 +490,9 @@ final class ManualWriteTest extends TestCase
 
     /**
      * @param class-string<AbstractResource> $resource
-     * @param list<WriteOperation>   $roots
+     * @param list<WriteOperation>   $statements
      */
-    private static function getWriter(SelfWritingNoteResource $note, string $resource, array $roots): WriteRootWriter
+    private static function getWriter(SelfWritingNoteResource $note, string $resource, array $statements): WriteRootWriter
     {
         return new WriterBuilder(
             pdo: getPDO(),
@@ -503,8 +504,8 @@ final class ManualWriteTest extends TestCase
                 ],
             ),
         )->getRoot(
-            plan: new WritePlanner()->plan(resource: $resource, roots: $roots),
-            data: $roots,
+            plan: new WritePlanner()->plan(resource: $resource, statements: $statements),
+            statements: $statements,
         );
     }
 }

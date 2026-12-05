@@ -31,7 +31,7 @@ php example/patch-document.php 2>sql.log     # деревья — в stdout, SQL
 
 ```mermaid
 flowchart LR
-    A["Документ JSON:API<br/>data + included"] -->|"WriteDocumentParser::update()"| B["Дерево операций<br/>объекты …Operation"]
+    A["Документ JSON:API<br/>data + included"] -->|"UpdateDocumentParser::parse()"| B["Дерево операций<br/>объекты …Operation"]
     B -->|"WritePlanner::plan()"| C["План<br/>неизменяемые узлы …Node"]
     C -->|"WriterBuilder::getRoot()"| D["Дерево исполнителей<br/>…Writer"]
     D -->|"WriteRootWriter::execute()"| E["SQL в базе<br/>ключи корня"]
@@ -106,7 +106,7 @@ flowchart LR
 
 ## 3. Шаг 1. Парсер: документ → дерево операций
 
-`WriteDocumentParser::update(document, CertificateWithDetailResource::class, id: '1')`.
+`UpdateDocumentParser::parse(document, route)`, путь — `RoutePath::ofResource()` к сертификату 1.
 
 Документ плоский: все связанные ресурсы лежат в `included`, а в связях — только ссылки. Парсер находит для каждой
 ссылки её ресурс и сразу создаёт операцию — объект одного из четырёх классов:
@@ -233,7 +233,7 @@ new UpdateOperation(
 
 ## 4. Шаг 2. Планировщик: дерево операций → план
 
-`WritePlanner::plan(CertificateWithDetailResource::class, roots: [корень])`.
+`WritePlanner::plan(CertificateWithDetailResource::class, statements: [корень])`.
 
 Планировщик смотрит только на форму дерева операций: какие связи присутствуют и какие операции встречаются. Значения
 атрибутов и id он не читает.
@@ -385,7 +385,7 @@ flowchart TD
 
 ## 5. Шаг 3. Сборщик: план → дерево исполнителей
 
-`WriterBuilder(pdo, lock, container)->getRoot(plan, data: [корень])`.
+`WriterBuilder(pdo, lock, container)->getRoot(plan, statements: [корень])`.
 
 Сборщик ничего не решает: каждый узел плана превращается в исполнитель с тем же именем (`…Node` → `…Writer`) и той же
 формой. Добавляется только то, чего в плане нет:
@@ -828,7 +828,7 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 
 | стадия | где | класс | роль |
 |---|---|---|---|
-| разбор | `Parser\Write` | `WriteDocumentParser` | `update()` (PATCH), а также `insert()` (POST) и `delete()` (DELETE) с общим ядром |
+| разбор | `Parser\Update`, `Parser\Insert`, `Parser\Delete`, общее — `Parser\Write` | `UpdateDocumentParser` (PATCH), а также `InsertDocumentParser` (POST) и `DeleteDocumentParser` (DELETE) | у каждого `parse()`; общее ядро — абстрактный `WriteDocumentParser` |
 | дерево операций | `Parser\Write` | `WriteOperation`: `InsertOperation`, `UpdateOperation`, `KeepOperation`, `DeleteOperation` | операция над одним ресурсом; вид операции — класс |
 | дерево операций | `Parser\Write` | `RelationshipOperation` | связь по владению: признак замены и операции над детьми |
 | дерево операций | `Parser\Write` | `ResourceIdentityInterface`: `PersistentIdentity`, `LocalIdentity` | имя ресурса: `id` или `lid` |

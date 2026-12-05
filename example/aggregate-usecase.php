@@ -47,22 +47,24 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Example\AggregateUseCase;
 
 use DomainException;
-use Ggs\JsonApiEngine\Executor\Insert\ManualInsertResourceWriter;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Executor\Exception\WriteInvalidAttributeException;
+use Ggs\JsonApiEngine\Executor\Insert\ManualInsertResourceWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriteOperationWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
-use Ggs\JsonApiEngine\AbstractResource;
-use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use PDO;
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -622,7 +624,7 @@ function run(string $title, array $document, bool $explain = false): void
     $pdo->beginTransaction();
     try {
         // Движок: весь документ проверен до первого запроса — форма, типы, lid, getMethods(), required
-        $roots = new WriteDocumentParser()->insert(document: $document, resource: StationResource::class);
+        $statements = new InsertDocumentParser()->parse(document: $document, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: StationResource::class)]));
         // Дерево агрегата: лист с методом корня, узлов связей нет — детей движок не вставляет
         $writer = new WriteRootWriter(
             root: new WriteOperationWriter(
@@ -634,7 +636,7 @@ function run(string $title, array $document, bool $explain = false): void
                 keep: null,
                 remove: null,
             ),
-            data: $roots,
+            statements: $statements,
             route: null,
         );
         if ($explain) {

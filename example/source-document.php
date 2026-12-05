@@ -41,47 +41,49 @@ namespace Ggs\JsonApiEngine\Example\SourceDocument;
 
 use DateTimeInterface;
 use Generator;
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Example\Container\ExampleResources;
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
 use Ggs\JsonApiEngine\Example\Resource\DomainResource;
-use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
+use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\DeleteForeignDataInterface;
 use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Model\ForeignDataSource;
 use Ggs\JsonApiEngine\Model\InsertForeignDataInterface;
-use Ggs\JsonApiEngine\Model\UpdateForeignDataInterface;
 use Ggs\JsonApiEngine\Model\SelectForeignDataInterface;
+use Ggs\JsonApiEngine\Model\UpdateForeignDataInterface;
 use Ggs\JsonApiEngine\Operator;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
+use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
+use Ggs\JsonApiEngine\Plan\Select\EntityScanNodeDraft;
+use Ggs\JsonApiEngine\Plan\Select\ForeignDataScanNode;
 use Ggs\JsonApiEngine\Plan\Select\JoinNode;
 use Ggs\JsonApiEngine\Plan\Select\ResourceNode;
-use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
-use Ggs\JsonApiEngine\Plan\Select\EntityScanNodeDraft;
-use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
-use Ggs\JsonApiEngine\Plan\Select\ForeignDataScanNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
+use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use LogicException;
 use PDO;
 use Psr\Container\ContainerInterface;
 use sad_spirit\pg_builder\SqlBuilderWalker;
 use UnexpectedValueException;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -725,14 +727,14 @@ function select(PDO $pdo, string $title, string $resource, string $url, array $a
  * Сценарий записи: дерево операций → план → дерево исполнителей → состояние источника; вызовы источников — в stderr.
  *
  * @param class-string<AbstractResource>     $resource корневой ресурс
- * @param list<WriteOperation>       $roots    корни дерева операций (от `WriteDocumentParser`)
+ * @param list<WriteOperation>       $statements    корни дерева операций (от `WriteDocumentParser`)
  * @param array<string, mixed>       $arguments аргументы маршрута
  * @param class-string<MemoryForeignDataSource> $source источник, состояние которого печатается
  */
-function write(PDO $pdo, string $title, string $resource, array $roots, array $arguments, string $source): void
+function write(PDO $pdo, string $title, string $resource, array $statements, array $arguments, string $source): void
 {
     echo "\n######## {$title}", $arguments === [] ? '' : '   arguments: ' . compactJson($arguments), "\n\n";
-    $plan = new WritePlanner()->plan(resource: $resource, roots: $roots);
+    $plan = new WritePlanner()->plan(resource: $resource, statements: $statements);
     $container = container();
     /** @var MemoryForeignDataSource $state */
     $state = $container->get(id: $source);
@@ -741,7 +743,7 @@ function write(PDO $pdo, string $title, string $resource, array $roots, array $a
         lock: false,
         container: $container,
     );
-    $writer = $builder->getRoot(plan: $plan, data: $roots, arguments: $arguments);
+    $writer = $builder->getRoot(plan: $plan, statements: $statements, arguments: $arguments);
     echo "#### execution tree\n", executionTree(explain: $writer->explain()), "\n";
 
     $before = $state->getRows();
@@ -858,9 +860,9 @@ write(
     pdo: $pdo,
     title: '5. POST /certificates/3/notes',
     resource: NoteResource::class,
-    roots: new WriteDocumentParser()->insert(
+    statements: new InsertDocumentParser()->parse(
         document: ['data' => ['type' => 'note', 'attributes' => ['text' => 'Новая заметка', 'pinned' => false]]],
-        resource: NoteResource::class,
+        route: RoutePath::ofCollection(segments: [new RouteSegment(resource: NoteResource::class)]),
     ),
     arguments: ['certificate_id' => 3],
     source: NotesSource::class,
@@ -871,8 +873,8 @@ write(
     pdo: $pdo,
     title: '6. PATCH /notes/2',
     resource: NoteResource::class,
-    roots: [
-        new WriteDocumentParser()->update(
+    statements: [
+        new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'note', 'id' => '2', 'attributes' => ['pinned' => true]]],
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NoteResource::class, id: '2')]),
         ),
@@ -886,8 +888,8 @@ write(
     pdo: $pdo,
     title: '7. PATCH /certificates/3/notes/2 (foreign note)',
     resource: NoteResource::class,
-    roots: [
-        new WriteDocumentParser()->update(
+    statements: [
+        new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'note', 'id' => '2', 'attributes' => ['pinned' => true]]],
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NoteResource::class, id: '2')]),
         ),
@@ -901,7 +903,7 @@ write(
     pdo: $pdo,
     title: '8. DELETE /notes/4',
     resource: NoteResource::class,
-    roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NoteResource::class, id: '4')]))],
+    statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NoteResource::class, id: '4')]))],
     arguments: [],
     source: NotesSource::class,
 );
@@ -912,7 +914,7 @@ write(
     pdo: $pdo,
     title: '9. POST /certificates with a note in included (table parent, source child)',
     resource: CertificateCardResource::class,
-    roots: new WriteDocumentParser()->insert(
+    statements: new InsertDocumentParser()->parse(
         document: [
             'data' => [
                 'type' => 'certificate',
@@ -930,7 +932,7 @@ write(
                 ],
             ],
         ],
-        resource: CertificateCardResource::class,
+        route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateCardResource::class)]),
     ),
     arguments: [],
     source: NotesSource::class,
@@ -940,9 +942,9 @@ write(
 //     отклоняет документ до плана и до источника
 echo "\n######## 10. POST /ratings (read-only source)\n\n";
 try {
-    new WriteDocumentParser()->insert(
+    new InsertDocumentParser()->parse(
         document: ['data' => ['type' => 'rating', 'attributes' => ['score' => 50]]],
-        resource: RatingResource::class,
+        route: RoutePath::ofCollection(segments: [new RouteSegment(resource: RatingResource::class)]),
     );
 } catch (InvalidDocumentException $exception) {
     echo "#### response\n", json(['errors' => [$exception->toError()]]), "\n";

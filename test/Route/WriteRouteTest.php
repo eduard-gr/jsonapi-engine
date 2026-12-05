@@ -12,8 +12,10 @@ use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\EntityRouteParentWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Write\EntityRouteParentNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
@@ -34,7 +36,7 @@ require_once __DIR__ . '/../../example/db/connection.php';
 /**
  * Маршрут при записи: тот же путь (`Route\RoutePath`), что у чтения, получает `WritePlanner::plan()` с `route`.
  * Путь из нескольких предков проверяется одним запросом до первой записи; id самого ресурса парсер берёт из того же
- * пути (`update()`, `delete()`), поэтому id операции и id адреса разойтись не могут.
+ * пути (`UpdateDocumentParser`, `DeleteDocumentParser`), поэтому id операции и id адреса разойтись не могут.
  *
  * Датчик 5 с калибровкой 50, датчик 6 без калибровок — SQLite в памяти; сертификат 1 с доменами 1–3 — база примера
  * (транзакция с откатом).
@@ -129,7 +131,7 @@ final class WriteRouteTest extends TestCase
         $this->expectExceptionMessage('the entry point is ' . PointResource::class);
         new WritePlanner()->plan(
             resource: PointResource::class,
-            roots: [],
+            statements: [],
             route: RoutePath::ofCollection(
                 segments: [
                     new RouteSegment(
@@ -156,9 +158,9 @@ final class WriteRouteTest extends TestCase
 
             // DELETE /certificates/2/domains/2: домен 2 принадлежит сертификату 1 — по этому адресу его нет
             $route = self::getDomainRoute(certificate_id: 2, domain_id: 2);
-            $roots = [new WriteDocumentParser()->delete(route: $route)];
+            $statements = [new DeleteDocumentParser()->parse(route: $route)];
             try {
-                $builder->getRoot(plan: new WritePlanner()->plan(resource: DomainResource::class, roots: $roots, route: $route), data: $roots)->execute();
+                $builder->getRoot(plan: new WritePlanner()->plan(resource: DomainResource::class, statements: $statements, route: $route), statements: $statements)->execute();
                 self::fail('WriteNotFoundException expected');
             } catch (WriteNotFoundException $exception) {
                 self::assertSame(['type' => 'domain', 'id' => '2'], $exception->toError()['meta']);
@@ -166,9 +168,9 @@ final class WriteRouteTest extends TestCase
 
             // DELETE /certificates/1/domains/2: id ресурса парсер взял из пути, предка — планировщик
             $route = self::getDomainRoute(certificate_id: 1, domain_id: 2);
-            $roots = [new WriteDocumentParser()->delete(route: $route)];
-            self::assertSame(2, $roots[0]->identity->id);
-            $builder->getRoot(plan: new WritePlanner()->plan(resource: DomainResource::class, roots: $roots, route: $route), data: $roots)->execute();
+            $statements = [new DeleteDocumentParser()->parse(route: $route)];
+            self::assertSame(2, $statements[0]->identity->id);
+            $builder->getRoot(plan: new WritePlanner()->plan(resource: DomainResource::class, statements: $statements, route: $route), statements: $statements)->execute();
             self::assertSame([1, 3], $pdo->query('select id from domains where certificate_id = 1 order by id')->fetchAll(PDO::FETCH_COLUMN));
         } finally {
             $pdo->rollBack();
@@ -178,7 +180,7 @@ final class WriteRouteTest extends TestCase
     public function testUpdateTakesTheIdFromTheRoute(): void
     {
         $route = self::getDomainRoute(certificate_id: 1, domain_id: 2);
-        $operation = new WriteDocumentParser()->update(
+        $operation = new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'domain', 'id' => '2', 'attributes' => ['is_primary' => true]]],
             route: $route,
         );
@@ -187,7 +189,7 @@ final class WriteRouteTest extends TestCase
 
         // id документа обязан совпасть с адресом
         try {
-            new WriteDocumentParser()->update(
+            new UpdateDocumentParser()->parse(
                 document: ['data' => ['type' => 'domain', 'id' => '3', 'attributes' => ['is_primary' => true]]],
                 route: $route,
             );
@@ -201,7 +203,7 @@ final class WriteRouteTest extends TestCase
     {
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('names no resource to update or delete');
-        new WriteDocumentParser()->delete(
+        new DeleteDocumentParser()->parse(
             route: RoutePath::ofCollection(
                 segments: [
                     new RouteSegment(
@@ -217,8 +219,8 @@ final class WriteRouteTest extends TestCase
      */
     private static function getPoint(): array
     {
-        return new WriteDocumentParser()->insert(
-            resource: PointResource::class,
+        return new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: PointResource::class)]),
             document: ['data' => ['type' => 'point', 'attributes' => ['level' => 3]]],
         );
     }
@@ -230,7 +232,7 @@ final class WriteRouteTest extends TestCase
     {
         return new WritePlanner()->plan(
             resource: PointResource::class,
-            roots: self::getPoint(),
+            statements: self::getPoint(),
             route: RoutePath::ofCollection(
                 segments: [
                     new RouteSegment(
@@ -257,7 +259,7 @@ final class WriteRouteTest extends TestCase
             container: new ArrayContainer(
                 services: [new SensorResource(), new CalibrationResource(), new PointResource()],
             ),
-        )->getRoot(plan: self::getPointsPlan(sensor_id: $sensor_id, calibration_id: $calibration_id), data: self::getPoint());
+        )->getRoot(plan: self::getPointsPlan(sensor_id: $sensor_id, calibration_id: $calibration_id), statements: self::getPoint());
     }
 
     /**

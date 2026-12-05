@@ -62,12 +62,13 @@ use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Model\InnerJoin;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
@@ -75,9 +76,9 @@ use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
-use PDO;
 use Ggs\JsonApiEngine\Route\RoutePath;
 use Ggs\JsonApiEngine\Route\RouteSegment;
+use PDO;
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -508,9 +509,9 @@ echo "\nPOST /assets/vehicles\n", json_encode($document, JSON_UNESCAPED_SLASHES)
 
 // Документ → дерево операций → план → дерево исполнения. У `vehicle` своя вставка — в ветви места
 // ManualInsertResourceNode, таблиц под ней нет
-$roots = new WriteDocumentParser()->insert(document: $document, resource: VehicleResource::class);
-$plan = new WritePlanner()->plan(resource: VehicleResource::class, roots: $roots);
-$writer = new WriterBuilder(pdo: $pdo, lock: false, container: $container)->getRoot(plan: $plan, data: $roots);
+$statements = new InsertDocumentParser()->parse(document: $document, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: VehicleResource::class)]));
+$plan = new WritePlanner()->plan(resource: VehicleResource::class, statements: $statements);
+$writer = new WriterBuilder(pdo: $pdo, lock: false, container: $container)->getRoot(plan: $plan, statements: $statements);
 
 $pdo->beginTransaction();
 $keys = $writer->execute();
@@ -548,9 +549,9 @@ $document = [
 ];
 echo "\nPATCH /assets/1\n", json_encode($document, JSON_UNESCAPED_SLASHES), "\n";
 
-$roots = [new WriteDocumentParser()->update(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AssetResource::class, id: '1')]))];
-$plan = new WritePlanner()->plan(resource: AssetResource::class, roots: $roots);
-$writer = new WriterBuilder(pdo: $pdo, lock: false, container: $container)->getRoot(plan: $plan, data: $roots);
+$statements = [new UpdateDocumentParser()->parse(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AssetResource::class, id: '1')]))];
+$plan = new WritePlanner()->plan(resource: AssetResource::class, statements: $statements);
+$writer = new WriterBuilder(pdo: $pdo, lock: false, container: $container)->getRoot(plan: $plan, statements: $statements);
 
 $pdo->beginTransaction();
 $keys = $writer->execute();

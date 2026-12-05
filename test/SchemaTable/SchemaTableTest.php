@@ -8,20 +8,22 @@ use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\SchemaTable\Fixture\GadgetPartResource;
 use Ggs\JsonApiEngine\Test\SchemaTable\Fixture\GadgetPartsEntity;
 use Ggs\JsonApiEngine\Test\SchemaTable\Fixture\GadgetResource;
 use Ggs\JsonApiEngine\Test\SchemaTable\Fixture\GadgetsEntity;
 use PDO;
 use PHPUnit\Framework\TestCase;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Имя таблицы сущности — список частей (`TABLE = ['main', 'gadgets']`): и чтение, и каждый запрос записи обращаются
@@ -73,8 +75,8 @@ final class SchemaTableTest extends TestCase
     public function testInsertAddressesTableBySchema(): void
     {
         $this->expectErrorLog();
-        $this->execute(resource: GadgetResource::class, roots: new WriteDocumentParser()->insert(
-            resource: GadgetResource::class,
+        $this->execute(resource: GadgetResource::class, statements: new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: GadgetResource::class)]),
             document: [
                 'data' => [
                     'type' => 'gadget',
@@ -93,7 +95,7 @@ final class SchemaTableTest extends TestCase
     {
         // Полная замена списка: деталь 1 изменяется, деталь 2 не названа — удаляется, новая вставляется
         $this->expectErrorLog();
-        $this->execute(resource: GadgetResource::class, roots: [new WriteDocumentParser()->update(
+        $this->execute(resource: GadgetResource::class, statements: [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: GadgetResource::class, id: '1')]),
             document: [
                 'data' => [
@@ -119,7 +121,7 @@ final class SchemaTableTest extends TestCase
         );
 
         // Деталь только названа (`KeepOperation`): её ищут, список остаётся прежним
-        $this->execute(resource: GadgetResource::class, roots: [new WriteDocumentParser()->update(
+        $this->execute(resource: GadgetResource::class, statements: [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: GadgetResource::class, id: '1')]),
             document: [
                 'data' => [
@@ -138,13 +140,13 @@ final class SchemaTableTest extends TestCase
     public function testRouteParentAddressesTableBySchema(): void
     {
         // POST /gadgets/2/parts: родитель маршрута проверяется запросом к его таблице
-        $roots = new WriteDocumentParser()->insert(
-            resource: GadgetPartResource::class,
+        $statements = new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: GadgetPartResource::class)]),
             document: ['data' => ['type' => 'gadget-part', 'attributes' => ['name' => 'shade']]],
         );
         $plan = new WritePlanner()->plan(
             resource: GadgetPartResource::class,
-            roots: $roots,
+            statements: $statements,
             route: RoutePath::ofCollection(
                 segments: [
                     new RouteSegment(
@@ -158,7 +160,7 @@ final class SchemaTableTest extends TestCase
             ),
         );
         $this->expectErrorLog();
-        $this->getBuilder()->getRoot(plan: $plan, data: $roots)->execute();
+        $this->getBuilder()->getRoot(plan: $plan, statements: $statements)->execute();
 
         self::assertSame(
             [['name' => 'bulb'], ['name' => 'shade']],
@@ -171,7 +173,7 @@ final class SchemaTableTest extends TestCase
         $this->expectErrorLog();
         $this->execute(
             resource: GadgetResource::class,
-            roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: GadgetResource::class, id: '2')]))],
+            statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: GadgetResource::class, id: '2')]))],
         );
 
         self::assertSame([['id' => 1]], $this->getRows('select id from gadgets'));
@@ -193,11 +195,11 @@ final class SchemaTableTest extends TestCase
 
     /**
      * @param class-string<AbstractResource> $resource
-     * @param list<WriteOperation>           $roots
+     * @param list<WriteOperation>           $statements
      */
-    private function execute(string $resource, array $roots): void
+    private function execute(string $resource, array $statements): void
     {
-        $this->getBuilder()->getRoot(plan: new WritePlanner()->plan(resource: $resource, roots: $roots), data: $roots)->execute();
+        $this->getBuilder()->getRoot(plan: new WritePlanner()->plan(resource: $resource, statements: $statements), statements: $statements)->execute();
     }
 
     private function getBuilder(): WriterBuilder

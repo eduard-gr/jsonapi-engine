@@ -101,18 +101,19 @@ use LogicException;
 final class WritePlanner
 {
     /**
-     * @param class-string<AbstractResource> $resource ресурс точки входа
-     * @param list<WriteOperation>           $roots    корни дерева операций: список из `insert()`, `[update()]` или
-     *                                                 `[delete()]`
-     * @param RoutePath|null                 $route    путь маршрута, тот же объект, что у чтения
-     *                                                 (`Plan\Select\SelectPlanner::plan()`): звенья от дальнего предка
-     *                                                 до ресурса точки входа с их id; null — маршрут не вложенный.
-     *                                                 Из пути берутся только предки: id самого ресурса живёт
-     *                                                 в операции — парсер взял его из этого же пути
+     * @param class-string<AbstractResource> $resource   ресурс точки входа
+     * @param list<WriteOperation>           $statements разобранный запрос клиента — корни дерева операций:
+     *                                                   результат `InsertDocumentParser::parse()` либо `[statement]` от
+     *                                                   `UpdateDocumentParser` или `DeleteDocumentParser`
+     * @param RoutePath|null                 $route      путь маршрута, тот же объект, что у чтения
+     *                                                   (`Plan\Select\SelectPlanner::plan()`): звенья от дальнего предка
+     *                                                   до ресурса точки входа с их id; null — маршрут не вложенный.
+     *                                                   Из пути берутся только предки: id самого ресурса живёт
+     *                                                   в операции — парсер взял его из этого же пути
      * @throws LogicException если путь ведёт не к ресурсу точки входа, его звенья не связаны (см.
      *                        `RoutePath::getLinks()`) или колонка связи предка не в его главной таблице
      */
-    public function plan(string $resource, array $roots, ?RoutePath $route = null): WriteRootNode
+    public function plan(string $resource, array $statements, ?RoutePath $route = null): WriteRootNode
     {
         if ($route !== null && $route->getResource() !== $resource) {
             throw new LogicException("Route path leads to {$route->getResource()}, the entry point is {$resource}");
@@ -123,7 +124,7 @@ final class WritePlanner
         return new WriteRootNode(
             input: $this->getPlace(
                 resource: $resource,
-                operations: $roots,
+                operations: $statements,
                 // Корень получает колонку связи только от родителя вложенного маршрута
                 link_columns: $links === [] ? [] : [$links[0]->column],
             ),

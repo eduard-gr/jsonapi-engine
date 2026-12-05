@@ -9,12 +9,15 @@ use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\MetadataInterface;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\ComponentResource;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\ComponentsEntity;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\JsonFilteredResource;
@@ -26,8 +29,6 @@ use LogicException;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require_once __DIR__ . '/Fixture/JsonInvalidDescriptions.php';
 
@@ -87,7 +88,7 @@ final class JsonAttributeTest extends TestCase
     public function testValueIsEncodedOnWrite(): void
     {
         $this->expectErrorLog();
-        $update = new WriteDocumentParser()->update(
+        $update = new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ComponentResource::class, id: '70')]),
             document: ['data' => ['type' => 'component', 'id' => '70', 'attributes' => [
                 'settings' => ['map' => 'google', 'title' => 'Карта/1'],
@@ -95,33 +96,33 @@ final class JsonAttributeTest extends TestCase
         );
         // Ресурсу со своим кодом записи значение доступно без объявления составного атрибута
         self::assertSame(['map' => 'google', 'title' => 'Карта/1'], $update->attributes->getArray('settings'));
-        $this->execute(roots: [$update]);
+        $this->execute(statements: [$update]);
         // Колонка заменена целиком: ключей refresh и layers больше нет
         self::assertSame('{"map":"google","title":"Карта/1"}', $this->getData(id: 70));
 
         // Тем же значением — запрос выполняется и строка находится (значения json не сравниваются)
-        $this->execute(roots: [$update]);
+        $this->execute(statements: [$update]);
         self::assertSame('{"map":"google","title":"Карта/1"}', $this->getData(id: 70));
 
         // null — NULL колонки, а не JSON null
-        $this->execute(roots: [new WriteDocumentParser()->update(
+        $this->execute(statements: [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ComponentResource::class, id: '70')]),
             document: ['data' => ['type' => 'component', 'id' => '70', 'attributes' => ['settings' => null]]],
         )]);
         self::assertNull($this->getData(id: 70));
 
-        $roots = new WriteDocumentParser()->insert(
-            resource: ComponentResource::class,
+        $statements = new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: ComponentResource::class)]),
             document: ['data' => ['type' => 'component', 'attributes' => ['name' => 'new', 'settings' => ['a', 'b']]]],
         );
-        $this->execute(roots: $roots);
+        $this->execute(statements: $statements);
         self::assertSame('["a","b"]', $this->pdo->query("select data from components where name = 'new'")->fetchColumn());
     }
 
     public function testObjectIsStillRejectedForOtherTypes(): void
     {
         $this->expectException(InvalidDocumentException::class);
-        new WriteDocumentParser()->update(
+        new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ComponentResource::class, id: '70')]),
             document: ['data' => ['type' => 'component', 'id' => '70', 'attributes' => ['name' => ['first' => 'map']]]],
         );
@@ -178,16 +179,16 @@ final class JsonAttributeTest extends TestCase
     }
 
     /**
-     * @param list<WriteOperation> $roots
+     * @param list<WriteOperation> $statements
      */
-    private function execute(array $roots): void
+    private function execute(array $statements): void
     {
         $builder = new WriterBuilder(
             pdo: $this->pdo,
             lock: false,
             container: self::getContainer(),
         );
-        $builder->getRoot(plan: new WritePlanner()->plan(resource: ComponentResource::class, roots: $roots), data: $roots)->execute();
+        $builder->getRoot(plan: new WritePlanner()->plan(resource: ComponentResource::class, statements: $statements), statements: $statements)->execute();
     }
 
     private static function getContainer(): ArrayContainer

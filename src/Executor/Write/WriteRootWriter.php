@@ -25,11 +25,11 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 final readonly class WriteRootWriter
 {
     /**
-     * @param list<WriteOperation> $data корни дерева операций
+     * @param list<WriteOperation> $statements разобранный запрос клиента — корни дерева операций
      */
     public function __construct(
         private PushExecutorInterface $root,
-        private array $data,
+        private array $statements,
         private ?EntityRouteParentWriter $route,
     ) {}
 
@@ -43,7 +43,7 @@ final readonly class WriteRootWriter
 
         return array_map(
             fn(WriteOperation $operation): array => $this->root->push($operation, $link),
-            $this->data,
+            $this->statements,
         );
     }
 
@@ -54,7 +54,7 @@ final readonly class WriteRootWriter
     {
         return [
             'node' => static::class,
-            'data' => count($this->data),
+            'statements' => count($this->statements),
             ...($this->route === null ? [] : ['route' => $this->route->explain()]),
             'root' => $this->root->explain(),
         ];

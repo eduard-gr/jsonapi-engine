@@ -6,12 +6,14 @@ namespace Ggs\JsonApiEngine\Test\Executor\Insert;
 
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
-use Ggs\JsonApiEngine\Plan\Insert\InsertOptionalEntityNode;
-use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Plan\Insert\InsertEntityJoinNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertEntityNode;
+use Ggs\JsonApiEngine\Plan\Insert\InsertOptionalEntityNode;
+use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\Executor\Insert\Fixture\VoucherWithVendorResource;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -85,10 +87,10 @@ final class OptionalParentTest extends TestCase
         // InsertEntityWriter пишет каждый INSERT в error_log(): PHPUnit перехватывает его и не печатает
         $this->expectErrorLog();
 
-        $roots = new WriteDocumentParser()->insert(document: $document, resource: VoucherWithVendorResource::class);
-        $plan = new WritePlanner()->plan(resource: VoucherWithVendorResource::class, roots: $roots);
+        $statements = new InsertDocumentParser()->parse(document: $document, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: VoucherWithVendorResource::class)]));
+        $plan = new WritePlanner()->plan(resource: VoucherWithVendorResource::class, statements: $statements);
 
-        return new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: [new VoucherWithVendorResource()]))->getRoot(plan: $plan, data: $roots)->execute();
+        return new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: [new VoucherWithVendorResource()]))->getRoot(plan: $plan, statements: $statements)->execute();
     }
 
     /**

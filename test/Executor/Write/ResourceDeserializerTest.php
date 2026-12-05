@@ -6,19 +6,21 @@ namespace Ggs\JsonApiEngine\Test\Executor\Write;
 
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Example\Resource\CertificateResource;
+use Ggs\JsonApiEngine\Executor\Exception\WriteInvalidAttributeException;
 use Ggs\JsonApiEngine\Executor\Write\ManualResourceDeserializer;
 use Ggs\JsonApiEngine\Executor\Write\ResourceDeserializer;
-use Ggs\JsonApiEngine\Executor\Exception\WriteInvalidAttributeException;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
-use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\Executor\Select\Fixture\VoucherResource;
 use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\BrokenDeserializeResource;
 use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\DatedCertificateResource;
@@ -28,8 +30,6 @@ use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\SelfUpdatedCertificateResource
 use LogicException;
 use PDO;
 use PHPUnit\Framework\TestCase;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require_once __DIR__ . '/../../../example/db/connection.php';
 
@@ -142,7 +142,7 @@ final class ResourceDeserializerTest extends TestCase
     public function testInvalidValueBecomesClientError(): void
     {
         $pdo = getPDO();
-        $root = new WriteDocumentParser()->update(
+        $statement = new UpdateDocumentParser()->parse(
             document: ['data' => [
                 'type' => PricedCertificateResource::getType(),
                 'id' => '1',
@@ -150,14 +150,14 @@ final class ResourceDeserializerTest extends TestCase
             ]],
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: PricedCertificateResource::class, id: '1')]),
         );
-        $plan = new WritePlanner()->plan(resource: PricedCertificateResource::class, roots: [$root]);
+        $plan = new WritePlanner()->plan(resource: PricedCertificateResource::class, statements: [$statement]);
         $writer = new WriterBuilder(
             pdo: $pdo,
             lock: false,
             container: new ArrayContainer(
                 services: [new PricedCertificateResource()],
             ),
-        )->getRoot(plan: $plan, data: [$root]);
+        )->getRoot(plan: $plan, statements: [$statement]);
 
         try {
             $writer->execute();
@@ -258,7 +258,7 @@ final class ResourceDeserializerTest extends TestCase
     public function testBuilderPicksManualDeserializerAndWritesCompositeAttribute(): void
     {
         $pdo = getPDO();
-        $root = new WriteDocumentParser()->update(
+        $statement = new UpdateDocumentParser()->parse(
             document: ['data' => [
                 'type' => PricedCertificateResource::getType(),
                 'id' => '1',
@@ -266,7 +266,7 @@ final class ResourceDeserializerTest extends TestCase
             ]],
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: PricedCertificateResource::class, id: '1')]),
         );
-        $plan = new WritePlanner()->plan(resource: PricedCertificateResource::class, roots: [$root]);
+        $plan = new WritePlanner()->plan(resource: PricedCertificateResource::class, statements: [$statement]);
         $builder = new WriterBuilder(
             pdo: $pdo,
             lock: false,
@@ -284,7 +284,7 @@ final class ResourceDeserializerTest extends TestCase
         $this->expectErrorLog();
         $pdo->beginTransaction();
         try {
-            $builder->getRoot(plan: $plan, data: [$root])->execute();
+            $builder->getRoot(plan: $plan, statements: [$statement])->execute();
             $written = $pdo->query('select nominal, currency from certificates where id = 1')->fetch(PDO::FETCH_ASSOC);
         } finally {
             $pdo->rollBack();
@@ -369,7 +369,7 @@ final class ResourceDeserializerTest extends TestCase
     {
         SelfUpdatedCertificateResource::validate();
 
-        $operation = new WriteDocumentParser()->update(
+        $operation = new UpdateDocumentParser()->parse(
             document: ['data' => [
                 'type' => 'self-updated-certificate',
                 'id' => '1',

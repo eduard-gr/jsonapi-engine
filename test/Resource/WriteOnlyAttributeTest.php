@@ -10,13 +10,16 @@ use Ggs\JsonApiEngine\Executor\Select\SerializeReader;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\DeviceResource;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\DevicesEntity;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\NeitherReadNorWriteResource;
@@ -29,8 +32,6 @@ use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use sad_spirit\pg_builder\SqlBuilderWalker;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require_once __DIR__ . '/Fixture/WriteOnlyInvalidResources.php';
 
@@ -112,31 +113,31 @@ final class WriteOnlyAttributeTest extends TestCase
     public function testAttributeIsWritten(): void
     {
         $this->expectErrorLog();
-        $update = new WriteDocumentParser()->update(
+        $update = new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DeviceResource::class, id: '17')]),
             document: ['data' => ['type' => 'device', 'id' => '17', 'attributes' => ['username' => 'fm17-new', 'password' => 'changed']]],
         );
         // Ресурсу со своим кодом записи значение доступно как любое другое
         self::assertSame('changed', $update->attributes->getString('password'));
-        $this->execute(roots: [$update]);
+        $this->execute(statements: [$update]);
         self::assertSame(
             ['username' => 'fm17-new', 'password' => 'changed'],
             $this->pdo->query('select username, password from devices where id = 17')->fetch(),
         );
 
-        $roots = new WriteDocumentParser()->insert(
-            resource: DeviceResource::class,
+        $statements = new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: DeviceResource::class)]),
             document: ['data' => ['type' => 'device', 'attributes' => ['name' => 'FM-18', 'password' => 'first']]],
         );
-        $this->execute(roots: $roots);
+        $this->execute(statements: $statements);
         self::assertSame('first', $this->pdo->query("select password from devices where name = 'FM-18'")->fetchColumn());
     }
 
     public function testRequiredWorksForWriteOnlyAttribute(): void
     {
         $this->expectException(InvalidDocumentException::class);
-        new WriteDocumentParser()->insert(
-            resource: DeviceResource::class,
+        new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: DeviceResource::class)]),
             document: ['data' => ['type' => 'device', 'attributes' => ['name' => 'FM-18']]],
         );
     }
@@ -190,16 +191,16 @@ final class WriteOnlyAttributeTest extends TestCase
     }
 
     /**
-     * @param list<WriteOperation> $roots
+     * @param list<WriteOperation> $statements
      */
-    private function execute(array $roots): void
+    private function execute(array $statements): void
     {
         $builder = new WriterBuilder(
             pdo: $this->pdo,
             lock: false,
             container: self::getContainer(),
         );
-        $builder->getRoot(plan: new WritePlanner()->plan(resource: DeviceResource::class, roots: $roots), data: $roots)->execute();
+        $builder->getRoot(plan: new WritePlanner()->plan(resource: DeviceResource::class, statements: $statements), statements: $statements)->execute();
     }
 
     private static function getContainer(): ArrayContainer

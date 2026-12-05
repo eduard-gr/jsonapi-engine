@@ -43,6 +43,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Example\UserProfile;
 
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Document\ResourceRecord;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
@@ -51,17 +52,18 @@ use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Operator;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
-use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
+use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
@@ -473,21 +475,21 @@ function state(PDO $pdo): array
  * Сценарий записи: дерево операций → план → дерево исполнителей → состояние таблиц; SQL — в stderr.
  * Всё в одной транзакции, в конце откат.
  *
- * @param list<WriteOperation> $roots корни дерева операций (от `WriteDocumentParser`)
+ * @param list<WriteOperation> $statements корни дерева операций (от `WriteDocumentParser`)
  */
-function write(PDO $pdo, string $title, array $roots): void
+function write(PDO $pdo, string $title, array $statements): void
 {
     echo "\n######## {$title}\n\n";
     $before = state(pdo: $pdo);
     $pdo->beginTransaction();
     try {
-        $plan = new WritePlanner()->plan(resource: UserProfileResource::class, roots: $roots);
+        $plan = new WritePlanner()->plan(resource: UserProfileResource::class, statements: $statements);
         $builder = new WriterBuilder(
             pdo: $pdo,
             lock: false,
             container: container(),
         );
-        $writer = $builder->getRoot(plan: $plan, data: $roots);
+        $writer = $builder->getRoot(plan: $plan, statements: $statements);
         echo "#### execution tree\n", executionTree(explain: $writer->explain()), "\n#### keys\n";
         foreach ($writer->execute() as $keys) {
             echo '  ', compactJson($keys), "\n";
@@ -569,7 +571,7 @@ select(
 write(
     pdo: $pdo,
     title: '4. POST /user-profiles with three components',
-    roots: new WriteDocumentParser()->insert(
+    statements: new InsertDocumentParser()->parse(
         document: [
             'data' => [
                 'type' => 'user-profile',
@@ -586,7 +588,7 @@ write(
                 ['type' => 'user-package-overview', 'lid' => 'overview', 'attributes' => ['mode' => 'cards']],
             ],
         ],
-        resource: UserProfileResource::class,
+        route: RoutePath::ofCollection(segments: [new RouteSegment(resource: UserProfileResource::class)]),
     ),
 );
 
@@ -595,8 +597,8 @@ write(
 write(
     pdo: $pdo,
     title: '5. PATCH /user-profiles/2: profile attributes and the map',
-    roots: [
-        new WriteDocumentParser()->update(
+    statements: [
+        new UpdateDocumentParser()->parse(
             document: [
                 'data' => [
                     'type' => 'user-profile',
@@ -617,8 +619,8 @@ write(
 write(
     pdo: $pdo,
     title: '6. PATCH /user-profiles/2: one tracking flag only',
-    roots: [
-        new WriteDocumentParser()->update(
+    statements: [
+        new UpdateDocumentParser()->parse(
             document: [
                 'data' => [
                     'type' => 'user-profile',
@@ -637,8 +639,8 @@ write(
 write(
     pdo: $pdo,
     title: '7. PATCH /user-profiles/3: the map does not exist',
-    roots: [
-        new WriteDocumentParser()->update(
+    statements: [
+        new UpdateDocumentParser()->parse(
             document: [
                 'data' => [
                     'type' => 'user-profile',
@@ -656,7 +658,7 @@ write(
 write(
     pdo: $pdo,
     title: '8. DELETE /user-profiles/1',
-    roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: UserProfileResource::class, id: '1')]))],
+    statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: UserProfileResource::class, id: '1')]))],
 );
 
 // 9. Удаление компонента в PATCH (`null`) — «полная замена связи»: `EntityReplaceWriter` удаляет строку с условием
@@ -664,8 +666,8 @@ write(
 write(
     pdo: $pdo,
     title: '9. PATCH /user-profiles/2: remove the tracking component',
-    roots: [
-        new WriteDocumentParser()->update(
+    statements: [
+        new UpdateDocumentParser()->parse(
             document: [
                 'data' => [
                     'type' => 'user-profile',
@@ -682,7 +684,7 @@ write(
 //     и «только при вставке» (логин в Trackpoint) у атрибута нет
 echo "\n######## 10. PATCH /user-profiles/2: read-only attribute\n\n";
 try {
-    new WriteDocumentParser()->update(
+    new UpdateDocumentParser()->parse(
         document: ['data' => ['type' => 'user-profile', 'id' => '2', 'attributes' => ['id' => 5]]],
         route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: UserProfileResource::class, id: '2')]),
     );

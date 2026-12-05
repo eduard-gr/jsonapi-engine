@@ -4,26 +4,28 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Executor\Write;
 
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Example\Container\ExampleResources;
 use Ggs\JsonApiEngine\Example\Resource\CertificateResource;
 use Ggs\JsonApiEngine\Example\Resource\CertificateWithDetailResource;
 use Ggs\JsonApiEngine\Example\Resource\DomainResource;
-use Ggs\JsonApiEngine\Executor\Write\KeepEntityWriter;
-use Ggs\JsonApiEngine\Executor\Write\EntityRouteParentWriter;
 use Ggs\JsonApiEngine\Executor\Exception\WriteConstraintException;
-use Ggs\JsonApiEngine\Executor\Write\WriteLinkedKeyWriter;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
+use Ggs\JsonApiEngine\Executor\Write\EntityRouteParentWriter;
+use Ggs\JsonApiEngine\Executor\Write\KeepEntityWriter;
+use Ggs\JsonApiEngine\Executor\Write\WriteLinkedKeyWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\AbstractResource;
-use PDO;
-use PHPUnit\Framework\TestCase;
+use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
 use Ggs\JsonApiEngine\Route\RoutePath;
 use Ggs\JsonApiEngine\Route\RouteSegment;
-use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
+use PDO;
+use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../../example/db/connection.php';
 
@@ -159,13 +161,13 @@ final class WriteExecutionTest extends TestCase
      */
     public function testKeptChildIsOnlyLookedUp(): void
     {
-        $root = new WriteDocumentParser()->update(
+        $statement = new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'certificate', 'id' => '1', 'relationships' => ['domains' => ['data' => [
                 ['type' => 'domain', 'id' => '1'],
             ]]]]],
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
         );
-        $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, roots: [$root]);
+        $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$statement]);
         $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
 
         $place = $builder->build(plan: $plan->input)->explain()['child'];
@@ -176,7 +178,7 @@ final class WriteExecutionTest extends TestCase
         self::assertArrayNotHasKey('update', $place);
 
         $before = $this->getRows('select * from domains where id = 1');
-        $builder->getRoot(plan: $plan, data: [$root])->execute();
+        $builder->getRoot(plan: $plan, statements: [$statement])->execute();
         self::assertSame($before, $this->getRows('select * from domains where id = 1'));
     }
 
@@ -206,8 +208,8 @@ final class WriteExecutionTest extends TestCase
             ]],
             'included' => [['type' => 'delivery', 'id' => '2', 'attributes' => ['delivery_channel' => 'SMS']]],
         ];
-        $root = new WriteDocumentParser()->update(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
-        $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, roots: [$root]);
+        $statement = new UpdateDocumentParser()->parse(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
+        $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$statement]);
         $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
 
         $branch = $builder->build(plan: $plan->input)->explain()['child']['update'];
@@ -216,7 +218,7 @@ final class WriteExecutionTest extends TestCase
 
         $before = $this->getRows('select * from certificate_delivery_meta where certificate_id = 2');
         try {
-            $builder->getRoot(plan: $plan, data: [$root])->execute();
+            $builder->getRoot(plan: $plan, statements: [$statement])->execute();
             self::fail('WriteNotFoundException expected');
         } catch (WriteNotFoundException $exception) {
             self::assertSame(['type' => 'delivery', 'id' => '2'], $exception->toError()['meta']);
@@ -239,7 +241,7 @@ final class WriteExecutionTest extends TestCase
 
     public function testPostInsertsTree(): void
     {
-        $roots = new WriteDocumentParser()->insert(resource: CertificateWithDetailResource::class, document: [
+        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)]), document: [
             'data' => [
                 'type' => 'certificate',
                 'attributes' => ['code' => 'W-1', 'nominal' => '10.00', 'buyer_email' => 'b@t.test'],
@@ -255,7 +257,7 @@ final class WriteExecutionTest extends TestCase
                 ['type' => 'domain', 'lid' => 'd2', 'attributes' => ['domain_name' => 'w2.test']],
             ],
         ]);
-        $keys = $this->execute(resource: CertificateWithDetailResource::class, roots: $roots);
+        $keys = $this->execute(resource: CertificateWithDetailResource::class, statements: $statements);
 
         self::assertCount(1, $keys);
         $id = $keys[0]['id'];
@@ -280,13 +282,13 @@ final class WriteExecutionTest extends TestCase
     public function testNestedRouteLinksEveryRootAndChecksParentOnce(): void
     {
         // POST /certificates/3/domains: certificate_id — из маршрута, не из документа
-        $roots = new WriteDocumentParser()->insert(resource: DomainResource::class, document: ['data' => [
+        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: DomainResource::class)]), document: ['data' => [
             ['type' => 'domain', 'lid' => 'd1', 'attributes' => ['domain_name' => 'r1.test']],
             ['type' => 'domain', 'lid' => 'd2', 'attributes' => ['domain_name' => 'r2.test']],
         ]]);
         $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
 
-        $writer = $builder->getRoot(plan: self::getDomainsPlan(roots: $roots, certificate_id: 3), data: $roots);
+        $writer = $builder->getRoot(plan: self::getDomainsPlan(statements: $statements, certificate_id: 3), statements: $statements);
         self::assertSame(EntityRouteParentWriter::class, $writer->explain()['route']['node']);
         self::assertSame([3, 3], array_column($writer->execute(), 'certificate_id'));
         self::assertSame(
@@ -296,7 +298,7 @@ final class WriteExecutionTest extends TestCase
 
         // родителя нет: 404 до первой вставки
         try {
-            $builder->getRoot(plan: self::getDomainsPlan(roots: $roots, certificate_id: 999), data: $roots)->execute();
+            $builder->getRoot(plan: self::getDomainsPlan(statements: $statements, certificate_id: 999), statements: $statements)->execute();
             self::fail('WriteNotFoundException expected');
         } catch (WriteNotFoundException $exception) {
             self::assertSame(['type' => 'certificate', 'id' => '999'], $exception->toError()['meta']);
@@ -307,8 +309,8 @@ final class WriteExecutionTest extends TestCase
 
     public function testDeleteRemovesRowAndDatabaseCascades(): void
     {
-        $root = new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
-        $keys = $this->execute(resource: CertificateWithDetailResource::class, roots: [$root]);
+        $statement = new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
+        $keys = $this->execute(resource: CertificateWithDetailResource::class, statements: [$statement]);
 
         self::assertSame([['id' => 1]], $keys);
         self::assertSame([], $this->getRows('select id from certificates where id = 1'));
@@ -318,10 +320,10 @@ final class WriteExecutionTest extends TestCase
 
     public function testDeleteOfMissingResourceIsNotFound(): void
     {
-        $root = new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '999')]));
+        $statement = new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '999')]));
 
         $this->expectException(WriteNotFoundException::class);
-        $this->execute(resource: CertificateWithDetailResource::class, roots: [$root]);
+        $this->execute(resource: CertificateWithDetailResource::class, statements: [$statement]);
     }
 
     public function testUpdateToMissingForeignKeyTargetIsNotFound(): void
@@ -345,7 +347,7 @@ final class WriteExecutionTest extends TestCase
 
     public function testInsertWithMissingForeignKeyTargetIsNotFound(): void
     {
-        $roots = new WriteDocumentParser()->insert(resource: CertificateWithDetailResource::class, document: [
+        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)]), document: [
             'data' => [
                 'type' => 'certificate',
                 'lid' => 'c1',
@@ -355,7 +357,7 @@ final class WriteExecutionTest extends TestCase
         ]);
 
         try {
-            $this->execute(resource: CertificateWithDetailResource::class, roots: $roots);
+            $this->execute(resource: CertificateWithDetailResource::class, statements: $statements);
             self::fail('a missing provider must be rejected');
         } catch (WriteConstraintException $exception) {
             self::assertSame(WriteConstraintException::FOREIGN_KEY, $exception->constraint);
@@ -369,10 +371,10 @@ final class WriteExecutionTest extends TestCase
         // Таблица, которая ссылается на сертификат без каскада (DDL в SQLite откатывается вместе с транзакцией теста)
         $this->pdo->exec('create table certificate_audit (certificate_id integer not null references certificates(id))');
         $this->pdo->exec('insert into certificate_audit (certificate_id) values (1)');
-        $root = new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
+        $statement = new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
 
         try {
-            $this->execute(resource: CertificateWithDetailResource::class, roots: [$root]);
+            $this->execute(resource: CertificateWithDetailResource::class, statements: [$statement]);
             self::fail('a referenced certificate must not be deleted');
         } catch (WriteConstraintException $exception) {
             self::assertSame(
@@ -453,24 +455,24 @@ final class WriteExecutionTest extends TestCase
      */
     private function patch(array $data, array $included = [], string $id = '1'): array
     {
-        $root = new WriteDocumentParser()->update(
+        $statement = new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'certificate', 'id' => $id, ...$data], 'included' => $included],
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: $id)]),
         );
 
-        return $this->execute(resource: CertificateWithDetailResource::class, roots: [$root])[0];
+        return $this->execute(resource: CertificateWithDetailResource::class, statements: [$statement])[0];
     }
 
     /**
      * @param class-string<AbstractResource> $resource
-     * @param list<WriteOperation>   $roots
+     * @param list<WriteOperation>   $statements
      * @return list<array<string, mixed>> ключи корней
      */
-    private function execute(string $resource, array $roots): array
+    private function execute(string $resource, array $statements): array
     {
-        $plan = new WritePlanner()->plan(resource: $resource, roots: $roots);
+        $plan = new WritePlanner()->plan(resource: $resource, statements: $statements);
 
-        return new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()))->getRoot(plan: $plan, data: $roots)->execute();
+        return new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()))->getRoot(plan: $plan, statements: $statements)->execute();
     }
 
     /**
@@ -485,13 +487,13 @@ final class WriteExecutionTest extends TestCase
     /**
      * План `POST /certificates/{certificate_id}/domains`.
      *
-     * @param list<WriteOperation> $roots
+     * @param list<WriteOperation> $statements
      */
-    private static function getDomainsPlan(array $roots, int $certificate_id): WriteRootNode
+    private static function getDomainsPlan(array $statements, int $certificate_id): WriteRootNode
     {
         return new WritePlanner()->plan(
             resource: DomainResource::class,
-            roots: $roots,
+            statements: $statements,
             route: RoutePath::ofCollection(
                 segments: [
                     new RouteSegment(

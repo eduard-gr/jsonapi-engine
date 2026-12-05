@@ -6,14 +6,16 @@ namespace Ggs\JsonApiEngine\Test\Plan\Write;
 
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Delete\DeleteForeignDataWriter;
+use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Insert\InsertForeignDataWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateForeignDataWriter;
 use Ggs\JsonApiEngine\Executor\Write\KeepForeignDataWriter;
-use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertForeignDataNode;
@@ -23,14 +25,14 @@ use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\NotedCertificateResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\ReadOnlyScoreResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\WritableNoteResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\WritableNotesSource;
 use LogicException;
 use PHPUnit\Framework\TestCase;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 require_once __DIR__ . '/../../../example/db/connection.php';
 
@@ -44,26 +46,26 @@ final class ForeignDataWriteTest extends TestCase
 {
     public function testPlanUsesForeignDataNodes(): void
     {
-        $add = self::getPlace(roots: self::getInsert())->add;
+        $add = self::getPlace(statements: self::getInsert())->add;
         self::assertNotNull($add);
         self::assertInstanceOf(InsertForeignDataNode::class, $add->input);
         self::assertSame(WritableNotesSource::class, $add->input->source);
 
-        $update = self::getPlace(roots: [self::getUpdate(id: '1')])->update;
+        $update = self::getPlace(statements: [self::getUpdate(id: '1')])->update;
         self::assertNotNull($update);
         self::assertInstanceOf(UpdateForeignDataNode::class, $update->input);
 
-        $remove = self::getPlace(roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: WritableNoteResource::class, id: '1')]))])->remove;
+        $remove = self::getPlace(statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: WritableNoteResource::class, id: '1')]))])->remove;
         self::assertInstanceOf(DeleteForeignDataNode::class, $remove);
 
-        $keep = self::getPlace(roots: [self::getKeep(id: 1)])->keep;
+        $keep = self::getPlace(statements: [self::getKeep(id: 1)])->keep;
         self::assertInstanceOf(KeepForeignDataNode::class, $keep);
         self::assertSame(WritableNotesSource::class, $keep->source);
     }
 
     public function testChildrenInForeignDataUnderEntityParent(): void
     {
-        $roots = [new WriteDocumentParser()->update(
+        $statements = [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NotedCertificateResource::class, id: '1')]),
             document: [
                 'data' => [
@@ -74,7 +76,7 @@ final class ForeignDataWriteTest extends TestCase
                 'included' => [['type' => 'note', 'lid' => 'n1', 'attributes' => ['text' => 'new']]],
             ],
         )];
-        $plan = new WritePlanner()->plan(resource: NotedCertificateResource::class, roots: $roots)->input;
+        $plan = new WritePlanner()->plan(resource: NotedCertificateResource::class, statements: $statements)->input;
 
         self::assertInstanceOf(WriteJoinNode::class, $plan);
         self::assertInstanceOf(WriteOperationNode::class, $plan->child);
@@ -85,7 +87,7 @@ final class ForeignDataWriteTest extends TestCase
         $pdo->beginTransaction();
         try {
             $this->expectErrorLog();
-            self::getBuilder(source: $source)->getRoot(plan: new WritePlanner()->plan(resource: NotedCertificateResource::class, roots: $roots), data: $roots)->execute();
+            self::getBuilder(source: $source)->getRoot(plan: new WritePlanner()->plan(resource: NotedCertificateResource::class, statements: $statements), statements: $statements)->execute();
         } finally {
             $pdo->rollBack();
         }
@@ -99,25 +101,25 @@ final class ForeignDataWriteTest extends TestCase
         $source = new WritableNotesSource();
         $arguments = ['tenant' => 7];
 
-        $roots = self::getInsert();
-        $writer = self::getBuilder(source: $source)->getRoot(plan: self::getPlan(roots: $roots), data: $roots, arguments: $arguments);
+        $statements = self::getInsert();
+        $writer = self::getBuilder(source: $source)->getRoot(plan: self::getPlan(statements: $statements), statements: $statements, arguments: $arguments);
         self::assertStringContainsString(json_encode(InsertForeignDataWriter::class), (string) json_encode($writer->explain()));
         self::assertSame([[WritableNotesSource::ID => 3]], $writer->execute());
         self::assertSame('new', $source->rows[3][WritableNotesSource::TEXT]);
 
-        $roots = [self::getUpdate(id: '1')];
-        $writer = self::getBuilder(source: $source)->getRoot(plan: self::getPlan(roots: $roots), data: $roots, arguments: $arguments);
+        $statements = [self::getUpdate(id: '1')];
+        $writer = self::getBuilder(source: $source)->getRoot(plan: self::getPlan(statements: $statements), statements: $statements, arguments: $arguments);
         self::assertStringContainsString(json_encode(UpdateForeignDataWriter::class), (string) json_encode($writer->explain()));
         $writer->execute();
         self::assertSame('changed', $source->rows[1][WritableNotesSource::TEXT]);
 
-        $roots = [self::getKeep(id: 2)];
-        $writer = self::getBuilder(source: $source)->getRoot(plan: self::getPlan(roots: $roots), data: $roots, arguments: $arguments);
+        $statements = [self::getKeep(id: 2)];
+        $writer = self::getBuilder(source: $source)->getRoot(plan: self::getPlan(statements: $statements), statements: $statements, arguments: $arguments);
         self::assertStringContainsString(json_encode(KeepForeignDataWriter::class), (string) json_encode($writer->explain()));
         self::assertSame([[WritableNotesSource::ID => 2]], $writer->execute());
 
-        $roots = [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: WritableNoteResource::class, id: '2')]))];
-        $writer = self::getBuilder(source: $source)->getRoot(plan: self::getPlan(roots: $roots), data: $roots, arguments: $arguments);
+        $statements = [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: WritableNoteResource::class, id: '2')]))];
+        $writer = self::getBuilder(source: $source)->getRoot(plan: self::getPlan(statements: $statements), statements: $statements, arguments: $arguments);
         self::assertStringContainsString(json_encode(DeleteForeignDataWriter::class), (string) json_encode($writer->explain()));
         $writer->execute();
         self::assertArrayNotHasKey(2, $source->rows);
@@ -128,8 +130,8 @@ final class ForeignDataWriteTest extends TestCase
 
     public function testMissingRowInForeignDataIsNotFound(): void
     {
-        $roots = [self::getUpdate(id: '99')];
-        $writer = self::getBuilder(source: new WritableNotesSource())->getRoot(plan: self::getPlan(roots: $roots), data: $roots);
+        $statements = [self::getUpdate(id: '99')];
+        $writer = self::getBuilder(source: new WritableNotesSource())->getRoot(plan: self::getPlan(statements: $statements), statements: $statements);
 
         $this->expectException(WriteNotFoundException::class);
         $writer->execute();
@@ -137,19 +139,19 @@ final class ForeignDataWriteTest extends TestCase
 
     public function testSourceWithoutOperationIsRejectedAtPlanTime(): void
     {
-        $roots = new WriteDocumentParser()->insert(
-            resource: ReadOnlyScoreResource::class,
+        $statements = new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: ReadOnlyScoreResource::class)]),
             document: ['data' => ['type' => 'score', 'lid' => 's1', 'attributes' => ['score' => 5]]],
         );
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('does not implement');
-        new WritePlanner()->plan(resource: ReadOnlyScoreResource::class, roots: $roots);
+        new WritePlanner()->plan(resource: ReadOnlyScoreResource::class, statements: $statements);
     }
 
     public function testFullReplacementOfForeignDataChildrenIsRejected(): void
     {
-        $roots = [new WriteDocumentParser()->update(
+        $statements = [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NotedCertificateResource::class, id: '1')]),
             document: [
                 'data' => [
@@ -162,7 +164,7 @@ final class ForeignDataWriteTest extends TestCase
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('full replacement of children kept in a foreign data source');
-        new WritePlanner()->plan(resource: NotedCertificateResource::class, roots: $roots);
+        new WritePlanner()->plan(resource: NotedCertificateResource::class, statements: $statements);
     }
 
     public function testRouteParentWithForeignDataIsRejected(): void
@@ -171,7 +173,7 @@ final class ForeignDataWriteTest extends TestCase
         $this->expectExceptionMessage('route arguments go to the source as is');
         new WritePlanner()->plan(
             resource: WritableNoteResource::class,
-            roots: self::getInsert(),
+            statements: self::getInsert(),
             route: RoutePath::ofCollection(
                 segments: [
                     new RouteSegment(
@@ -191,15 +193,15 @@ final class ForeignDataWriteTest extends TestCase
      */
     private static function getInsert(): array
     {
-        return new WriteDocumentParser()->insert(
-            resource: WritableNoteResource::class,
+        return new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: WritableNoteResource::class)]),
             document: ['data' => ['type' => 'note', 'lid' => 'n1', 'attributes' => ['text' => 'new']]],
         );
     }
 
     private static function getUpdate(string $id): WriteOperation
     {
-        return new WriteDocumentParser()->update(
+        return new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: WritableNoteResource::class, id: $id)]),
             document: ['data' => ['type' => 'note', 'id' => $id, 'attributes' => ['text' => 'changed']]],
         );
@@ -216,19 +218,19 @@ final class ForeignDataWriteTest extends TestCase
     }
 
     /**
-     * @param list<WriteOperation> $roots
+     * @param list<WriteOperation> $statements
      */
-    private static function getPlan(array $roots): WriteRootNode
+    private static function getPlan(array $statements): WriteRootNode
     {
-        return new WritePlanner()->plan(resource: WritableNoteResource::class, roots: $roots);
+        return new WritePlanner()->plan(resource: WritableNoteResource::class, statements: $statements);
     }
 
     /**
-     * @param list<WriteOperation> $roots
+     * @param list<WriteOperation> $statements
      */
-    private static function getPlace(array $roots): WriteOperationNode
+    private static function getPlace(array $statements): WriteOperationNode
     {
-        $place = self::getPlan(roots: $roots)->input;
+        $place = self::getPlan(statements: $statements)->input;
         self::assertInstanceOf(WriteOperationNode::class, $place);
 
         return $place;

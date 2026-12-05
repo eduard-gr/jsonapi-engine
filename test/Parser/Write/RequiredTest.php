@@ -5,15 +5,16 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Test\Parser\Write;
 
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\Parser\Write\Fixture\RequiredInvalidResource;
 use Ggs\JsonApiEngine\Test\Parser\Write\Fixture\RequiredPumpResource;
 use Ggs\JsonApiEngine\Test\Parser\Write\Fixture\RequiredStationResource;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Обязательные атрибуты и связи (`required` — маска `AbstractResource::INSERT` и `AbstractResource::UPDATE`): `WriteDocumentParser`
@@ -24,27 +25,26 @@ final class RequiredTest extends TestCase
 {
     public function testCompleteDocumentsAreAccepted(): void
     {
-        $parser = new WriteDocumentParser();
 
-        $roots = $parser->insert(document: self::getPost(), resource: RequiredStationResource::class);
-        self::assertCount(1, $roots);
+        $statements = new InsertDocumentParser()->parse(document: self::getPost(), route: RoutePath::ofCollection(segments: [new RouteSegment(resource: RequiredStationResource::class)]));
+        self::assertCount(1, $statements);
 
         // PATCH: обязательное только при вставке можно не присылать, `status` — нужен
-        $update = $parser->update(
+        $update = new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'station', 'id' => '1', 'attributes' => ['status' => 'ACTIVE']]],
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: RequiredStationResource::class, id: '1')]),
         );
         self::assertSame(['status' => 'ACTIVE'], $update->attributes->toArray());
 
         // PATCH может обнулить `currency`: он `nullable`, а обязателен только при вставке
-        $update = $parser->update(
+        $update = new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'station', 'id' => '1', 'attributes' => ['status' => 'ACTIVE', 'currency' => null]]],
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: RequiredStationResource::class, id: '1')]),
         );
         self::assertNull($update->attributes->getValue('currency'));
 
         // PATCH может удалить последнего ребёнка: связь обязательна только при вставке
-        $update = $parser->update(
+        $update = new UpdateDocumentParser()->parse(
             document: ['data' => [
                 'type' => 'station',
                 'id' => '1',
@@ -63,12 +63,11 @@ final class RequiredTest extends TestCase
     #[DataProvider('getIncompleteDocuments')]
     public function testIncompleteDocumentIsRejected(string $method, array $document, string $pointer, string $detail): void
     {
-        $parser = new WriteDocumentParser();
         try {
             if ($method === 'insert') {
-                $parser->insert(document: $document, resource: RequiredStationResource::class);
+                new InsertDocumentParser()->parse(document: $document, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: RequiredStationResource::class)]));
             } else {
-                $parser->update(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: RequiredStationResource::class, id: '1')]));
+                new UpdateDocumentParser()->parse(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: RequiredStationResource::class, id: '1')]));
             }
             self::fail('an incomplete document must be rejected');
         } catch (InvalidDocumentException $exception) {

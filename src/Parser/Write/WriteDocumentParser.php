@@ -18,9 +18,14 @@ use Ggs\JsonApiEngine\Route\RouteSegment;
 use LogicException;
 
 /**
- * Один парсер для POST, PATCH и DELETE: документ → дерево операций (`WriteOperation`). POST — частный случай PATCH:
- * корень новый, у его потомков только `lid` (существующих детей у нового ресурса нет), пометок `meta.op` нет, полной
- * замены нет. Все ошибки клиента при разборе бросаются только здесь; дальше дерево операций считается корректным.
+ * Общая часть парсеров записи: документ → statement — проверенный запрос клиента в форме движка, дерево операций
+ * (`WriteOperation`). Абстрактный: вход у каждого запроса свой — `Parser\Insert\InsertDocumentParser` (POST),
+ * `Parser\Update\UpdateDocumentParser` (PATCH), `Parser\Delete\DeleteDocumentParser` (DELETE), у каждого один
+ * публичный метод `parse()`. Общего абстрактного `parse()` нет: входы и результаты разные (см. ниже). Здесь — всё,
+ * что у них общее: индекс `included`, `lid`, атрибуты, связи, обязательность. POST — частный случай PATCH: корень
+ * новый, у его потомков только `lid` (существующих детей у нового ресурса нет), пометок `meta.op` нет, полной
+ * замены нет; поэтому PATCH-документ с новыми детьми разбирается тем же кодом, что POST. Все ошибки клиента при
+ * разборе бросаются только в парсерах; дальше дерево операций считается корректным.
  *
  * Формат документа — JSON:API с двумя дополнениями: новые связанные ресурсы лежат в `included` и названы `lid`
  * (sideposting), а операция над элементом связи to-many — в `meta.op` идентификатора (`add`, `update`, `remove`;
@@ -28,26 +33,20 @@ use LogicException;
  * JSON:API; хоть одна пометка — частичное изменение. Связь to-one по владению — без `meta.op`, по форме: `{lid}` +
  * included — замена, `{id}` + included — изменение, `{id}` — проверка, `null` — удаление текущего.
  *
- * Поток: документ + класс ресурса точки входа (у PATCH и DELETE — путь маршрута к ресурсу, `Route\RoutePath`) →
- * корни дерева операций. Ресурс с данными —
+ * Поток: документ + путь маршрута (`Route\RoutePath`; ресурс точки входа — его последнее звено) → корни дерева
+ * операций. Ресурс с данными —
  * `InsertOperation` или `UpdateOperation` (атрибуты, связи по внешнему ключу `references`, связи по владению
  * `relationships`); идентификатор без ресурса — `KeepOperation` или `DeleteOperation`; связь по владению —
  * `RelationshipOperation` (to-one — тот же список из одной операции или пустой), дети уже в порядке выполнения
  * (удаления, оставленные и изменённые, вставки). Объекты документа, `included`, `lid` как ключ поиска и пометка
  * `meta.op` дальше разбора не идут; место в документе (JSON Pointer) разбор знает сам и в дерево не кладёт.
  *
- * Три входа, общее ядро (`included`, `lid`, атрибуты, связи):
- *  - `insert()` — POST: `data` — ресурс или список ресурсов, каждый — новый корень (`InsertOperation`, метод `INSERT` в
- *    `AbstractResource::getMethods()`, иначе 403): `type` — ресурс точки входа (иначе 409), `id` нет (клиентский id не поддерживается — 403), `lid` не
- *    обязателен; возвращает список корней. Ответ: один ресурс — `201` + `Location` + `{data: {type, id}}`; список —
- *    `201` без `Location`, `data` — идентификаторы в порядке запроса. Вложенный маршрут
- *    (`POST /certificates/1/domains`) — не дело парсера: родителя из пути маршрута берёт планировщик
- *    (`EntityRouteParentNode`), проверяет исполнитель (`EntityRouteParentWriter`);
- *  - `update()` — PATCH: ресурс и его id — последнее звено пути маршрута (`Route\RoutePath`); `data` — один ресурс,
- *    `type` и `id` совпадают с адресом (иначе 409); `UpdateOperation`;
- *  - `delete()` — DELETE: ресурс и его id — последнее звено пути маршрута; документа нет, корень —
- *    `DeleteOperation`, у ресурса разрешён метод `DELETE` (иначе 403); ответ `204`, ресурса нет — 404 при
- *    выполнении (`WriteNotFoundException`).
+ * Три парсера, общее ядро:
+ *  - `InsertDocumentParser::parse(document, route)` — путь к коллекции, результат — список `InsertOperation`;
+ *  - `UpdateDocumentParser::parse(document, route)` — путь к ресурсу, результат — один `UpdateOperation`;
+ *  - `DeleteDocumentParser::parse(route)` — путь к ресурсу, документа нет, результат — один `DeleteOperation`.
+ * Что проверяет каждый на своём входе (корень, `type`, `id`, метод ресурса) и какой ответ ждёт клиент — в их
+ * докблоках.
  *
  * Проверяет весь документ до первого запроса: сам документ — объект (тело `"text"`, `2`, `null` — 400 с указателем
  * `""` на корень, вызывающий передаёт результат `json_decode()` как есть); форма `attributes`/`relationships` (объекты), атрибут известен,
@@ -90,10 +89,10 @@ use LogicException;
  * выполнении: атрибут без `required`, которому база значения не даст (`NOT NULL` без значения по умолчанию, 400),
  * существование цели связи по внешнему ключу (404), занятость уникального значения (409).
  *
- * Парсер хранит индекс `included` текущего документа: один вызов — один документ, для следующего документа можно
- * вызвать снова (индекс сбрасывается).
+ * Парсер хранит индекс `included` текущего документа: один вызов `parse()` — один документ, для следующего
+ * документа можно вызвать снова (индекс сбрасывается в `index()`).
  */
-final class WriteDocumentParser
+abstract class WriteDocumentParser
 {
     /** @var array<string, array{resource: array, pointer: string}> "type:id" или "type:lid" → ресурс из included */
     private array $included = [];
@@ -102,154 +101,11 @@ final class WriteDocumentParser
     private array $used = [];
 
     /**
-     * POST: каждый элемент `data` (ресурс или непустой список ресурсов) — новый корень. У корня нет `id` (403),
-     * `lid` не обязателен, `type` — ресурс точки входа (409). Колонку связи вложенного маршрута
-     * (`POST /certificates/1/domains`) парсер не знает: это путь маршрута у планировщика (`Route\RoutePath` → `EntityRouteParentNode`).
-     *
-     * @param mixed                  $document тело запроса после `json_decode(…, true)`; не объект — 400
-     * @param class-string<AbstractResource> $resource ресурс точки входа (`POST /certificates` → CertificateResource)
-     * @return list<InsertOperation> корни дерева операций в порядке `data`
-     * @throws InvalidDocumentException
-     */
-    public function insert(mixed $document, string $resource): array
-    {
-        self::checkDocument(document: $document);
-        $data = $document['data'] ?? null;
-        if (!is_array($data) || $data === []) {
-            throw new InvalidDocumentException(
-                status: '400',
-                pointer: '/data',
-                detail: 'data must be a resource or a non-empty list of resources',
-            );
-        }
-        $items = array_is_list($data) ? $data : [$data];
-        $pointers = ['/data'];
-        if (array_is_list($data)) {
-            $pointers = array_map(static fn(int $index): string => "/data/{$index}", array_keys($data));
-        }
-
-        $root_keys = [];
-        foreach ($items as $index => $item) {
-            $pointer = $pointers[$index];
-            self::rootType(item: $item, resource: $resource, pointer: $pointer);
-            if (isset($item['id'])) {
-                throw new InvalidDocumentException(
-                    status: '403',
-                    pointer: "{$pointer}/id",
-                    detail: 'client-generated ids are not supported',
-                );
-            }
-            if (!isset($item['lid'])) {
-                continue;
-            }
-            if (!is_string($item['lid']) || $item['lid'] === '') {
-                throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: "{$pointer}/lid",
-                    detail: 'lid must be a non-empty string',
-                );
-            }
-            $key = "{$resource::getType()}:lid:{$item['lid']}";
-            if (isset($root_keys[$key])) {
-                throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: $pointer,
-                    detail: "duplicate resource {$key}",
-                );
-            }
-            $root_keys[$key] = true;
-        }
-        $this->index(document: $document, root_keys: $root_keys);
-
-        $roots = array_map(
-            fn(int $index): InsertOperation => $this->getInsertOperation(
-                item: $items[$index],
-                class: $resource,
-                pointer: $pointers[$index],
-            ),
-            array_keys($items),
-        );
-        $this->checkUsed();
-
-        return $roots;
-    }
-
-    /**
-     * DELETE `/certificates/1`: тела нет (документ JSON:API у DELETE не передаётся) — только проверка метода и
-     * корень `DeleteOperation`. Ресурс и его id — последнее звено пути маршрута. У ресурса нет `DELETE` в
-     * `getMethods()` — 403 без указателя (документа нет). Что удаляется вместе с ресурсом, решает база (каскад, см.
-     * `DeleteEntityWriter`); `getMethods()` потомков не проверяется.
-     *
-     * @param RoutePath $route путь к ресурсу (`RoutePath::ofResource()`); тот же объект получает планировщик
-     * @throws InvalidDocumentException
-     * @throws LogicException если путь ведёт к коллекции
-     */
-    public function delete(RoutePath $route): DeleteOperation
-    {
-        $resource = $route->getResource();
-        $id = self::getRouteId(route: $route);
-        if (!$resource::isMethodAllowed(AbstractResource::DELETE)) {
-            throw new InvalidDocumentException(
-                status: '403',
-                pointer: null,
-                detail: "resource {$resource::getType()} can not be deleted",
-            );
-        }
-
-        return new DeleteOperation(
-            resource: $resource,
-            identity: new PersistentIdentity(
-                id: $id,
-            ),
-        );
-    }
-
-    /**
-     * PATCH: `data` — один существующий ресурс точки входа; `type` и `id` совпадают с маршрутом (409). Ресурс и его id
-     * — последнее звено пути маршрута: отдельно парсеру они не передаются, поэтому id операции и id пути разойтись не
-     * могут.
-     *
-     * @param mixed     $document тело запроса после `json_decode(…, true)`; не объект — 400
-     * @param RoutePath $route    путь к ресурсу (`RoutePath::ofResource()`; `PATCH /certificates/1` → сертификат 1);
-     *                            тот же объект получает планировщик
-     * @throws InvalidDocumentException
-     * @throws LogicException если путь ведёт к коллекции
-     */
-    public function update(mixed $document, RoutePath $route): UpdateOperation
-    {
-        self::checkDocument(document: $document);
-        $resource = $route->getResource();
-        $id = (string) self::getRouteId(route: $route);
-        $data = $document['data'] ?? null;
-        if (!is_array($data) || $data === [] || array_is_list($data)) {
-            throw new InvalidDocumentException(
-                status: '400',
-                pointer: '/data',
-                detail: 'data must be a single resource object',
-            );
-        }
-        self::rootType(item: $data, resource: $resource, pointer: '/data');
-        if (($data['id'] ?? null) !== $id) {
-            throw new InvalidDocumentException(
-                status: '409',
-                pointer: '/data/id',
-                detail: "id must be {$id}, as in the URL",
-            );
-        }
-        $this->index(document: $document, root_keys: ["{$resource::getType()}:id:{$id}" => true]);
-
-        $root = $this->getUpdateOperation(item: $data, class: $resource, pointer: '/data');
-        $this->checkUsed();
-
-        return $root;
-    }
-
-    /**
      * id ресурса из пути: изменить и удалить можно только ресурс, названный в адресе.
      *
      * @throws LogicException если путь ведёт к коллекции
      */
-    private static function getRouteId(RoutePath $route): int
+    protected static function getRouteId(RoutePath $route): int
     {
         return $route->getId()
             ?? throw new LogicException("Route path to the collection of {$route->getResource()} names no resource to update or delete");
@@ -258,13 +114,13 @@ final class WriteDocumentParser
     /**
      * @param class-string<AbstractResource> $resource
      */
-    private static function rootType(mixed $item, string $resource, string $pointer): void
+    protected static function rootType(mixed $item, string $resource, string $pointer): void
     {
         if (!is_array($item) || ($item['type'] ?? null) !== $resource::getType()) {
             throw new InvalidDocumentException(
-                status: '409',
-                pointer: "{$pointer}/type",
                 detail: "type must be {$resource::getType()}",
+                pointer: "{$pointer}/type",
+                status: '409',
             );
         }
     }
@@ -274,16 +130,16 @@ final class WriteDocumentParser
      *
      * @param array<string, true> $root_keys ключи корней
      */
-    private function index(array $document, array $root_keys): void
+    protected function index(array $document, array $root_keys): void
     {
         $this->included = [];
         $this->used = [];
         $included = $document['included'] ?? [];
         if (!is_array($included) || !array_is_list($included)) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: '/included',
                 detail: 'included must be a list of resources',
+                pointer: '/included',
+                status: '400',
             );
         }
         foreach ($included as $index => $item) {
@@ -291,9 +147,9 @@ final class WriteDocumentParser
             $key = self::getIdentity(item: $item, pointer: $pointer);
             if (isset($this->included[$key]) || isset($root_keys[$key])) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: $pointer,
                     detail: "duplicate resource {$key}",
+                    pointer: $pointer,
+                    status: '400',
                 );
             }
             $this->included[$key] = ['resource' => $item, 'pointer' => $pointer];
@@ -310,9 +166,9 @@ final class WriteDocumentParser
     {
         if (isset($this->used[$key])) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: $pointer,
                 detail: "resource {$key} is linked more than once",
+                pointer: $pointer,
+                status: '400',
             );
         }
         $this->used[$key] = true;
@@ -321,14 +177,14 @@ final class WriteDocumentParser
     /**
      * Каждый ресурс `included` использован (достижим из `data`).
      */
-    private function checkUsed(): void
+    protected function checkUsed(): void
     {
         foreach ($this->included as $key => $item) {
             if (!isset($this->used[$key])) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: $item['pointer'],
                     detail: "resource {$key} is not referenced from data",
+                    pointer: $item['pointer'],
+                    status: '400',
                 );
             }
         }
@@ -340,14 +196,14 @@ final class WriteDocumentParser
      *
      * @param class-string<AbstractResource> $class
      */
-    private function getInsertOperation(array $item, string $class, string $pointer): InsertOperation
+    protected function getInsertOperation(array $item, string $class, string $pointer): InsertOperation
     {
         self::type(item: $item, class: $class, pointer: $pointer);
         if (!$class::isMethodAllowed(AbstractResource::INSERT)) {
             throw new InvalidDocumentException(
-                status: '403',
-                pointer: $pointer,
                 detail: "resource {$class::getType()} can not be created",
+                pointer: $pointer,
+                status: '403',
             );
         }
         $content = $this->getContent(item: $item, class: $class, pointer: $pointer, owner_is_new: true);
@@ -376,14 +232,14 @@ final class WriteDocumentParser
      *
      * @param class-string<AbstractResource> $class
      */
-    private function getUpdateOperation(array $item, string $class, string $pointer): UpdateOperation
+    protected function getUpdateOperation(array $item, string $class, string $pointer): UpdateOperation
     {
         self::type(item: $item, class: $class, pointer: $pointer);
         if (!$class::isMethodAllowed(AbstractResource::UPDATE)) {
             throw new InvalidDocumentException(
-                status: '403',
-                pointer: $pointer,
                 detail: "resource {$class::getType()} can not be changed",
+                pointer: $pointer,
+                status: '403',
             );
         }
         $content = $this->getContent(item: $item, class: $class, pointer: $pointer, owner_is_new: false);
@@ -411,9 +267,9 @@ final class WriteDocumentParser
     {
         if (($item['type'] ?? null) !== $class::getType()) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: "{$pointer}/type",
                 detail: "type must be {$class::getType()}",
+                pointer: "{$pointer}/type",
+                status: '400',
             );
         }
     }
@@ -436,9 +292,9 @@ final class WriteDocumentParser
             $value = $item[$member] ?? [];
             if (!is_array($value) || ($value !== [] && array_is_list($value))) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: "{$pointer}/{$member}",
                     detail: "{$member} must be an object",
+                    pointer: "{$pointer}/{$member}",
+                    status: '400',
                 );
             }
         }
@@ -452,17 +308,17 @@ final class WriteDocumentParser
         foreach (array_keys($attributes) as $name) {
             if ($class::getAttribute($name) === null) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: "{$pointer}/attributes/{$name}",
                     detail: "unknown attribute {$name} of {$class::getType()}",
+                    pointer: "{$pointer}/attributes/{$name}",
+                    status: '400',
                 );
             }
             $read_only = (($class::getAttribute($name)?->mode ?? AbstractResource::READ_WRITE) & AbstractResource::WRITE) === 0;
             if ($name === $class::getPrimaryAttribute() || $read_only) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: "{$pointer}/attributes/{$name}",
                     detail: "attribute {$name} is read-only",
+                    pointer: "{$pointer}/attributes/{$name}",
+                    status: '400',
                 );
             }
             // Значение раскладывает по колонкам движок — оно обязано быть скаляром: массив дошёл бы до базы строкой
@@ -471,16 +327,16 @@ final class WriteDocumentParser
             $is_json = $class::getAttributeType($name) === AbstractResource::JSON;
             if (!is_scalar($attributes[$name]) && $attributes[$name] !== null && !$own_values && !$is_json) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: "{$pointer}/attributes/{$name}",
                     detail: "attribute {$name} must be a string, a number, a boolean or null",
+                    pointer: "{$pointer}/attributes/{$name}",
+                    status: '400',
                 );
             }
             if ($attributes[$name] === null && !($class::getAttribute($name)?->nullable ?? false)) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: "{$pointer}/attributes/{$name}",
                     detail: "{$name} can not be null",
+                    pointer: "{$pointer}/attributes/{$name}",
+                    status: '400',
                 );
             }
             // У колонки атрибута объявлен класс значения: объект строится здесь — правило значения проверяется
@@ -490,9 +346,9 @@ final class WriteDocumentParser
                     $object = AttributeObjectBuilder::build(resource: $class, name: $name, value: $attributes[$name]);
                 } catch (InvalidAttributeException $exception) {
                     throw new InvalidDocumentException(
-                        status: '400',
-                        pointer: "{$pointer}/attributes/{$name}",
                         detail: $exception->getMessage(),
+                        pointer: "{$pointer}/attributes/{$name}",
+                        status: '400',
                     );
                 }
                 if ($object !== null) {
@@ -511,16 +367,16 @@ final class WriteDocumentParser
             $relationship = $class::getRelationship($name);
             if ($relationship === null) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: $relationship_pointer,
                     detail: "unknown relationship {$name} of {$class::getType()}",
+                    pointer: $relationship_pointer,
+                    status: '400',
                 );
             }
             if (!is_array($value) || !array_key_exists('data', $value)) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: $relationship_pointer,
                     detail: 'data is required',
+                    pointer: $relationship_pointer,
+                    status: '400',
                 );
             }
             $owner_side = $relationship->relation[0] === $class::getPrimaryKeyColumnName();
@@ -547,9 +403,9 @@ final class WriteDocumentParser
                 );
             } else {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: $relationship_pointer,
                     detail: "{$name} can not be changed here",
+                    pointer: $relationship_pointer,
+                    status: '400',
                 );
             }
         }
@@ -600,17 +456,17 @@ final class WriteDocumentParser
             }
             if (!array_key_exists($name, $attributes)) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: isset($item['attributes']) ? "{$pointer}/attributes" : $pointer,
                     detail: "attribute {$name} of {$class::getType()} is required",
+                    pointer: isset($item['attributes']) ? "{$pointer}/attributes" : $pointer,
+                    status: '400',
                 );
             }
             // У нового ресурса обязательный атрибут — это значение: `null` не годится, даже если атрибут `nullable`
             if ($method === AbstractResource::INSERT && $attributes[$name] === null) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: "{$pointer}/attributes/{$name}",
                     detail: "attribute {$name} of {$class::getType()} is required and can not be null",
+                    pointer: "{$pointer}/attributes/{$name}",
+                    status: '400',
                 );
             }
         }
@@ -621,9 +477,9 @@ final class WriteDocumentParser
             }
             if (!array_key_exists($name, $references) && !isset($relationships[$name])) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: isset($item['relationships']) ? "{$pointer}/relationships" : $pointer,
                     detail: "relationship {$name} of {$class::getType()} is required",
+                    pointer: isset($item['relationships']) ? "{$pointer}/relationships" : $pointer,
+                    status: '400',
                 );
             }
             $remaining = array_filter(
@@ -632,9 +488,9 @@ final class WriteDocumentParser
             );
             if (array_key_exists($name, $references) ? $references[$name] === null : $remaining === []) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: "{$pointer}/relationships/{$name}/data",
                     detail: "relationship {$name} of {$class::getType()} is required and can not be empty",
+                    pointer: "{$pointer}/relationships/{$name}/data",
+                    status: '400',
                 );
             }
         }
@@ -653,17 +509,17 @@ final class WriteDocumentParser
         }
         if (!is_array($value) || ($value['type'] ?? null) !== $target::getType()) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: "{$pointer}/data/type",
                 detail: "type must be {$target::getType()}",
+                pointer: "{$pointer}/data/type",
+                status: '400',
             );
         }
         $id = $value['id'] ?? null;
         if (isset($value['lid']) || !is_string($id) || !RouteSegment::isCanonicalId(id: $id)) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: "{$pointer}/data",
                 detail: "{$name} refers to an existing resource: {type, id} or null",
+                pointer: "{$pointer}/data",
+                status: '400',
             );
         }
 
@@ -683,9 +539,9 @@ final class WriteDocumentParser
         $identifiers = is_array($value) ? ($value['data'] ?? null) : null;
         if (!is_array($identifiers) || !array_is_list($identifiers)) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: "{$pointer}/data",
                 detail: 'expected a list of resource identifiers',
+                pointer: "{$pointer}/data",
+                status: '400',
             );
         }
         // Пометки разбираются до решения «полная замена или частичное изменение»: кривая пометка — ошибка, а не
@@ -715,16 +571,16 @@ final class WriteDocumentParser
             $key = self::getIdentity(item: $identifier, pointer: $identifier_pointer);
             if (($identifier['type'] ?? null) !== $target::getType()) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: "{$identifier_pointer}/type",
                     detail: "type must be {$target::getType()}",
+                    pointer: "{$identifier_pointer}/type",
+                    status: '400',
                 );
             }
             if (isset($seen[$key])) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: $identifier_pointer,
                     detail: "{$key} is listed twice",
+                    pointer: $identifier_pointer,
+                    status: '400',
                 );
             }
             $seen[$key] = true;
@@ -735,16 +591,16 @@ final class WriteDocumentParser
             if (isset($identifier['lid'])) {
                 if ($marker !== null && $marker !== 'add') {
                     throw new InvalidDocumentException(
-                        status: '400',
-                        pointer: "{$identifier_pointer}/meta/op",
                         detail: 'a resource with lid can only be added',
+                        pointer: "{$identifier_pointer}/meta/op",
+                        status: '400',
                     );
                 }
                 if ($included === null) {
                     throw new InvalidDocumentException(
-                        status: '400',
-                        pointer: $identifier_pointer,
                         detail: "{$key} is not in included",
+                        pointer: $identifier_pointer,
+                        status: '400',
                     );
                 }
                 $this->markUsed(key: $key, pointer: $identifier_pointer);
@@ -759,16 +615,16 @@ final class WriteDocumentParser
             // Существующий ребёнок: у нового родителя их нет
             if ($parent_is_new) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: $identifier_pointer,
                     detail: 'a new resource has no existing children: use lid',
+                    pointer: $identifier_pointer,
+                    status: '400',
                 );
             }
             if ($marker === 'add') {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: "{$identifier_pointer}/meta/op",
                     detail: 'moving an existing resource to another parent is not supported',
+                    pointer: "{$identifier_pointer}/meta/op",
+                    status: '400',
                 );
             }
             $identity = new PersistentIdentity(
@@ -782,9 +638,9 @@ final class WriteDocumentParser
                 );
                 if ($included !== null) {
                     throw new InvalidDocumentException(
-                        status: '400',
-                        pointer: $included['pointer'],
                         detail: "{$key} is removed, it can not be in included",
+                        pointer: $included['pointer'],
+                        status: '400',
                     );
                 }
                 $children[] = new DeleteOperation(
@@ -804,9 +660,9 @@ final class WriteDocumentParser
             }
             if ($marker === 'update') {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: $identifier_pointer,
                     detail: "update needs {$key} in included",
+                    pointer: $identifier_pointer,
+                    status: '400',
                 );
             }
             $children[] = new KeepOperation(
@@ -862,9 +718,9 @@ final class WriteDocumentParser
         $is_list = is_array($value) && is_array($value['data'] ?? null) && array_is_list($value['data']);
         if (!is_array($value) || !array_key_exists('data', $value) || ($is_list && $value['data'] !== [])) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: "{$pointer}/data",
                 detail: 'expected a resource identifier or null',
+                pointer: "{$pointer}/data",
+                status: '400',
             );
         }
         $identifier = $value['data'];
@@ -886,16 +742,16 @@ final class WriteDocumentParser
         $key = self::getIdentity(item: $identifier, pointer: $identifier_pointer);
         if (($identifier['type'] ?? null) !== $target::getType()) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: "{$identifier_pointer}/type",
                 detail: "type must be {$target::getType()}",
+                pointer: "{$identifier_pointer}/type",
+                status: '400',
             );
         }
         if (self::getMarker(identifier: $identifier, pointer: $identifier_pointer) !== null) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: "{$identifier_pointer}/meta/op",
                 detail: 'a to-one relationship takes no op: lid replaces, id keeps or updates, null removes',
+                pointer: "{$identifier_pointer}/meta/op",
+                status: '400',
             );
         }
         $included = $this->included[$key] ?? null;
@@ -903,9 +759,9 @@ final class WriteDocumentParser
         if (isset($identifier['lid'])) {
             if ($included === null) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: $identifier_pointer,
                     detail: "{$key} is not in included",
+                    pointer: $identifier_pointer,
+                    status: '400',
                 );
             }
             $this->markUsed(key: $key, pointer: $identifier_pointer);
@@ -931,9 +787,9 @@ final class WriteDocumentParser
 
         if ($parent_is_new) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: $identifier_pointer,
                 detail: 'a new resource has no existing children: use lid',
+                pointer: $identifier_pointer,
+                status: '400',
             );
         }
         if ($included !== null) {
@@ -973,9 +829,9 @@ final class WriteDocumentParser
     {
         if (!$target::isMethodAllowed(AbstractResource::DELETE)) {
             throw new InvalidDocumentException(
-                status: '403',
-                pointer: $pointer,
                 detail: $detail,
+                pointer: $pointer,
+                status: '403',
             );
         }
     }
@@ -999,9 +855,9 @@ final class WriteDocumentParser
         $meta = $identifier['meta'];
         if (!is_array($meta) || ($meta !== [] && array_is_list($meta))) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: "{$pointer}/meta",
                 detail: 'meta must be an object',
+                pointer: "{$pointer}/meta",
+                status: '400',
             );
         }
         if (!array_key_exists('op', $meta)) {
@@ -1009,9 +865,9 @@ final class WriteDocumentParser
         }
         if (!in_array($meta['op'], ['add', 'update', 'remove'], true)) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: "{$pointer}/meta/op",
                 detail: 'op must be add, update or remove',
+                pointer: "{$pointer}/meta/op",
+                status: '400',
             );
         }
 
@@ -1026,13 +882,13 @@ final class WriteDocumentParser
      * @psalm-assert array $document
      * @throws InvalidDocumentException
      */
-    private static function checkDocument(mixed $document): void
+    protected static function checkDocument(mixed $document): void
     {
         if (!is_array($document)) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: '',
                 detail: 'document must be an object',
+                pointer: '',
+                status: '400',
             );
         }
     }
@@ -1048,17 +904,17 @@ final class WriteDocumentParser
     {
         if (!is_array($item) || !is_string($item['type'] ?? null) || isset($item['id']) === isset($item['lid'])) {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: $pointer,
                 detail: 'expected type and exactly one of id, lid',
+                pointer: $pointer,
+                status: '400',
             );
         }
         if (isset($item['id'])) {
             if (!is_string($item['id']) || !RouteSegment::isCanonicalId(id: $item['id'])) {
                 throw new InvalidDocumentException(
-                    status: '400',
-                    pointer: "{$pointer}/id",
                     detail: 'id must be a string of digits without leading zeros, not greater than ' . PHP_INT_MAX,
+                    pointer: "{$pointer}/id",
+                    status: '400',
                 );
             }
 
@@ -1066,9 +922,9 @@ final class WriteDocumentParser
         }
         if (!is_string($item['lid']) || $item['lid'] === '') {
             throw new InvalidDocumentException(
-                status: '400',
-                pointer: "{$pointer}/lid",
                 detail: 'lid must be a non-empty string',
+                pointer: "{$pointer}/lid",
+                status: '400',
             );
         }
 

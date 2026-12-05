@@ -7,13 +7,15 @@ namespace Ggs\JsonApiEngine\Test\Plan\Write;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Insert\ManualInsertResourceWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\Model\Fixture\Source\RatingsSource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfInsertingScoreResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfInsertingWithoutPostResource;
@@ -32,8 +34,8 @@ final class ManualInsertTest extends TestCase
 {
     public function testPlannerPutsManualInsertNode(): void
     {
-        $roots = self::getInsert();
-        $place = new WritePlanner()->plan(resource: SelfInsertingScoreResource::class, roots: $roots)->input;
+        $statements = self::getInsert();
+        $place = new WritePlanner()->plan(resource: SelfInsertingScoreResource::class, statements: $statements)->input;
 
         self::assertInstanceOf(WriteOperationNode::class, $place);
         self::assertInstanceOf(ManualInsertResourceNode::class, $place->add);
@@ -43,7 +45,7 @@ final class ManualInsertTest extends TestCase
     public function testBuilderRunsInsertOfTheResource(): void
     {
         $resource = new SelfInsertingScoreResource();
-        $roots = self::getInsert();
+        $statements = self::getInsert();
         $writer = new WriterBuilder(
             pdo: getPDO(),
             lock: false,
@@ -51,8 +53,8 @@ final class ManualInsertTest extends TestCase
                 services: [$resource],
             ),
         )->getRoot(
-            plan: new WritePlanner()->plan(resource: SelfInsertingScoreResource::class, roots: $roots),
-            data: $roots,
+            plan: new WritePlanner()->plan(resource: SelfInsertingScoreResource::class, statements: $statements),
+            statements: $statements,
         );
 
         self::assertStringContainsString(
@@ -87,7 +89,7 @@ final class ManualInsertTest extends TestCase
         $this->expectExceptionMessage('does not allow INSERT');
         new WritePlanner()->plan(
             resource: SelfInsertingWithoutPostResource::class,
-            roots: [
+            statements: [
                 new InsertOperation(
                     resource: SelfInsertingWithoutPostResource::class,
                     identity: null,
@@ -108,8 +110,8 @@ final class ManualInsertTest extends TestCase
      */
     private static function getInsert(): array
     {
-        return new WriteDocumentParser()->insert(
-            resource: SelfInsertingScoreResource::class,
+        return new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: SelfInsertingScoreResource::class)]),
             document: [
                 'data' => [
                     ['type' => 'score', 'attributes' => ['score' => 5]],

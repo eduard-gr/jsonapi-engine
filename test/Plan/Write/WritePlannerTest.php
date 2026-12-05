@@ -8,35 +8,37 @@ use Ggs\JsonApiEngine\Example\Resource\CertificateResource;
 use Ggs\JsonApiEngine\Example\Resource\CertificateWithDetailResource;
 use Ggs\JsonApiEngine\Example\Resource\DeliveryResource;
 use Ggs\JsonApiEngine\Example\Resource\DomainResource;
+use Ggs\JsonApiEngine\Example\Resource\LogResource;
 use Ggs\JsonApiEngine\Example\Resource\ProviderResource;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
+use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
+use Ggs\JsonApiEngine\Parser\Write\RelationshipOperation;
+use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteEntityNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
 use Ggs\JsonApiEngine\Plan\Insert\InsertResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdatePlanner;
 use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
+use Ggs\JsonApiEngine\Plan\Write\EntityReplaceNode;
 use Ggs\JsonApiEngine\Plan\Write\EntityRouteParentNode;
 use Ggs\JsonApiEngine\Plan\Write\KeepEntityNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
+use Ggs\JsonApiEngine\Plan\Write\WriteLinkedKeyNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Plan\Write\EntityReplaceNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
-use LogicException;
-use Ggs\JsonApiEngine\Plan\Write\WriteLinkedKeyNode;
-use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
-use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
-use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
-use Ggs\JsonApiEngine\Parser\Write\RelationshipOperation;
-use Ggs\JsonApiEngine\Example\Resource\LogResource;
-use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\BrokenLinkResource;
-use PHPUnit\Framework\TestCase;
 use Ggs\JsonApiEngine\Route\RouteLink;
 use Ggs\JsonApiEngine\Route\RoutePath;
 use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\BrokenLinkResource;
+use LogicException;
+use PHPUnit\Framework\TestCase;
 
 /**
  * WritePlanner: план по форме дерева операций — ветви места только для встреченных операций, связи в порядке
@@ -143,7 +145,7 @@ final class WritePlannerTest extends TestCase
      */
     public function testLinkColumnOutsideOfChildTableFails(): void
     {
-        $root = new UpdateOperation(
+        $statement = new UpdateOperation(
             resource: BrokenLinkResource::class,
             identity: new PersistentIdentity(id: 1),
             attributes: new AttributeValues(
@@ -162,7 +164,7 @@ final class WritePlannerTest extends TestCase
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('link column certificate_id is not in the main table of ' . LogResource::class);
-        new WritePlanner()->plan(resource: BrokenLinkResource::class, roots: [$root]);
+        new WritePlanner()->plan(resource: BrokenLinkResource::class, statements: [$statement]);
     }
 
     public function testReplacementByEmptyHasNoJoin(): void
@@ -184,7 +186,7 @@ final class WritePlannerTest extends TestCase
 
     public function testRelationshipsAreUnitedOverRoots(): void
     {
-        $roots = new WriteDocumentParser()->insert(resource: CertificateWithDetailResource::class, document: [
+        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)]), document: [
             'data' => [
                 ['type' => 'certificate', 'attributes' => ['code' => 'A']],
                 [
@@ -195,7 +197,7 @@ final class WritePlannerTest extends TestCase
             ],
             'included' => [['type' => 'delivery', 'lid' => 'del1', 'attributes' => ['delivery_channel' => 'SMS']]],
         ]);
-        $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, roots: $roots);
+        $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: $statements);
 
         // у POST узла замены не бывает
         self::assertEquals(new WriteJoinNode(
@@ -208,20 +210,20 @@ final class WritePlannerTest extends TestCase
 
     public function testDeletePlanHasOnlyRemoveBranch(): void
     {
-        $root = new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '1')]));
-        $plan = new WritePlanner()->plan(resource: DomainResource::class, roots: [$root]);
+        $statement = new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '1')]));
+        $plan = new WritePlanner()->plan(resource: DomainResource::class, statements: [$statement]);
 
         self::assertEquals(self::getPlace(DomainResource::class, remove: true), $plan->input);
     }
 
     public function testNestedRouteGivesRouteParentNode(): void
     {
-        $roots = new WriteDocumentParser()->insert(resource: DomainResource::class, document: [
+        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: DomainResource::class)]), document: [
             'data' => ['type' => 'domain', 'attributes' => ['domain_name' => 'r.test']],
         ]);
         $plan = new WritePlanner()->plan(
             resource: DomainResource::class,
-            roots: $roots,
+            statements: $statements,
             route: RoutePath::ofCollection(
                 segments: [
                     new RouteSegment(
@@ -256,7 +258,7 @@ final class WritePlannerTest extends TestCase
         $this->expectException(LogicException::class);
         new WritePlanner()->plan(
             resource: ProviderResource::class,
-            roots: [],
+            statements: [],
             route: RoutePath::ofCollection(
                 segments: [
                     new RouteSegment(
@@ -274,7 +276,7 @@ final class WritePlannerTest extends TestCase
     public function testInsertOfNotInsertableResourceFails(): void
     {
         $this->expectException(LogicException::class);
-        new WritePlanner()->plan(resource: ProviderResource::class, roots: [
+        new WritePlanner()->plan(resource: ProviderResource::class, statements: [
             new InsertOperation(
                 resource: ProviderResource::class,
                 identity: null,
@@ -294,12 +296,12 @@ final class WritePlannerTest extends TestCase
      */
     private static function patch(array $data, array $included = []): WriteRootNode
     {
-        $root = new WriteDocumentParser()->update(
+        $statement = new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'certificate', 'id' => '1', ...$data], 'included' => $included],
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
         );
 
-        return new WritePlanner()->plan(resource: CertificateWithDetailResource::class, roots: [$root]);
+        return new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$statement]);
     }
 
     /**

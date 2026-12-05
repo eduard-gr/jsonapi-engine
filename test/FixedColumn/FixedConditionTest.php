@@ -6,19 +6,23 @@ namespace Ggs\JsonApiEngine\Test\FixedColumn;
 
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
-use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
+use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\FixedCondition;
 use Ggs\JsonApiEngine\Model\MetadataInterface;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AccountLogResource;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AccountResource;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\ActiveAccountsEntity;
@@ -30,8 +34,6 @@ use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\RevokedAccountsEntity;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use sad_spirit\pg_builder\SqlBuilderWalker;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Условие «колонка пуста» двумя способами. Постоянная колонка с условием вместо значения (`value: IS_NULL` /
@@ -130,19 +132,19 @@ final class FixedConditionTest extends TestCase
     public function testDeletedRowCanNotBeUpdatedOrDeleted(): void
     {
         $this->expectErrorLog();
-        $update = new WriteDocumentParser()->update(
+        $update = new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountResource::class, id: '3')]),
             document: ['data' => ['type' => 'account', 'id' => '3', 'attributes' => ['login' => 'changed']]],
         );
         try {
-            $this->execute(resource: AccountResource::class, roots: [$update]);
+            $this->execute(resource: AccountResource::class, statements: [$update]);
             self::fail('a deleted row must not be found');
         } catch (WriteNotFoundException) {
         }
         try {
             $this->execute(
                 resource: AccountResource::class,
-                roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountResource::class, id: '3')]))],
+                statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountResource::class, id: '3')]))],
             );
             self::fail('a deleted row must not be found');
         } catch (WriteNotFoundException) {
@@ -153,7 +155,7 @@ final class FixedConditionTest extends TestCase
         );
 
         // Действующая строка пишется как обычно
-        $this->execute(resource: AccountResource::class, roots: [new WriteDocumentParser()->update(
+        $this->execute(resource: AccountResource::class, statements: [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountResource::class, id: '1')]),
             document: ['data' => ['type' => 'account', 'id' => '1', 'attributes' => ['login' => 'anna-2']]],
         )]);
@@ -163,11 +165,11 @@ final class FixedConditionTest extends TestCase
     public function testInsertLeavesConditionColumnToDatabase(): void
     {
         $this->expectErrorLog();
-        $roots = new WriteDocumentParser()->insert(
-            resource: AccountResource::class,
+        $statements = new InsertDocumentParser()->parse(
+            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: AccountResource::class)]),
             document: ['data' => ['type' => 'account', 'attributes' => ['login' => 'dmitry']]],
         );
-        $this->execute(resource: AccountResource::class, roots: $roots);
+        $this->execute(resource: AccountResource::class, statements: $statements);
 
         // Колонка получила значение по умолчанию базы (NULL): новая строка действует и видна сущности
         self::assertSame(
@@ -256,16 +258,16 @@ final class FixedConditionTest extends TestCase
 
     /**
      * @param class-string<AbstractResource> $resource
-     * @param list<WriteOperation>           $roots
+     * @param list<WriteOperation>           $statements
      */
-    private function execute(string $resource, array $roots): void
+    private function execute(string $resource, array $statements): void
     {
         $builder = new WriterBuilder(
             pdo: $this->pdo,
             lock: false,
             container: self::getContainer(),
         );
-        $builder->getRoot(plan: new WritePlanner()->plan(resource: $resource, roots: $roots), data: $roots)->execute();
+        $builder->getRoot(plan: new WritePlanner()->plan(resource: $resource, statements: $statements), statements: $statements)->execute();
     }
 
     private static function getContainer(): ArrayContainer

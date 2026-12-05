@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Executor\Insert;
 
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Example\Container\ExampleResources;
 use Ggs\JsonApiEngine\Example\Resource\CertificateResource;
@@ -12,23 +13,24 @@ use Ggs\JsonApiEngine\Example\Resource\DeliveryResource;
 use Ggs\JsonApiEngine\Example\Resource\DetailResource;
 use Ggs\JsonApiEngine\Example\Resource\DomainResource;
 use Ggs\JsonApiEngine\Example\Resource\ProviderResource;
-use Ggs\JsonApiEngine\Executor\Insert\InsertOptionalEntityWriter;
-use Ggs\JsonApiEngine\Executor\Insert\InsertResourceWriter;
+use Ggs\JsonApiEngine\Executor\EntityWriterInterface;
 use Ggs\JsonApiEngine\Executor\Insert\InsertEntityJoinWriter;
 use Ggs\JsonApiEngine\Executor\Insert\InsertEntityWriter;
+use Ggs\JsonApiEngine\Executor\Insert\InsertOptionalEntityWriter;
+use Ggs\JsonApiEngine\Executor\Insert\InsertResourceWriter;
 use Ggs\JsonApiEngine\Executor\PushExecutorInterface;
-use Ggs\JsonApiEngine\Executor\EntityWriterInterface;
 use Ggs\JsonApiEngine\Executor\Write\ResourceDeserializer;
 use Ggs\JsonApiEngine\Executor\Write\WriteJoinWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriteOperationWriter;
-use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
+use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
+use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
 use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use LogicException;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -61,7 +63,7 @@ final class InsertWriterTest extends TestCase
 
     public function testRelatedResourcesGetOwnerKey(): void
     {
-        $roots = new WriteDocumentParser()->insert(resource: CertificateResource::class, document: [
+        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateResource::class)]), document: [
             'data' => [
                 'type' => 'certificate',
                 'lid' => 'c1',
@@ -97,7 +99,7 @@ final class InsertWriterTest extends TestCase
             ),
             child: $this->getPlace(DomainResource::class),
         );
-        $plan = new WritePlanner()->plan(resource: CertificateResource::class, roots: $roots);
+        $plan = new WritePlanner()->plan(resource: CertificateResource::class, statements: $statements);
         self::assertSame(
             $tree->explain(),
             new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()))->build(plan: $plan->input)->explain(),
@@ -105,7 +107,7 @@ final class InsertWriterTest extends TestCase
 
         // InsertEntityWriter пишет каждый INSERT в error_log(): PHPUnit перехватывает его и не печатает
         $this->expectErrorLog();
-        $keys = new WriteRootWriter(root: $tree, data: $roots, route: null)->execute();
+        $keys = new WriteRootWriter(root: $tree, statements: $statements, route: null)->execute();
 
         self::assertCount(1, $keys);
         $id = $keys[0]['id'];
@@ -130,7 +132,7 @@ final class InsertWriterTest extends TestCase
 
     public function testModelOfTwoTablesSkipsEmptyLeftSide(): void
     {
-        $roots = new WriteDocumentParser()->insert(resource: CertificateWithDetailResource::class, document: ['data' => [
+        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)]), document: ['data' => [
             [
                 'type' => 'certificate',
                 'lid' => 'c1',
@@ -147,7 +149,7 @@ final class InsertWriterTest extends TestCase
         $this->expectErrorLog();
         $keys = new WriteRootWriter(
             root: $this->getPlace(CertificateWithDetailResource::class),
-            data: $roots,
+            statements: $statements,
             route: null,
         )->execute();
 

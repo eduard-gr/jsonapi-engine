@@ -4,20 +4,23 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\FixedColumn;
 
+use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
-use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
+use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\MetadataInterface;
+use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\FixedForeignSource;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\FixedWithoutValueEntity;
 use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\FixedWritableEntity;
@@ -36,8 +39,6 @@ use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use sad_spirit\pg_builder\SqlBuilderWalker;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
 
 /**
  * Постоянная колонка сущности (`'mode' => FIXED`, `'value'`): сущность — строки таблицы с этим значением. Две
@@ -122,7 +123,7 @@ final class FixedColumnTest extends TestCase
     public function testInsertWritesFixedValueAndReplaceKeepsOtherKinds(): void
     {
         // Профилю 2 назначается новая карта: связь 1-1 заменяется целиком — прежняя карта удаляется, новая вставляется
-        $roots = [new WriteDocumentParser()->update(
+        $statements = [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ProfileResource::class, id: '2')]),
             document: [
                 'data' => [
@@ -134,7 +135,7 @@ final class FixedColumnTest extends TestCase
             ],
         )];
         $this->expectErrorLog();
-        $this->execute(resource: ProfileResource::class, roots: $roots);
+        $this->execute(resource: ProfileResource::class, statements: $statements);
 
         // Вид компонента клиент не присылал — его подставил движок; удаление «прежней карты» не тронуло трекинг
         // того же профиля, хотя он лежит в той же таблице с тем же user_profile_id
@@ -147,7 +148,7 @@ final class FixedColumnTest extends TestCase
     public function testUpdateAndDeleteTouchOnlyRowsOfTheirKind(): void
     {
         $this->expectErrorLog();
-        $this->execute(resource: MapResource::class, roots: [new WriteDocumentParser()->update(
+        $this->execute(resource: MapResource::class, statements: [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '1')]),
             document: ['data' => ['type' => 'map', 'id' => '1', 'attributes' => ['data' => 'changed']]],
         )]);
@@ -156,7 +157,7 @@ final class FixedColumnTest extends TestCase
             $this->getRows('select component_id, data from components where user_profile_id = 1 order by component_id'),
         );
 
-        $this->execute(resource: MapResource::class, roots: [new WriteDocumentParser()->delete(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '1')]))]);
+        $this->execute(resource: MapResource::class, statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '1')]))]);
         self::assertSame(
             [['component_id' => 1200]],
             $this->getRows('select component_id from components where user_profile_id = 1'),
@@ -166,14 +167,14 @@ final class FixedColumnTest extends TestCase
     public function testRowOfAnotherKindIsNotFound(): void
     {
         // У профиля 2 есть только трекинг (1200): карты (70) с таким id нет, хотя строка в таблице есть
-        $roots = [new WriteDocumentParser()->update(
+        $statements = [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '2')]),
             document: ['data' => ['type' => 'map', 'id' => '2', 'attributes' => ['data' => 'changed']]],
         )];
 
         try {
             $this->expectErrorLog();
-            $this->execute(resource: MapResource::class, roots: $roots);
+            $this->execute(resource: MapResource::class, statements: $statements);
             self::fail('a row of another kind must not be found');
         } catch (WriteNotFoundException) {
             self::assertSame([['data' => 'tracking-2']], $this->getRows('select data from components where user_profile_id = 2'));
@@ -183,7 +184,7 @@ final class FixedColumnTest extends TestCase
     public function testClientCanNotWriteFixedColumn(): void
     {
         $this->expectException(InvalidDocumentException::class);
-        new WriteDocumentParser()->update(
+        new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '1')]),
             document: ['data' => ['type' => 'map', 'id' => '1', 'attributes' => ['kind' => 1200]]],
         );
@@ -238,16 +239,16 @@ final class FixedColumnTest extends TestCase
 
     /**
      * @param class-string<AbstractResource> $resource
-     * @param list<WriteOperation>   $roots
+     * @param list<WriteOperation>   $statements
      */
-    private function execute(string $resource, array $roots): void
+    private function execute(string $resource, array $statements): void
     {
         $builder = new WriterBuilder(
             pdo: $this->pdo,
             lock: false,
             container: self::getContainer(),
         );
-        $builder->getRoot(plan: new WritePlanner()->plan(resource: $resource, roots: $roots), data: $roots)->execute();
+        $builder->getRoot(plan: new WritePlanner()->plan(resource: $resource, statements: $statements), statements: $statements)->execute();
     }
 
     private static function getContainer(): ArrayContainer

@@ -178,8 +178,8 @@ GET /certificates?include=…&fields[…]=…&filter[…]=…&sort=…   + ко�
 POST | PATCH | DELETE  + документ JSON:API + ресурс точки входа (+ id из маршрута)
         │
         ▼
-1. Разбор и валидация    WriteDocumentParser               ──►  дерево операций (Insert/Update/Keep/DeleteOperation)
-        │                insert() / update() / delete()         ошибки клиента: 400 / 403 / 409
+1. Разбор и валидация    Insert/Update/DeleteDocumentParser ──►  дерево операций (Insert/Update/Keep/DeleteOperation)
+        │                parse()                                ошибки клиента: 400 / 403 / 409
         ▼
 2. Планирование          WritePlanner                      ──►  узлы плана (src/Plan/Write, Insert, Update, Delete)
         │
@@ -920,21 +920,21 @@ echo json_encode($flow->explain(), JSON_PRETTY_PRINT);
 
 ## Запись (`insert`, `update`, `delete`)
 
-Один конвейер для `POST`, `PATCH` и `DELETE`: документ JSON:API → `Parser\Write\WriteDocumentParser` → дерево операций → `Plan\Write\WritePlanner` (план) → `Executor\Write\WriterBuilder` → дерево исполнителей (push) → строки в таблицах. Примеры — `example/patch-document.php` (девять сценариев: все три запроса, вложенный маршрут, замена связей), `example/insert-plan.php`, `example/insert-document.php` (дерево руками) и `example/insert-route.php`; пошаговый разбор `PATCH` с диаграммами — `example/patch-document.md`. Тесты — `test/Parser/Write/`, `test/Plan/Write/`, `test/Plan/Insert/`, `test/Plan/Update/`, `test/Executor/Write/`, `test/Executor/Insert/`.
+Один конвейер для `POST`, `PATCH` и `DELETE`: документ JSON:API → парсер запроса (`Parser\Insert\InsertDocumentParser`, `Parser\Update\UpdateDocumentParser`, `Parser\Delete\DeleteDocumentParser`, у каждого метод `parse()`; общая часть — абстрактный `Parser\Write\WriteDocumentParser`) → дерево операций → `Plan\Write\WritePlanner` (план) → `Executor\Write\WriterBuilder` → дерево исполнителей (push) → строки в таблицах. Примеры — `example/patch-document.php` (девять сценариев: все три запроса, вложенный маршрут, замена связей), `example/insert-plan.php`, `example/insert-document.php` (дерево руками) и `example/insert-route.php`; пошаговый разбор `PATCH` с диаграммами — `example/patch-document.md`. Тесты — `test/Parser/Write/`, `test/Plan/Write/`, `test/Plan/Insert/`, `test/Plan/Update/`, `test/Executor/Write/`, `test/Executor/Insert/`.
 
 ```php
-$parser = new WriteDocumentParser();
-$roots = $parser->insert(document: $body, resource: CertificateResource::class);              // POST: список корней
+// POST: путь к коллекции, id у последнего звена нет; результат — список корней
+$statements = new InsertDocumentParser()->parse(document: $body, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateResource::class)]));
 // PATCH и DELETE: ресурс и его id — последнее звено пути маршрута; id строкой из адреса проверяет ofAddress()
 $route = RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateResource::class, id: $id)]);
-$roots = [$parser->update(document: $body, route: $route)];   // PATCH
-$roots = [$parser->delete(route: $route)];                    // DELETE
+$statements = [new UpdateDocumentParser()->parse(document: $body, route: $route)];   // PATCH
+$statements = [new DeleteDocumentParser()->parse(route: $route)];                    // DELETE
 // InvalidDocumentException: 400 / 403 / 409 с JSON Pointer, до первого запроса в базу
 
-$plan = new WritePlanner()->plan(resource: CertificateResource::class, roots: $roots);
+$plan = new WritePlanner()->plan(resource: CertificateResource::class, statements: $statements);
 $pdo->beginTransaction();
 $builder = new WriterBuilder(pdo: $pdo, lock: true, container: $container);   // $container — PSR-11 контейнер приложения
-$keys = $builder->getRoot(plan: $plan, data: $roots)->execute();                 // ключи корней
+$keys = $builder->getRoot(plan: $plan, statements: $statements)->execute();                 // ключи корней
 $pdo->commit();                                    // WriteNotFoundException (404) — откатить
 ```
 
@@ -974,9 +974,9 @@ $pdo->commit();                                    // WriteNotFoundException (40
 
 Список без единой пометки `meta.op` — стандартная полная замена JSON:API: дети, не названные в списке, удаляются. Хоть одна пометка — частичное изменение: неназванные не трогаются. Связь to-one по владению — без `meta.op`, по форме: `{lid}` + included — заменить (текущий удаляется), `{id}` + included — изменить, `{id}` — проверить, `null` — удалить текущего. Связи нет в документе — её детей не трогают. Создаются только корень и его потомки по владению; связь по внешнему ключу принимает только `{type, id}` существующего ресурса или `null`.
 
-**Парсер** (`WriteDocumentParser`) проверяет весь документ до первого запроса и сразу выдаёт **дерево операций**: `InsertOperation`, `UpdateOperation`, `KeepOperation`, `DeleteOperation` (вид операции — класс), связь по владению — `RelationshipOperation(replace, children)`, имя ресурса — `PersistentIdentity` (`id`) или `LocalIdentity` (`lid`). Каждый ресурс `included` использован ровно один раз (у ресурса один родитель, циклов нет); дети связи уже в порядке выполнения: удаления, оставленные и изменённые, вставки — освобождённое значение уникальной колонки можно занять новым ребёнком в том же запросе. `meta.op`, `included` и место в документе дальше парсера не идут. Ошибки — `InvalidDocumentException` со статусом 400 (форма документа), 403 (нет возможности ресурса, клиентский `id`) или 409 (`type`/`id` не совпали с маршрутом) и JSON Pointer.
+**Парсер** (общая часть — `WriteDocumentParser`) проверяет весь документ до первого запроса и сразу выдаёт **дерево операций**: `InsertOperation`, `UpdateOperation`, `KeepOperation`, `DeleteOperation` (вид операции — класс), связь по владению — `RelationshipOperation(replace, children)`, имя ресурса — `PersistentIdentity` (`id`) или `LocalIdentity` (`lid`). Каждый ресурс `included` использован ровно один раз (у ресурса один родитель, циклов нет); дети связи уже в порядке выполнения: удаления, оставленные и изменённые, вставки — освобождённое значение уникальной колонки можно занять новым ребёнком в том же запросе. `meta.op`, `included` и место в документе дальше парсера не идут. Ошибки — `InvalidDocumentException` со статусом 400 (форма документа), 403 (нет возможности ресурса, клиентский `id`) или 409 (`type`/`id` не совпали с маршрутом) и JSON Pointer.
 
-**Планировщик** (`WritePlanner::plan(resource, roots, route)`) строит план по форме дерева операций, как план SELECT — по дереву запроса. Место — ресурс и все его операции в одной позиции дерева (корни; все дети одной связи). План — неизменяемые узлы:
+**Планировщик** (`WritePlanner::plan(resource, statements, route)`) строит план по форме дерева операций, как план SELECT — по дереву запроса. Место — ресурс и все его операции в одной позиции дерева (корни; все дети одной связи). План — неизменяемые узлы:
 
 - `WriteOperationNode(resource, add, update, keep, remove)` — развилка места с ветвями только тех операций, что в нём встретились: `InsertResourceNode`, `UpdateResourceNode`, `KeepEntityNode` (ресурс только ищут: `KeepOperation`), `DeleteEntityNode`;
 - `WriteLinkedKeyNode(key, input)` — сторож над ветвью `update`, `keep` или `remove` места, у ресурса которого первичный ключ — сама колонка связи с родителем (`delivery.certificate_id`): id операции сверяется с ключом родителя до запроса;
@@ -997,7 +997,7 @@ $pdo->commit();                                    // WriteNotFoundException (40
 
 Ключи возвращаются из `push()` наверх, общего контекста нет. У изменения и удаления ребёнка колонка связи с родителем стоит в `WHERE`: чужой ребёнок не найдётся — 404. `WriteRootWriter` отправляет в дерево каждый корень и возвращает их ключи; транзакцию открывает вызывающий.
 
-**Вложенный маршрут.** Ресурс к существующему родителю создаётся по маршруту, а не по связи в документе: `POST /certificates/1/domains` — `WritePlanner::plan(DomainResource::class, $roots, route: $route)` кладёт в план `EntityRouteParentNode`. Путь — тот же объект `RoutePath`, что у чтения (см. [Маршрут: путь и значения](#маршрут-путь-и-значения)): звенья от дальнего предка до ресурса точки входа с их id из адреса; связь соседних звеньев находит сам путь. `EntityRouteParentWriter` один раз, до первой записи, проверяет, что родитель есть (`SELECT … FOR KEY SHARE` на PostgreSQL, флаг `lock`; нет — 404), и даёт каждому корню колонку связи. Путь из нескольких предков (`/sensors/5/calibrations/50/points`) проверяется тем же одним запросом: предок родителя — вложенным условием `… AND sensor_id IN (SELECT id FROM sensors WHERE id = :id_1)`; какое звено не сошлось, не выясняется — 404 называет родителя. Путь к ресурсу (`PATCH /certificates/1/domains/2`, `RoutePath::ofResource()`) называет и сам ресурс: его id из этого же пути берёт парсер (`update(document, route)`, `delete(route)`), так что id операции и id адреса разойтись не могут; планировщик берёт из пути только предков. `FOR KEY SHARE` требует у роли права `UPDATE` на таблицу родителя: сущность таблицы, на которую его нет, объявляет над классом `#[Entity(lock: RowLock::None)]` — её строка проверяется обычным `SELECT`, без блокировки; сущность без атрибута блокируется (`RowLock::KeyShare`). Флаг `lock: false` сборщика выключает блокировку везде (SQLite). Транзакцию и её уровень изоляции задаёт вызывающий; блокировку строки уровень изоляции не заменяет. Своя связь `certificate` у `DomainResource` не нужна (она попала бы в `fields` по умолчанию и изменила бы документ SELECT).
+**Вложенный маршрут.** Ресурс к существующему родителю создаётся по маршруту, а не по связи в документе: `POST /certificates/1/domains` — `WritePlanner::plan(DomainResource::class, $statements, route: $route)` кладёт в план `EntityRouteParentNode`. Путь — тот же объект `RoutePath`, что у чтения (см. [Маршрут: путь и значения](#маршрут-путь-и-значения)): звенья от дальнего предка до ресурса точки входа с их id из адреса; связь соседних звеньев находит сам путь. `EntityRouteParentWriter` один раз, до первой записи, проверяет, что родитель есть (`SELECT … FOR KEY SHARE` на PostgreSQL, флаг `lock`; нет — 404), и даёт каждому корню колонку связи. Путь из нескольких предков (`/sensors/5/calibrations/50/points`) проверяется тем же одним запросом: предок родителя — вложенным условием `… AND sensor_id IN (SELECT id FROM sensors WHERE id = :id_1)`; какое звено не сошлось, не выясняется — 404 называет родителя. Путь к ресурсу (`PATCH /certificates/1/domains/2`, `RoutePath::ofResource()`) называет и сам ресурс: его id из этого же пути берёт парсер (`update(document, route)`, `delete(route)`), так что id операции и id адреса разойтись не могут; планировщик берёт из пути только предков. `FOR KEY SHARE` требует у роли права `UPDATE` на таблицу родителя: сущность таблицы, на которую его нет, объявляет над классом `#[Entity(lock: RowLock::None)]` — её строка проверяется обычным `SELECT`, без блокировки; сущность без атрибута блокируется (`RowLock::KeyShare`). Флаг `lock: false` сборщика выключает блокировку везде (SQLite). Транзакцию и её уровень изоляции задаёт вызывающий; блокировку строки уровень изоляции не заменяет. Своя связь `certificate` у `DomainResource` не нужна (она попала бы в `fields` по умолчанию и изменила бы документ SELECT).
 
 Дерево исполнителей `PATCH` из примера выше:
 
@@ -1018,7 +1018,7 @@ WriteJoinWriter domains [id, certificate_id]
    └─ remove: DeleteEntityWriter domains
 ```
 
-**Чужие источники.** Если ресурс лежит не в таблице, а в чужом источнике (`Model\ForeignDataSource`), место ресурса в дереве то же, а узлы ветвей другие: `InsertForeignDataNode`, `UpdateForeignDataNode`, `KeepForeignDataNode`, `DeleteForeignDataNode` → исполнители `…ForeignDataWriter`, которые вызывают методы источника. Вид источника выбирает `WritePlanner`; аргументы маршрута передаются источнику через `WriterBuilder::getRoot(plan, data, arguments)`. Таблица соответствия и ограничения — в разделе [Сущность](#сущность).
+**Чужие источники.** Если ресурс лежит не в таблице, а в чужом источнике (`Model\ForeignDataSource`), место ресурса в дереве то же, а узлы ветвей другие: `InsertForeignDataNode`, `UpdateForeignDataNode`, `KeepForeignDataNode`, `DeleteForeignDataNode` → исполнители `…ForeignDataWriter`, которые вызывают методы источника. Вид источника выбирает `WritePlanner`; аргументы маршрута передаются источнику через `WriterBuilder::getRoot(plan, statements, arguments)`. Таблица соответствия и ограничения — в разделе [Сущность](#сущность).
 
 **Постоянная колонка.** У сущности с колонкой `FIXED` исполнители сами добавляют её значение в `INSERT` (колонку с условием `IS_NULL`/`IS_NOT_NULL` — нет, её заполняет база) и условие в `WHERE` изменения, удаления, поиска и полной замены детей: строка другого вида из той же таблицы не затрагивается.
 
@@ -1057,7 +1057,7 @@ PHP-класс, унаследованный от `Model\DatabaseEntitySource`, 
 | `remove` | `DeleteEntityNode` | `DeleteForeignDataNode` | `DeleteForeignDataWriter`: `delete()` |
 
 - Ошибки описания — `LogicException` при планировании: источник не реализует интерфейс операции; полная замена детей связи, если дети в чужом источнике; вложенный маршрут с чужим источником на любой стороне.
-- Аргументы маршрута уходят в источник как есть: `WriterBuilder::getRoot(plan, data, arguments)`. Родителя из маршрута для чужого источника движок не проверяет.
+- Аргументы маршрута уходят в источник как есть: `WriterBuilder::getRoot(plan, statements, arguments)`. Родителя из маршрута для чужого источника движок не проверяет.
 - Транзакции у чужого источника нет: откат базы его запись не вернёт. Потомков при удалении источник удаляет сам.
 
 Пример: `example/source-document.php` (источники в памяти). Если данные лежат в той же базе и отличаются только постоянным значением колонки, чужой источник не нужен: это постоянная колонка сущности (`FIXED`, см. [Сущность](#сущность)) — так устроен `example/user-profile.php`.
@@ -1550,12 +1550,12 @@ select … from tag_notes where asset_tag_id in (select id from p1)
 
 ```php
 // PATCH /certificates/1/domains/2
-$operation = $parser->update(document: $document, route: $route);
-$plan = new WritePlanner()->plan(resource: DomainResource::class, roots: [$operation], route: $route);
-$writer = $writer_builder->getRoot(plan: $plan, data: [$operation]);
+$statement = new UpdateDocumentParser()->parse(document: $document, route: $route);
+$plan = new WritePlanner()->plan(resource: DomainResource::class, statements: [$statement], route: $route);
+$writer = $writer_builder->getRoot(plan: $plan, statements: [$statement]);
 ```
 
-- **Парсер берёт ресурс и id из последнего звена пути.** Отдельных `resource` и `id` у `update()` и `delete()` нет, поэтому id операции и id адреса разойтись не могут. `data.type` и `data.id` документа обязаны совпасть с адресом (409). `insert()` пути не получает: id у него нет.
+- **Парсер берёт ресурс и id из последнего звена пути.** Отдельных `resource` и `id` у парсеров нет, поэтому id операции и id адреса разойтись не могут. `data.type` и `data.id` документа обязаны совпасть с адресом (409). `InsertDocumentParser` получает путь к коллекции (`RoutePath::ofCollection()`): id у последнего звена нет.
 - **Планировщик берёт из пути только предков.** Родитель даёт корню колонку связи: при вставке она пишется в строку, при изменении и удалении попадает в `WHERE` — ресурс чужого родителя по этому адресу не находится (404 ресурса).
 - **Родитель проверяется до первой записи**, одним запросом на весь путь (`EntityRouteParentWriter`, `FOR KEY SHARE` на строке родителя): предок родителя — вложенным условием `… AND sensor_id IN (SELECT id FROM sensors WHERE id = :id_1)`. Нет — 404 с именем родителя. Здесь запись отличается от чтения, где проверка выполняется только при пустом результате: вставке нужна заблокированная строка родителя. Подробнее — [Запись](#запись-insert-update-delete).
 
@@ -1590,7 +1590,7 @@ $writer = $writer_builder->getRoot(plan: $plan, data: [$operation]);
 - **Обратная сторона связи.** `certificate.domains` и `domain.certificate` — стороны одного внешнего ключа; выводить одну из другой или из `FOREIGN` сущностей?
 - **Тип и `nullable` атрибута из сущности.** Атрибут повторяет `type` и `nullable` колонки; выводить или проверять совпадение в `validate()`?
 - **Запись: порядок соседних связей.** Сейчас — порядок объявления в `getRelationships()`. Ссылка `certificate_delivery_meta` → `certificate_details` в сущностях не описана (колонка-первичный ключ не несёт `references`), поэтому не проверяется: разрешить `references` у `PRIMARY` и сортировать соседей топологически? Та же ссылка делает `delivery` без `detail` невставляемым, а отказывает только база.
-- **Запись: ответ и точка входа.** Формат ответа решён (`201` + `Location` + `{data: {type, id}}` у `POST`, `204` у `PATCH` и `DELETE`, без перечитывания), но контроллера и транзакции нет.
+- **Запись: ответ и точка входа.** Формат ответа решён (`201` + `Location` + `{statements: {type, id}}` у `POST`, `204` у `PATCH` и `DELETE`, без перечитывания), но контроллера и транзакции нет.
 - **Запись: подготовленные запросы.** `InsertEntityWriter` и `StatementRunner` (изменение, удаление, проверки) готовят запрос на каждую строку: набор колонок зависит от строки, а `DEFAULT` нельзя передать параметром. Кеш по набору колонок; многострочный `INSERT` с `DEFAULT` в `VALUES` на PostgreSQL; один запрос на всех детей связи вместо запроса на ребёнка.
 - **Запись: многие-ко-многим.** Не поддерживается: связь через таблицу связки убрана до необходимости.
 - **Запись: ресурс с двумя родителями.** Ссылка по `lid` на ресурс из другой ветки дерева запрещена (400).
@@ -1645,15 +1645,15 @@ try {
 ```php
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
-use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
+use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 
 $pdo->beginTransaction();
 try {
     $route = RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateResource::class, id: $id)]);
-    $root = new WriteDocumentParser()->update(document: $body, route: $route);   // 1
-    $plan = new WritePlanner()->plan(resource: CertificateResource::class, roots: [$root]);                      // 2
-    $writer = new WriterBuilder(pdo: $pdo, lock: true, container: $container)->getRoot(plan: $plan, data: [$root]); // 3
+    $statement = new UpdateDocumentParser()->parse(document: $body, route: $route);   // 1
+    $plan = new WritePlanner()->plan(resource: CertificateResource::class, statements: [$statement]);                      // 2
+    $writer = new WriterBuilder(pdo: $pdo, lock: true, container: $container)->getRoot(plan: $plan, statements: [$statement]); // 3
     $writer->execute();                                                                                          // 4
     $pdo->commit();                                    // 204 No Content
 } catch (JsonApiExceptionInterface $e) {
