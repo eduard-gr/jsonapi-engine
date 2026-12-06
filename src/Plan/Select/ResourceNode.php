@@ -32,7 +32,7 @@ use Ggs\JsonApiEngine\AbstractResource;
  *    SelectPlanPrinter для подписи;
  *  - sort — EntityScanNodeDraft::getSort() (свободен ли порядок потока для HashToMergeRule).
  *
- * @psalm-import-type TreeFilter from QueryParser
+ * @psalm-import-type TreeComparisonFilter from QueryParser
  * @psalm-import-type TreeSort from QueryParser
  */
 final class ResourceNode
@@ -44,8 +44,10 @@ final class ResourceNode
      * @param class-string<AbstractResource> $resource класс ресурса; его модель данных (getModel()) даёт FROM этого
      *                                         ресурса — одну таблицу или соединение таблиц
      * @param list<string>           $fields   атрибуты ресурса, запрошенные клиентом (fields дерева запроса)
-     * @param list<TreeFilter>       $filters  фильтры ресурса из дерева запроса в том виде, в каком их дал
-     *                                         парсер; при построении SQL идут в WHERE
+     * @param list<TreeComparisonFilter> $filters фильтры-сравнения ресурса (`QueryParser::FILTER_COMPARISON`) из дерева
+     *                                         запроса в том виде, в каком их дал парсер; при построении SQL идут в
+     *                                         WHERE. Фильтры наличия связи сюда не попадают: по ним
+     *                                         `SelectPlanner::fromTree()` выбирает класс соединения
      * @param list<TreeSort>         $sort     клиентская сортировка ресурса. Если не пустая и ресурс — владелец
      *                                         строки, порядок потока занят клиентом, и HashToMergeRule
      *                                         не может упорядочить его по ключу связи

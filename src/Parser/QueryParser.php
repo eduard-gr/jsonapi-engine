@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Parser;
 
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
+use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToMany;
@@ -27,6 +28,12 @@ use Ggs\JsonApiEngine\AbstractResource;
  *  - `filter` — атрибуты, у которых ресурс объявил `filter`, и только эти операторы; значение оператора `in` —
  *    непустой список через запятую (`filter[id][in]=12,15,48`), каждое значение приводится по типу атрибута;
  *    значение оператора `null` (`Operator::IsNull`) — `true`/`false` при любом типе атрибута, в дереве оно bool;
+ *  - `filter[<связь>][exists]=true` — фильтр по наличию связи: в список попадают только ресурсы, у которых связь
+ *    не пуста (`GET /employees?include=driver&filter[driver][exists]=true` — сотрудники-водители). Объявлять его
+ *    в ресурсе не нужно — наличие связи клиент и так видит через `include`. Ограничения (всё остальное — 400):
+ *    связь — «один к одному» двух сущностей (не чужой источник) и названа в `include`; значение — только `true`
+ *    (отрицания нет); весь путь до связи — тоже связи «один к одному»: `filter[vehicle.registration][exists]=true`
+ *    значит «объекты, у чьей машины есть регистрация», и объекты без машины в список не попадают;
  *  - `sort` — атрибуты, у которых ресурс объявил `sort`.
  * Схемы endpoint'а, которая сужала бы это, пока нет (решение пользователя: сначала всё на ресурсах, ограничения —
  * потом).
@@ -39,7 +46,15 @@ use Ggs\JsonApiEngine\AbstractResource;
  * Парсер работает только с ресурсами: условия и сортировка — по атрибутам ресурса, колонок в дереве нет. Атрибут
  * в колонки модели (сущностей) переводит планировщик.
  *
- * @psalm-type TreeFilter = array{attribute: string, operator: string, value: mixed}
+ * Запись фильтра в дереве несёт свой вид в ключе `type` (решение пользователя, 2026-12-06: разные виды потом станут
+ * разными классами и разбираются по-разному):
+ *  - `FILTER_COMPARISON` — сравнение атрибута со значением: `attribute`, `operator` (значение `Operator`), `value`;
+ *  - `FILTER_EXISTS` — наличие связи: `relationship` (имя связи ресурса узла), `value` — всегда `true` (ключ
+ *    оставлен на будущее отрицание). Запись лежит в узле ресурса-владельца связи, а не подключённого ресурса.
+ *
+ * @psalm-type TreeComparisonFilter = array{type: 'comparison', attribute: string, operator: string, value: mixed}
+ * @psalm-type TreeExistsFilter = array{type: 'exists', relationship: string, value: true}
+ * @psalm-type TreeFilter = TreeComparisonFilter|TreeExistsFilter
  * @psalm-type TreeSort = array{attribute: string, descending: bool, position: int}
  * @psalm-type TreeResource = array{
  *     resource: class-string<AbstractResource>,
@@ -56,6 +71,12 @@ final class QueryParser
     public const string ONE_TO_ONE = 'one-to-one';
     public const string MANY_TO_ONE = 'many-to-one';
     public const string ONE_TO_MANY = 'one-to-many';
+
+    /** вид записи фильтра в дереве (`type`): сравнение атрибута со значением */
+    public const string FILTER_COMPARISON = 'comparison';
+
+    /** вид записи фильтра в дереве (`type`): наличие связи; он же — слово в запросе (`filter[driver][exists]`) */
+    public const string FILTER_EXISTS = 'exists';
 
     /**
      * @param class-string<AbstractResource> $resource корневой ресурс endpoint'а
@@ -178,7 +199,8 @@ final class QueryParser
 
     /**
      * `filter[<фильтр>]` — фильтр корня, `filter[<путь>.<фильтр>]` — фильтр подключённого ресурса.
-     * Разрешены атрибуты, у которых ресурс объявил `filter`, и только объявленные операторы.
+     * Разрешены атрибуты, у которых ресурс объявил `filter`, и только объявленные операторы. Имя связи вместо
+     * атрибута — фильтр по наличию связи (`applyExistsFilter()`).
      *
      * @param TreeResource                          $tree
      * @param array<string, class-string<AbstractResource>> $resources путь узла → его ресурс
@@ -193,6 +215,10 @@ final class QueryParser
 
             $resource = $resources[$path]
                 ?? throw new InvalidQueryException("Resource {$path} is not included", $parameter);
+            if (!$resource::hasAttribute($name) && $resource::getRelationship($name) !== null) {
+                $this->applyExistsFilter($tree, $resources, $key, $conditions);
+                continue;
+            }
             $operators = $resource::hasAttribute($name) ? $resource::getFilterOperators($name) : [];
             if ($operators === []) {
                 throw new InvalidQueryException("Unknown filter {$name}", $parameter);
@@ -208,6 +234,7 @@ final class QueryParser
                     throw new InvalidQueryException("Operator {$operator} is not allowed for filter {$name}", $parameter);
                 }
                 $node['filters'][] = [
+                    'type' => self::FILTER_COMPARISON,
                     'attribute' => $name,
                     'operator' => $operator,
                     'value' => $this->operand($operator, $operand, $type, "{$parameter}[{$operator}]"),
@@ -215,6 +242,54 @@ final class QueryParser
             }
             unset($node);
         }
+    }
+
+    /**
+     * `filter[<путь>.<связь>][exists]=true` — фильтр по наличию связи: запись `FILTER_EXISTS` в узле ресурса-владельца.
+     * Проверяется всё, что планировщик не умеет: оператор только `exists`, значение только `true`, связь подключена,
+     * она и весь путь до неё — «один к одному», обе стороны связи — сущности.
+     *
+     * @param TreeResource                                  $tree
+     * @param array<string, class-string<AbstractResource>> $resources  путь узла → его ресурс
+     * @param string                                        $key        имя фильтра: `driver`, `vehicle.registration`
+     * @param array<array-key, mixed>                       $conditions оператор → значение
+     */
+    private function applyExistsFilter(array &$tree, array $resources, string $key, array $conditions): void
+    {
+        $parameter = "filter[{$key}]";
+        [$path, $name] = self::split($key);
+        foreach ($conditions as $operator => $operand) {
+            $operator = (string) $operator;
+            if ($operator !== self::FILTER_EXISTS) {
+                throw new InvalidQueryException("Operator {$operator} is not allowed for relationship {$name}", $parameter);
+            }
+            if ($this->value($operand, AbstractResource::BOOL, "{$parameter}[{$operator}]") !== true) {
+                throw new InvalidQueryException("{$parameter}[{$operator}] expects true", "{$parameter}[{$operator}]");
+            }
+        }
+        if (!isset($resources[$key])) {
+            throw new InvalidQueryException("Relationship {$key} is not included", $parameter);
+        }
+
+        // Весь путь от корня до связи включительно — связи 1-1 в одной строке запроса: только так «связь есть»
+        // становится соединением JOIN и отбирает ресурсы корня
+        $node = $tree;
+        $current = '';
+        foreach (explode('.', $key) as $step) {
+            $current = $current === '' ? $step : "{$current}.{$step}";
+            $include = $node['includes'][$step];
+            if ($include['type'] !== self::ONE_TO_ONE) {
+                throw new InvalidQueryException("Relationship {$current} is not one-to-one: filter {$key} is not supported", $parameter);
+            }
+            if (ModelTree::of($node['resource'])->isForeignData() || ModelTree::of($include['resource']['resource'])->isForeignData()) {
+                throw new InvalidQueryException("Relationship {$current} can not be filtered", $parameter);
+            }
+            $node = $include['resource'];
+        }
+
+        $owner = &self::at($tree, $path);
+        $owner['filters'][] = ['type' => self::FILTER_EXISTS, 'relationship' => $name, 'value' => true];
+        unset($owner);
     }
 
     /**

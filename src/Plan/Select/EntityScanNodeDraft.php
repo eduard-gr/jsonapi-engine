@@ -47,7 +47,7 @@ use sad_spirit\pg_builder\Select;
  *
  * Только у владельца хранится порядок потока (order). Запрос владелец собирает сам из своего поддерева
  * (withSelect()): FROM — свёртка узлов под ним (ResourceNode → модель ресурса, EntitySharedJoinNode → LEFT JOIN
- * по relation, ветка внутри строки → её outer), список колонок — нужные колонки каждого ресурса строки; условия
+ * по relation (EntitySharedInnerJoinNode → JOIN), ветка внутри строки → её outer), список колонок — нужные колонки каждого ресурса строки; условия
  * родительских запросов — цепочкой предков (WITH p1, p2, … и IN, см. withSelect()). Собранный запрос с картой
  * колонок строки и параметрами живёт уже не здесь, а в EntityScanNode: withSelect() возвращает его, и BuildSqlPass
  * (шаг sql) ставит его вместо этого узла. В плане после шага sql EntityScanNodeDraft не остаётся.
@@ -648,7 +648,8 @@ final class EntityScanNodeDraft
         [$right, $child, $child_alias] = $this->getFrom(node: $node->inner, needed: $needed, index: $index);
         [$parent_column, $child_column] = $node->relation;
 
-        $join = new JoinExpression($left, $right, JoinType::LEFT);
+        // Обязательная связь (фильтр наличия) — JOIN: строка без 1-1 ресурса в результат не попадает
+        $join = new JoinExpression($left, $right, $node instanceof EntitySharedInnerJoinNode ? JoinType::INNER : JoinType::LEFT);
         // В ON — только условие связи; фильтры клиента идут в WHERE
         $join->on = new OperatorExpression(
             '=',

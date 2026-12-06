@@ -152,11 +152,11 @@ final class SelectPlanner
      * Условие «первичный ключ равен id из адреса» в виде фильтра дерева запроса.
      *
      * @param class-string<AbstractResource> $resource
-     * @return array{attribute: string, operator: string, value: int}
+     * @return array{type: 'comparison', attribute: string, operator: string, value: int}
      */
     private static function getIdentityFilter(string $resource, int $id): array
     {
-        return ['attribute' => $resource::getPrimaryAttribute(), 'operator' => Operator::Eq->value, 'value' => $id];
+        return ['type' => QueryParser::FILTER_COMPARISON, 'attribute' => $resource::getPrimaryAttribute(), 'operator' => Operator::Eq->value, 'value' => $id];
     }
 
     /**
@@ -218,7 +218,8 @@ final class SelectPlanner
      * дальше все шаги работают только с узлами.
      *
      * Ресурс становится ResourceNode с полями, фильтрами и сортировкой из дерева. Каждый include становится
-     * соединением класса по виду связи: ONE_TO_ONE — EntitySharedJoinNode, MANY_TO_ONE — PreloadNode,
+     * соединением класса по виду связи: ONE_TO_ONE — EntitySharedJoinNode (EntitySharedInnerJoinNode, если связь
+     * названа фильтром наличия `QueryParser::FILTER_EXISTS` — см. ниже), MANY_TO_ONE — PreloadNode,
      * ONE_TO_MANY — HashNestJoinNode. Include навешиваются в порядке объявления: каждый следующий
      * становится новым корнем, а всё построенное до него — его outer. inner — связанный ресурс,
      * построенный этим же методом рекурсивно.
@@ -239,10 +240,34 @@ final class SelectPlanner
 
         // Лист: сам ресурс. Данные из дерева переходят как есть — без нормализации и без ключей связей,
         // их добавит SQL-шаг (см. описание ResourceNode)
+        // Фильтры узла по виду записи (`type`): сравнения — условия WHERE ресурса, наличие связи — выбор соединения
+        $comparisons = [];
+        $required = [];
+        foreach ($input['filters'] as $filter) {
+            $type = $filter['type'] ?? throw new \LogicException(message: "Query tree filter of {$input['resource']} is missing keys: type");
+            if ($type === QueryParser::FILTER_COMPARISON) {
+                $comparisons[] = $filter;
+                continue;
+            }
+            if ($type !== QueryParser::FILTER_EXISTS) {
+                throw new \LogicException(message: "Unknown filter type '{$type}' of {$input['resource']}");
+            }
+            $this->requireKeys(node: $filter, keys: ['relationship', 'value'], where: "exists filter of {$input['resource']}");
+            if ($filter['value'] !== true) {
+                throw new \LogicException(message: "Exists filter '{$filter['relationship']}' of {$input['resource']}: only true is supported");
+            }
+            if (($input['includes'][$filter['relationship']]['type'] ?? null) !== QueryParser::ONE_TO_ONE) {
+                throw new \LogicException(
+                    message: "Exists filter '{$filter['relationship']}' of {$input['resource']} needs an included one-to-one relationship",
+                );
+            }
+            $required[$filter['relationship']] = true;
+        }
+
         $node = new ResourceNode(
             resource: $input['resource'],
             fields: $input['fields'],
-            filters: $input['filters'],
+            filters: $comparisons,
             sort: $input['sort'],
         );
 
@@ -255,8 +280,12 @@ final class SelectPlanner
 
             // Класс соединения по виду связи. HashJoinNode и MergeNestJoinNode здесь не создаются:
             // их выбирают EntityScanNodeDraftPass и HashToMergeRule по месту узла в дереве
+            // Связь 1-1 обязательна, если её назвал фильтр наличия — у этого ресурса или ниже по пути 1-1: «у машины
+            // есть регистрация» отбирает объекты, значит и сама машина обязана быть
             $class = match ($include['type']) {
-                QueryParser::ONE_TO_ONE => EntitySharedJoinNode::class,
+                QueryParser::ONE_TO_ONE => isset($required[$name]) || self::isRequired(input: $include['resource'])
+                    ? EntitySharedInnerJoinNode::class
+                    : EntitySharedJoinNode::class,
                 QueryParser::MANY_TO_ONE => PreloadNode::class,
                 QueryParser::ONE_TO_MANY => HashNestJoinNode::class,
                 default => throw new \LogicException(
@@ -276,6 +305,28 @@ final class SelectPlanner
 
         // Корень поддерева ресурса: соединение последнего include или сам ResourceNode, если include нет
         return $node;
+    }
+
+    /**
+     * Есть ли в узле ресурса или ниже него по связям 1-1 фильтр наличия связи: тогда соединение, которым этот
+     * ресурс подключён, тоже обязано быть `JOIN` — иначе строка родителя без него осталась бы в списке.
+     *
+     * @param array $input узел дерева запроса
+     */
+    private static function isRequired(array $input): bool
+    {
+        foreach ($input['filters'] ?? [] as $filter) {
+            if (($filter['type'] ?? null) === QueryParser::FILTER_EXISTS) {
+                return true;
+            }
+        }
+        foreach ($input['includes'] ?? [] as $include) {
+            if (($include['type'] ?? null) === QueryParser::ONE_TO_ONE && self::isRequired(input: $include['resource'] ?? [])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

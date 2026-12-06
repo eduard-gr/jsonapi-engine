@@ -39,7 +39,7 @@ final class QueryParserTest extends TestCase
             ),
         );
         self::assertSame(
-            [['attribute' => 'key_algorithm', 'operator' => 'in', 'value' => ['RSA', 'EC']]],
+            [['type' => 'comparison', 'attribute' => 'key_algorithm', 'operator' => 'in', 'value' => ['RSA', 'EC']]],
             $tree['filters'],
         );
     }
@@ -64,7 +64,7 @@ final class QueryParserTest extends TestCase
             ),
         );
 
-        self::assertSame([['attribute' => 'key_algorithm', 'operator' => 'eq', 'value' => 'RSA']], $tree['filters']);
+        self::assertSame([['type' => 'comparison', 'attribute' => 'key_algorithm', 'operator' => 'eq', 'value' => 'RSA']], $tree['filters']);
     }
 
     public function testOptionalAttributeIsNotInDefaultFields(): void

@@ -14,7 +14,8 @@ use Ggs\JsonApiEngine\Model\ModelTree;
  * соединение между потоками. Сторона — ресурс, чей поток выходит из поддерева: спуск по outer до `ResourceNode`.
  *
  * Запускается первым (шаг `separate`), до подъёма веток: дальше `HashOneJoinNode` — обычная ветка, её выносит над
- * строкой `LiftBranchFromOuterRule`. Ветка, оставшаяся внутри строки (связь 1-1 ресурса сущности с чужим
+ * строкой `LiftBranchFromOuterRule`. Обязательная связь (`EntitySharedInnerJoinNode`) так выйти не может —
+ * `LogicException`. Ветка, оставшаяся внутри строки (связь 1-1 ресурса сущности с чужим
  * источником), не поддержана — `EntityScanNodeDraftPass` бросает `LogicException`.
  */
 final class SeparateForeignDataRule extends Rule
@@ -27,6 +28,11 @@ final class SeparateForeignDataRule extends Rule
         }
         if (!self::isForeignData(node: $node->outer) && !self::isForeignData(node: $node->inner)) {
             return null;
+        }
+
+        // Обязательная связь (фильтр наличия) — это JOIN в SQL; у соединения между потоками такого вида нет
+        if ($node instanceof EntitySharedInnerJoinNode) {
+            throw new \LogicException(message: "Relationship {$node->name} touches a foreign data source: it can not be required");
         }
 
         return new HashOneJoinNode(

@@ -181,7 +181,7 @@ final class AncestorChainTest extends TestCase
             outer: new ResourceNode(
                 resource: CertificateResource::class,
                 fields: ['code'],
-                filters: [['attribute' => 'status', 'operator' => 'eq', 'value' => 'ACTIVE']],
+                filters: [['type' => 'comparison', 'attribute' => 'status', 'operator' => 'eq', 'value' => 'ACTIVE']],
             ),
             inner: new HashJoinNode(
                 name: 'domains',

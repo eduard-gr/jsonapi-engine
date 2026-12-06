@@ -101,8 +101,8 @@ final class SelectWhereTest extends TestCase
         $owner = (new EntityScanNodeDraft(input: new ResourceNode(
             resource: KeyedCertificateResource::class,
             fields: ['status'],
-            filters: [['attribute' => 'key_algorithm', 'operator' => 'eq', 'value' => 'RSA']],
-            sort: [['attribute' => 'key_size', 'descending' => true, 'position' => 0]],
+            filters: [['type' => 'comparison', 'attribute' => 'key_algorithm', 'operator' => 'eq', 'value' => 'RSA']],
+            sort: [['type' => 'comparison', 'attribute' => 'key_size', 'descending' => true, 'position' => 0]],
         )))->withSelect();
         $sql = self::getSql(owner: $owner);
 
@@ -120,7 +120,7 @@ final class SelectWhereTest extends TestCase
         $owner = new EntityScanNodeDraft(input: new ResourceNode(
             resource: ProviderResource::class,
             fields: ['website'],
-            filters: [['attribute' => 'website', 'operator' => 'ne', 'value' => 'https://giftcard-pro.example.com']],
+            filters: [['type' => 'comparison', 'attribute' => 'website', 'operator' => 'ne', 'value' => 'https://giftcard-pro.example.com']],
         ))->withSelect();
 
         self::assertStringEndsWith(' where t0.website is distinct from :t0_website_0 order by t0.id', self::getSql(owner: $owner));
@@ -141,8 +141,8 @@ final class SelectWhereTest extends TestCase
         $owner = new EntityScanNodeDraft(input: new ResourceNode(
             resource: KeyedCertificateResource::class,
             filters: [
-                ['attribute' => 'key_algorithm', 'operator' => 'in', 'value' => ['RSA', 'EC']],
-                ['attribute' => 'key_algorithm', 'operator' => 'eq', 'value' => 'RSA'],
+                ['type' => 'comparison', 'attribute' => 'key_algorithm', 'operator' => 'in', 'value' => ['RSA', 'EC']],
+                ['type' => 'comparison', 'attribute' => 'key_algorithm', 'operator' => 'eq', 'value' => 'RSA'],
             ],
         ))->withSelect();
 
@@ -162,7 +162,7 @@ final class SelectWhereTest extends TestCase
         // Фильтр по id у ресурса примера не объявлен: узел собран руками, планировщик объявление не проверяет
         $owner = new EntityScanNodeDraft(input: new ResourceNode(
             resource: CertificateResource::class,
-            filters: [['attribute' => 'id', 'operator' => 'in', 'value' => [3, 1, 2]]],
+            filters: [['type' => 'comparison', 'attribute' => 'id', 'operator' => 'in', 'value' => [3, 1, 2]]],
         ))->withSelect();
 
         // Порядок ответа — по первичному ключу, а не по списку
@@ -173,7 +173,7 @@ final class SelectWhereTest extends TestCase
     {
         $node = new EntityScanNodeDraft(input: new ResourceNode(
             resource: KeyedCertificateResource::class,
-            filters: [['attribute' => 'key_algorithm', 'operator' => 'in', 'value' => []]],
+            filters: [['type' => 'comparison', 'attribute' => 'key_algorithm', 'operator' => 'in', 'value' => []]],
         ));
 
         $this->expectException(\LogicException::class);
