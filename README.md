@@ -1050,7 +1050,7 @@ EntityThrowIfNotRelatedNode account.employee_id = employee.id     проверк
 - уровень ресурсов (`PushExecutorInterface`, `push(WriteOperation $operation, array $link): array`): `WriteJoinWriter` выполняет владельца (`parent`) и отправляет его детей в `child` с колонкой связи из ключей владельца; `EntityReplaceWriter` удаляет неназванных детей (`DELETE … WHERE <колонка связи> = :parent AND <pk> NOT IN (…)`); `WriteOperationWriter` выбирает ветвь по классу операции, пустые ключи у изменения, проверки и удаления — `WriteNotFoundException` (404, ресурс в `meta`: `{type, id}`);
 - запись методом ресурса — `ManualInsertResourceWriter`, `ManualUpdateResourceWriter`, `ManualDeleteResourceWriter` (ресурс с `Resource\InsertInterface`, `UpdateInterface`, `DeleteInterface`): лист в ветви `add`, `update` или `remove`, операция и колонки связи уходят в `insert()`, `update()` или `delete()` ресурса, обратно — ключи (пусто у изменения и удаления — 404); строки и поддерева таблиц нет;
 - граница — `InsertResourceWriter`, `UpdateResourceWriter`, `KeepEntityWriter`, `DeleteEntityWriter`: операция → строка «колонка модели → значение» (атрибуты, внешние ключи) → поддерево таблиц; поиск без изменения (`KeepOperation`) — один `SELECT` главной таблицы по первичному ключу и колонкам связи, без поддерева таблиц; удаление — одна строка главной таблицы, зависимое удаляет база (`ON DELETE CASCADE`);
-- уровень таблиц (`EntityWriterInterface`): `InsertEntityJoinWriter`, `InsertOptionalEntityWriter`, `InsertEntityWriter` (`INSERT … RETURNING`); `UpdateEntityJoinWriter`, `UpdateOptionalEntityWriter`, `UpdateEntityWriter` (`UPDATE … WHERE <ключ> = :key AND <колонка связи с родителем> AND (<колонка> IS DISTINCT FROM …) RETURNING`; без результата — `SELECT`, чтобы отличить «нечего менять» от «строки нет»). SQL через pg_builder, запрос — в `error_log()`.
+- уровень таблиц (`EntityWriterInterface`): `InsertEntityJoinWriter`, `InsertOptionalEntityWriter`, `InsertEntityWriter` (`INSERT … RETURNING`); `UpdateEntityJoinWriter`, `UpdateOptionalEntityWriter`, `UpdateEntityWriter` (`UPDATE … WHERE <ключ> = :key AND <колонка связи с родителем> AND (<колонка> IS DISTINCT FROM …) RETURNING`; без результата — `SELECT`, чтобы отличить «нечего менять» от «строки нет»). SQL через pg_builder.
 
 Ключи возвращаются из `push()` наверх, общего контекста нет. У изменения и удаления ребёнка колонка связи с родителем стоит в `WHERE`: чужой ребёнок не найдётся — 404. `WriteRootWriter` отправляет в дерево каждый корень и возвращает их ключи; транзакцию открывает вызывающий.
 
@@ -1736,7 +1736,7 @@ try {
 }
 ```
 
-Отладка записи: `$writer->explain()` — дерево исполнителей; каждый выполненный запрос с результатом (или кодом ошибки базы) пишется в `error_log()`; значения параметров `StatementRunner` в лог не пишет (данные клиента), `InsertEntityWriter` пока пишет. `php example/patch-document.php` печатает дерево операций, план и дерево исполнителей текстом.
+Отладка записи: `$writer->explain()` — дерево исполнителей. Запросы записи библиотека в журнал не пишет (`error_log()` в коде библиотеки нет — он остался только в примерах и прототипах); чтобы увидеть SQL, запросы журналирует сама база или обёртка над `PDO` на стороне приложения. `php example/patch-document.php` печатает дерево операций, план и дерево исполнителей текстом.
 
 ## Разработка
 

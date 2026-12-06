@@ -130,7 +130,6 @@ final class EntityConditionTest extends TestCase
                 'included' => [['type' => 'map', 'lid' => 'm1', 'attributes' => ['data' => 'map-2']]],
             ],
         )];
-        $this->expectErrorLog();
         $this->execute(resource: ProfileResource::class, statements: $statements);
 
         // Вид компонента не прислал клиент и не писал движок — это значение по умолчанию в базе; удаление «прежней карты» не тронуло трекинг
@@ -143,7 +142,6 @@ final class EntityConditionTest extends TestCase
 
     public function testUpdateAndDeleteTouchOnlyRowsOfTheirKind(): void
     {
-        $this->expectErrorLog();
         $this->execute(resource: MapResource::class, statements: [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '1')]),
             document: ['data' => ['type' => 'map', 'id' => '1', 'attributes' => ['data' => 'changed']]],
@@ -169,7 +167,6 @@ final class EntityConditionTest extends TestCase
         )];
 
         try {
-            $this->expectErrorLog();
             $this->execute(resource: MapResource::class, statements: $statements);
             self::fail('a row of another kind must not be found');
         } catch (WriteNotFoundException) {

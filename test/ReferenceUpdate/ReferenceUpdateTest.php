@@ -123,7 +123,6 @@ final class ReferenceUpdateTest extends TestCase
 
     public function testOwnEmployeeIsUpdatedWithItsAccount(): void
     {
-        $this->expectErrorLog();
         $keys = $this->execute(
             resource: PortalAccountResource::class,
             statement: self::getStatement(resource: PortalAccountResource::class, employee: 'portal-employee', employee_id: '1'),
@@ -228,7 +227,6 @@ final class ReferenceUpdateTest extends TestCase
         self::assertSame(3, $statement->references->getId('employee'));
         self::assertSame([], $statement->relationships);
 
-        $this->expectErrorLog();
         $this->execute(
             resource: PortalAccountResource::class,
             statement: $statement,

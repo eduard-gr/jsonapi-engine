@@ -84,9 +84,6 @@ final class OptionalParentTest extends TestCase
      */
     private function insert(array $document): array
     {
-        // InsertEntityWriter пишет каждый INSERT в error_log(): PHPUnit перехватывает его и не печатает
-        $this->expectErrorLog();
-
         $statements = new InsertDocumentParser()->parse(document: $document, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: VoucherWithVendorResource::class)]));
         $plan = new WritePlanner()->plan(resource: VoucherWithVendorResource::class, statements: $statements);
 

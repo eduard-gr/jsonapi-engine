@@ -46,8 +46,6 @@ final class WriteExecutionTest extends TestCase
     {
         $this->pdo = getPDO();
         $this->pdo->beginTransaction();
-        // Исполнители пишут каждый запрос в error_log(): PHPUnit перехватывает его и не печатает
-        $this->expectErrorLog();
     }
 
     #[\Override]
@@ -444,8 +442,6 @@ final class WriteExecutionTest extends TestCase
         } catch (\PDOException $exception) {
             self::assertNull(WriteConstraintException::of(exception: $exception, is_delete: false));
         }
-        // сам тест запросов движка не выполняет, а `setUp()` ждёт запись в error_log()
-        error_log('no engine statements in this test');
     }
 
     /**

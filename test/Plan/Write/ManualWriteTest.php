@@ -107,8 +107,6 @@ final class ManualWriteTest extends TestCase
 
     public function testChildrenUnderEntityParentGetTheLink(): void
     {
-        // Родителя (сертификат 1) ищет движок и пишет запрос в error_log(): PHPUnit перехватывает его и не печатает
-        $this->expectErrorLog();
         $note = new SelfWritingNoteResource();
         $statements = [self::getParentUpdate(notes: [
             ['type' => 'note', 'id' => '1', 'meta' => ['op' => 'update']],
@@ -140,8 +138,6 @@ final class ManualWriteTest extends TestCase
 
     public function testChildOfAnotherParentIsNotFound(): void
     {
-        // Родителя (сертификат 1) ищет движок и пишет запрос в error_log(): PHPUnit перехватывает его и не печатает
-        $this->expectErrorLog();
         // Заметка 2 принадлежит сертификату 2: метод ресурса сам сверяет колонку связи и возвращает пусто
         $statements = [self::getParentUpdate(notes: [
             ['type' => 'note', 'id' => '2', 'meta' => ['op' => 'remove']],
@@ -159,8 +155,6 @@ final class ManualWriteTest extends TestCase
 
     public function testFullReplacementDeletesUnnamedChildrenWithTheMethod(): void
     {
-        // Родителя ищет движок, неназванных детей выбирает запрос: оба пишут в error_log()
-        $this->expectErrorLog();
         $pdo = getPDO();
         // Домены сертификата 1 — 1, 2, 3, …; назван только первый, третий метод считает уже удалённым
         $ids = self::getDomainIds(pdo: $pdo);
@@ -201,7 +195,6 @@ final class ManualWriteTest extends TestCase
 
     public function testReplacementByEmptyDeletesAllChildrenWithTheMethod(): void
     {
-        $this->expectErrorLog();
         $pdo = getPDO();
         $ids = self::getDomainIds(pdo: $pdo);
         $domain = new SelfDeletingDomainResource(
@@ -235,8 +228,6 @@ final class ManualWriteTest extends TestCase
 
     public function testNestedRouteGivesTheLinkToTheMethods(): void
     {
-        // Родителя из маршрута проверяет движок и пишет запрос в error_log()
-        $this->expectErrorLog();
         $domain = new SelfWritingDomainResource();
 
         // POST /certificates/1/domains
@@ -290,7 +281,6 @@ final class ManualWriteTest extends TestCase
 
     public function testMissingRouteParentIsNotFoundBeforeTheMethod(): void
     {
-        $this->expectErrorLog();
         $domain = new SelfWritingDomainResource();
         $statements = [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingDomainResource::class, id: '5')]))];
         $writer = self::getRouteWriter(

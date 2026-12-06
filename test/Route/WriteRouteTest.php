@@ -87,8 +87,6 @@ final class WriteRouteTest extends TestCase
 
     public function testInsertUnderTwoAncestors(): void
     {
-        // Исполнители пишут каждый запрос в error_log(): PHPUnit перехватывает его и не печатает
-        $this->expectErrorLog();
         $writer = $this->getPointsWriter(sensor_id: 5, calibration_id: 50);
 
         $route = $writer->explain()['route'];
@@ -114,7 +112,6 @@ final class WriteRouteTest extends TestCase
     #[DataProvider('getBrokenChains')]
     public function testBrokenChainIsNotFoundBeforeTheFirstWrite(int $sensor_id, int $calibration_id): void
     {
-        $this->expectErrorLog();
         try {
             $this->getPointsWriter(sensor_id: $sensor_id, calibration_id: $calibration_id)->execute();
             self::fail('WriteNotFoundException expected');
@@ -144,7 +141,6 @@ final class WriteRouteTest extends TestCase
 
     public function testOneRouteServesParserAndPlanner(): void
     {
-        $this->expectErrorLog();
         $pdo = getPDO();
         $pdo->beginTransaction();
         try {

@@ -280,8 +280,6 @@ final class ResourceDeserializerTest extends TestCase
             $builder->build(plan: $plan->input)->explain()['update']['deserializer'],
         );
 
-        // Исполнители пишут каждый запрос в error_log(): PHPUnit перехватывает его и не печатает
-        $this->expectErrorLog();
         $pdo->beginTransaction();
         try {
             $builder->getRoot(plan: $plan, statements: [$statement])->execute();

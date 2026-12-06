@@ -112,7 +112,6 @@ final class WriteOnlyAttributeTest extends TestCase
 
     public function testAttributeIsWritten(): void
     {
-        $this->expectErrorLog();
         $update = new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DeviceResource::class, id: '17')]),
             document: ['data' => ['type' => 'device', 'id' => '17', 'attributes' => ['username' => 'fm17-new', 'password' => 'changed']]],

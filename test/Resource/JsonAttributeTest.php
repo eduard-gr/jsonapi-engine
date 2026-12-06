@@ -86,7 +86,6 @@ final class JsonAttributeTest extends TestCase
 
     public function testValueIsEncodedOnWrite(): void
     {
-        $this->expectErrorLog();
         $update = new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ComponentResource::class, id: '70')]),
             document: ['data' => ['type' => 'component', 'id' => '70', 'attributes' => [

@@ -34,7 +34,7 @@ use sad_spirit\pg_builder\Values;
  * неупомянутую база заполнит значением по умолчанию — так же заполняются колонки условия сущности
  * (`DatabaseEntitySource::getCondition()`): вставка условие не применяет. Нет ни одной — `INSERT … DEFAULT VALUES`. Имя колонки в базе —
  * `DatabaseEntitySource::getColumn()`, SQL строит pg_builder, значения — именованные параметры, связанные `bindValue()` с типом по PHP
- * (как в EntityScanReader). Выполненный запрос с параметрами и ключом пишется в `error_log()` (отладка).
+ * (как в EntityScanReader). В журнал запрос не пишется.
  *
  * TODO: `prepare()` на каждый `push()`. Один запрос в конструкторе подготовить нельзя: набор колонок зависит от
  * строки — неприсланная колонка не упоминается, чтобы база поставила `DEFAULT` (`NULL` вместо неё — другое значение,
@@ -45,7 +45,7 @@ use sad_spirit\pg_builder\Values;
  *
  * Ограничения: первичный ключ — одна целочисленная колонка (`RETURNING` читается как int); нарушение ограничения
  * базы — `Executor\Exception\WriteConstraintException` (внешний ключ, цели ссылки нет, — 404; уникальность — 409;
- * `NOT NULL` — 400), остальные ошибки базы — исключения PDO как есть; запрос с ошибкой тоже пишется в `error_log()`.
+ * `NOT NULL` — 400), остальные ошибки базы — исключения PDO как есть.
  */
 final readonly class InsertEntityWriter implements EntityWriterInterface
 {
@@ -83,15 +83,11 @@ final readonly class InsertEntityWriter implements EntityWriterInterface
         try {
             $statement->execute();
         } catch (PDOException $exception) {
-            error_log("{$sql}\n    " . (string) json_encode($values) . " → {$exception->getMessage()}");
-
             // Нарушение ограничения (цели внешнего ключа нет, значение занято, NOT NULL) — ошибка клиента
             throw WriteConstraintException::of(exception: $exception, is_delete: false) ?? $exception;
         }
         $id = (int) $statement->fetchColumn();
         $statement->closeCursor();
-
-        error_log("{$sql}\n    " . (string) json_encode($values) . " → {$id}");
 
         return [...$values, $primary => $id];
     }
@@ -111,7 +107,7 @@ final readonly class InsertEntityWriter implements EntityWriterInterface
         }
         $insert->returning->replace([new TargetElement(new ColumnReference($entity::getColumn($entity::getPrimaryKeyColumnName())))]);
 
-        return (string) preg_replace(pattern: '/\s+/', replacement: ' ', subject: $insert->dispatch(new SqlBuilderWalker()));
+        return $insert->dispatch(new SqlBuilderWalker());
     }
 
     #[\Override]

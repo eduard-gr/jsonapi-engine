@@ -105,8 +105,6 @@ final class InsertWriterTest extends TestCase
             new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()))->build(plan: $plan->input)->explain(),
         );
 
-        // InsertEntityWriter пишет каждый INSERT в error_log(): PHPUnit перехватывает его и не печатает
-        $this->expectErrorLog();
         $keys = new WriteRootWriter(root: $tree, statements: $statements, route: null)->execute();
 
         self::assertCount(1, $keys);
@@ -146,7 +144,6 @@ final class InsertWriterTest extends TestCase
                 'relationships' => ['provider' => ['data' => ['type' => 'provider', 'id' => '1']]],
             ],
         ]]);
-        $this->expectErrorLog();
         $keys = new WriteRootWriter(
             root: $this->getPlace(CertificateWithDetailResource::class),
             statements: $statements,

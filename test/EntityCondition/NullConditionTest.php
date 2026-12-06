@@ -124,7 +124,6 @@ final class NullConditionTest extends TestCase
 
     public function testDeletedRowCanNotBeUpdatedOrDeleted(): void
     {
-        $this->expectErrorLog();
         $update = new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountResource::class, id: '3')]),
             document: ['data' => ['type' => 'account', 'id' => '3', 'attributes' => ['login' => 'changed']]],
@@ -157,7 +156,6 @@ final class NullConditionTest extends TestCase
 
     public function testInsertLeavesConditionColumnToDatabase(): void
     {
-        $this->expectErrorLog();
         $statements = new InsertDocumentParser()->parse(
             route: RoutePath::ofCollection(segments: [new RouteSegment(resource: AccountResource::class)]),
             document: ['data' => ['type' => 'account', 'attributes' => ['login' => 'dmitry']]],
@@ -190,7 +188,6 @@ final class NullConditionTest extends TestCase
         );
 
         // Аккаунт 1 условию не отвечает: для сущности его нет
-        $this->expectErrorLog();
         try {
             $this->execute(
                 resource: ListedAccountResource::class,

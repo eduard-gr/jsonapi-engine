@@ -86,7 +86,6 @@ final class ForeignDataWriteTest extends TestCase
         $pdo = getPDO();
         $pdo->beginTransaction();
         try {
-            $this->expectErrorLog();
             self::getBuilder(source: $source)->getRoot(plan: new WritePlanner()->plan(resource: NotedCertificateResource::class, statements: $statements), statements: $statements)->execute();
         } finally {
             $pdo->rollBack();

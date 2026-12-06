@@ -74,7 +74,6 @@ final class SchemaTableTest extends TestCase
 
     public function testInsertAddressesTableBySchema(): void
     {
-        $this->expectErrorLog();
         $this->execute(resource: GadgetResource::class, statements: new InsertDocumentParser()->parse(
             route: RoutePath::ofCollection(segments: [new RouteSegment(resource: GadgetResource::class)]),
             document: [
@@ -94,7 +93,6 @@ final class SchemaTableTest extends TestCase
     public function testUpdateKeepAndReplaceAddressTableBySchema(): void
     {
         // Полная замена списка: деталь 1 изменяется, деталь 2 не названа — удаляется, новая вставляется
-        $this->expectErrorLog();
         $this->execute(resource: GadgetResource::class, statements: [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: GadgetResource::class, id: '1')]),
             document: [
@@ -159,7 +157,6 @@ final class SchemaTableTest extends TestCase
                 ],
             ),
         );
-        $this->expectErrorLog();
         $this->getBuilder()->getRoot(plan: $plan, statements: $statements)->execute();
 
         self::assertSame(
@@ -170,7 +167,6 @@ final class SchemaTableTest extends TestCase
 
     public function testDeleteAddressesTableBySchema(): void
     {
-        $this->expectErrorLog();
         $this->execute(
             resource: GadgetResource::class,
             statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: GadgetResource::class, id: '2')]))],

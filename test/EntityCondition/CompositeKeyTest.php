@@ -89,7 +89,6 @@ final class CompositeKeyTest extends TestCase
      */
     public function testUpdateTouchesOnlyRowOfItsComponent(): void
     {
-        $this->expectErrorLog();
         $this->execute(resource: AccountMapComponentResource::class, statements: [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '101')]),
             document: ['data' => ['type' => 'map-component', 'id' => '101', 'attributes' => ['settings' => ['map' => 'google', 'refresh' => 30]]]],
@@ -108,7 +107,6 @@ final class CompositeKeyTest extends TestCase
     public function testRowOfAnotherComponentIsNotFound(): void
     {
         // У аккаунта 102 строка в таблице есть, но это трекинг: карты с id 102 нет
-        $this->expectErrorLog();
         try {
             $this->execute(resource: AccountMapComponentResource::class, statements: [new UpdateDocumentParser()->parse(
                 route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '102')]),
@@ -130,7 +128,6 @@ final class CompositeKeyTest extends TestCase
      */
     public function testComponentIsCreatedThroughItsAccount(): void
     {
-        $this->expectErrorLog();
         $this->execute(resource: AccountProfileResource::class, statements: [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountProfileResource::class, id: '102')]),
             document: [
@@ -155,7 +152,6 @@ final class CompositeKeyTest extends TestCase
 
     public function testDeleteRemovesOnlyRowOfItsComponent(): void
     {
-        $this->expectErrorLog();
         $this->execute(
             resource: AccountMapComponentResource::class,
             statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '101')]))],

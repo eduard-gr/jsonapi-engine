@@ -165,7 +165,6 @@ final class ValueClassTest extends TestCase
             ),
         );
 
-        $this->expectErrorLog();
         $statements = new InsertDocumentParser()->parse(
             route: RoutePath::ofCollection(segments: [new RouteSegment(resource: EngineVehicleResource::class)]),
             document: ['data' => ['type' => 'engine-vehicle', 'attributes' => [

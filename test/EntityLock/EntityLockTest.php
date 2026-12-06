@@ -64,7 +64,6 @@ final class EntityLockTest extends TestCase
 
     public function testParentWithoutLockIsCheckedByPlainSelect(): void
     {
-        $this->expectErrorLog();
         // Блокировка у сборщика включена, но сущность датчика от неё отказалась: запрос проходит и на SQLite
         $writer = $this->getCalibrationsWriter(lock: true, sensor_id: 5);
         self::assertFalse($writer->explain()['route']['lock']);
@@ -90,7 +89,6 @@ final class EntityLockTest extends TestCase
 
     public function testBuilderSwitchTurnsEveryLockOff(): void
     {
-        $this->expectErrorLog();
         $writer = $this->getPointsWriter(lock: false);
         self::assertFalse($writer->explain()['route']['lock']);
         self::assertSame([50], array_column($writer->execute(), 'calibration_id'));
