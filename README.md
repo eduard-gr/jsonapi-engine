@@ -1720,6 +1720,7 @@ php example/table-description.php                  # НАБРОСОК: одна 
 php example/update-document.php                    # PATCH /certificates/{id}: дерево исполнителей изменения, собранное руками; пять сценариев
 php example/source-document.php                    # чужие источники данных (в памяти): чтение и запись через SelectPlanner/WritePlanner, десять сценариев; вызовы источников — в stderr
 php example/user-profile.php                       # условие сущности (getCondition()): три вида компонентов в одной таблице, атрибуты из JSON-колонки через serialize()/deserialize()
+php example/reference-update.php 2>sql.log         # ПРОТОТИП (src не тронут): PATCH владельца с целью ссылки 1:1 в included (account + employee через таблицу-посредника); узел проверки связи до изменений и узел двух изменений, оба ресурса пишут себя через use case
 php example/file-merge-document.php [--explain]    # ручное дерево: таблица ← CSV-файл через MergeNestJoinReader
 php example/polymorphic-document.php [--explain]   # ручное дерево с полиморфной связью: один ресурс — три JSON:API типа
 php example/db/seed.php [количество сертификатов]  # пересоздать базу примера
