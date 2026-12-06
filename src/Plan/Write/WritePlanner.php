@@ -24,13 +24,17 @@ use Ggs\JsonApiEngine\Plan\Insert\InsertForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
 use Ggs\JsonApiEngine\Plan\Insert\InsertResourceNode;
 use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
+use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
 use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
+use Ggs\JsonApiEngine\Plan\Update\UpdateReferenceJoinNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdatePlanner;
 use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\OneToOne;
+use Ggs\JsonApiEngine\Resource\Relationship;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use LogicException;
 
@@ -40,7 +44,7 @@ use LogicException;
  * `Executor\Write\WriterBuilder`.
  *
  * Поток: класс ресурса, корни дерева операций (+ путь вложенного маршрута) → `WriteRootNode` над
- * `WriteJoinNode|EntityReplaceNode|WriteOperationNode`. Корни — одно место (несколько корней POST — объединение).
+ * `WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode`. Корни — одно место (несколько корней POST — объединение).
  * Вложенный маршрут — путь `Route\RoutePath`, тот же объект, что у чтения: его предки с их id из адреса ложатся в план
  * узлом `EntityRouteParentNode` (значения пути — единственные значения в плане записи; id и атрибутов операций в нём
  * по-прежнему нет). Своё у записи: родитель проверяется до первой записи, а не при пустом результате.
@@ -56,7 +60,14 @@ use LogicException;
  *    (`getRelationships()`, в порядке объявления) — сначала `EntityReplaceNode`, если связь заменяет целиком хотя бы
  *    один элемент места, потом `WriteJoinNode`, если у связи есть хотя бы один ребёнок (его `child` — место из детей
  *    связи). Отсюда порядок выполнения: владелец, удаление неназванных, дети. Замена пустым списком — узел замены
- *    без узла связи; у POST узла замены нет. Связи по внешнему ключу пишет строка ресурса, узла нет.
+ *    без узла связи; у POST узла замены нет. Связи по внешнему ключу пишет строка ресурса, узла нет;
+ *  - изменение цели связи-ссылки `OneToOne` через её владельца (в операции цель лежит в связи по внешнему ключу —
+ *    так её кладёт парсер, когда ресурс цели прислан в `included`) — два узла под эту операцию:
+ *    `Plan\Update\EntityThrowIfNotRelatedNode` над `Plan\Update\UpdateReferenceJoinNode(owner: место ресурса со
+ *    всем собранным под ним, target: место цели без колонок связи)`. Порядок выполнения: проверка связи одним
+ *    `SELECT` — ресурс места — цель. Ключ такой связи лежит у ресурса места, поэтому `WriteJoinNode` здесь не
+ *    годится: он потребовал бы от `update()` ресурса вернуть колонку ссылки. Связь не `OneToOne`, операция цели не
+ *    изменение, ресурс места над чужим источником — `LogicException`.
  *
  * Колонки связи: место ребёнка получит от родителя `relation[1]` связи (корень под вложенным маршрутом — колонку
  * маршрута). Планировщик проверяет их один раз: для ветви `update` — колонка модели ресурса, для `keep` и `remove` —
@@ -165,7 +176,7 @@ final class WritePlanner
         string $resource,
         array $operations,
         array $link_columns,
-    ): WriteJoinNode|EntityReplaceNode|WriteOperationNode {
+    ): WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode {
         $inserts = array_any(
             $operations,
             static fn(WriteOperation $operation): bool => $operation instanceof InsertOperation,
@@ -230,7 +241,8 @@ final class WritePlanner
 
         foreach (array_keys($resource::getRelationships()) as $name) {
             $name = (string) $name;
-            // Только связи по владению: связь по внешнему ключу лежит в `references`, её пишет строка ресурса
+            // Связи по владению и изменение цели связи-ссылки `OneToOne`; сама ссылка (связь по внешнему ключу без
+            // ресурса в included) лежит в `references`, её пишет строка ресурса
             $present = array_values(array_filter(
                 array_map(
                     static fn(WriteOperation $operation): ?RelationshipOperation => $operation->getRelationship(
@@ -255,6 +267,25 @@ final class WritePlanner
                 $present,
                 static fn(RelationshipOperation $present_relationship): bool => $present_relationship->replace,
             );
+            // Связь по внешнему ключу среди операций — документ изменяет цель ссылки через её владельца (парсер
+            // кладёт сюда только изменение цели связи `OneToOne`). Ключ связи лежит у ресурса места, поэтому привязкой
+            // её не проверить: над местом встаёт проверка связи, под ней — два изменения без привязки
+            if ($resource::getForeignRelationship($name) !== null) {
+                $node = self::getReferenceUpdate(
+                    resource: $resource,
+                    name: $name,
+                    relationship: $relationship,
+                    children: $children,
+                    is_replaced: $replaces,
+                    owner: $node,
+                    target: $children === [] ? null : $this->getPlace(
+                        resource: $relationship->resource,
+                        operations: $children,
+                        link_columns: [],
+                    ),
+                );
+                continue;
+            }
             if ($replaces && ModelTree::of($relationship->resource)->isForeignData()) {
                 throw new LogicException(
                     "{$resource}::{$name}: full replacement of children kept in a foreign data source is not supported",
@@ -291,6 +322,50 @@ final class WritePlanner
         }
 
         return $node;
+    }
+
+    /**
+     * Изменение цели связи-ссылки через её владельца: `EntityThrowIfNotRelatedNode` (проверка связи до изменений) над
+     * `UpdateReferenceJoinNode` (ресурс места, затем цель).
+     *
+     * @param class-string<AbstractResource> $resource     ресурс места
+     * @param list<WriteOperation>           $children     операции цели
+     * @throws LogicException если связь не `OneToOne`, операция цели — не изменение, или ресурс места над чужим
+     *                        источником (проверке нужен SQL его модели)
+     */
+    private static function getReferenceUpdate(
+        string $resource,
+        string $name,
+        Relationship $relationship,
+        array $children,
+        bool $is_replaced,
+        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode $owner,
+        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|null $target,
+    ): EntityThrowIfNotRelatedNode {
+        if (!$relationship instanceof OneToOne) {
+            throw new LogicException("{$resource}::{$name}: a reference target is changed only through OneToOne");
+        }
+        $is_update = !array_any($children, static fn(WriteOperation $child): bool => !$child instanceof UpdateOperation);
+        if ($target === null || $is_replaced || !$is_update) {
+            throw new LogicException("{$resource}::{$name}: a reference target can only be updated");
+        }
+        if (ModelTree::of($resource)->isForeignData()) {
+            throw new LogicException("{$resource}::{$name}: the relationship check needs a model of entities");
+        }
+        /** @var array{0: string, 1: string} $relation */
+        $relation = $relationship->relation;
+
+        return new EntityThrowIfNotRelatedNode(
+            resource: $resource,
+            target: $relationship->resource,
+            name: $name,
+            relation: $relation,
+            input: new UpdateReferenceJoinNode(
+                name: $name,
+                owner: $owner,
+                target: $target,
+            ),
+        );
     }
 
     /**

@@ -11,7 +11,9 @@ use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\OneToMany;
+use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Resource\OneToOne;
+use Ggs\JsonApiEngine\Resource\Relationship;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\Route\RoutePath;
 use Ggs\JsonApiEngine\Route\RouteSegment;
@@ -61,6 +63,15 @@ use LogicException;
  *
  * Правило области запроса: создаются только корень и его потомки по владению; связи по внешнему ключу — только на
  * существующие ресурсы (`{type, id}`). Перенос существующего ребёнка к другому родителю не поддерживается.
+ *
+ * Изменение цели ссылки через владельца (только в изменяемом ресурсе, не в новом): связь по внешнему ключу класса
+ * `OneToOne`, цель которой названа `{type, id}` и лежит в `included`, — не ссылка, а изменение цели: в дереве операций
+ * она в `relationships` (`UpdateOperation` цели, `replace: false`), в `references` её нет — сама ссылка документом не
+ * меняется (`getReferenceUpdate()`). Так `PATCH /accounts/{id}` сохраняет аккаунт и его сотрудника, хотя ключ связи
+ * лежит в таблице-посреднике. Что названная цель — цель именно этого ресурса, проверяет исполнение, до первого
+ * изменения (`Plan\Update\EntityThrowIfNotRelatedNode`). Без ресурса в `included` это по-прежнему ссылка; связь
+ * `ManyToOne` — всегда ссылка (ресурс цели в `included` остаётся неиспользованным, 400): на справочник ссылаются
+ * многие. Создать или удалить цель через такую связь нельзя.
  *
  * Строгость, которая защищает данные (враждебные запросы 2026-11-28):
  *  - любой id — в канонической записи (`RouteSegment::isCanonicalId()`): строка цифр без ведущих нулей, не больше
@@ -380,7 +391,13 @@ abstract class WriteDocumentParser
                 );
             }
             $owner_side = $relationship->relation[0] === $class::getPrimaryKeyColumnName();
-            if ($class::getForeignRelationship($name) !== null) {
+            $target_update = $class::getForeignRelationship($name) === null || $owner_is_new
+                ? null
+                : $this->getReferenceUpdate(class: $class, relationship: $relationship, value: $value['data'], pointer: $relationship_pointer);
+            if ($target_update !== null) {
+                // Ссылка `OneToOne` с ресурсом цели в included — изменение цели: сама ссылка не записывается
+                $relationships[$name] = $target_update;
+            } elseif ($class::getForeignRelationship($name) !== null) {
                 $references[$name] = self::getReference(
                     name: $name,
                     target: $relationship->resource,
@@ -494,6 +511,47 @@ abstract class WriteDocumentParser
                 );
             }
         }
+    }
+
+    /**
+     * Связь по внешнему ключу класса `OneToOne`, цель которой названа `{type, id}` и лежит в `included`: документ
+     * изменяет цель через её владельца — `UpdateOperation` цели в связи (как у связи по владению), а не ссылка.
+     * `null` — это обычная ссылка, её разбирает `getReference()`: нет ресурса в `included`, связь `ManyToOne` (на цель
+     * ссылаются многие — изменять её через одного из них нельзя), ресурс места над чужим источником (связь проверяет
+     * SQL по его модели), идентификатор не `{type, id}` нужного типа.
+     *
+     * Что названная цель — цель именно этого ресурса, проверяется при выполнении, до первого изменения
+     * (`Executor\Update\EntityThrowIfNotRelatedWriter`). У цели нет `UPDATE` в `getMethods()` — 403.
+     *
+     * @param class-string<AbstractResource> $class ресурс места — владелец ссылки
+     */
+    private function getReferenceUpdate(string $class, Relationship $relationship, mixed $value, string $pointer): ?RelationshipOperation
+    {
+        $target = $relationship->resource;
+        if (!$relationship instanceof OneToOne || !is_array($value) || ($value['type'] ?? null) !== $target::getType()) {
+            return null;
+        }
+        $id = $value['id'] ?? null;
+        if (isset($value['lid']) || !is_string($id) || !RouteSegment::isCanonicalId(id: $id)) {
+            return null;
+        }
+        $key = "{$target::getType()}:id:{$id}";
+        $included = $this->included[$key] ?? null;
+        if ($included === null || ModelTree::of($class)->isForeignData()) {
+            return null;
+        }
+        $this->markUsed(key: $key, pointer: "{$pointer}/data");
+
+        return new RelationshipOperation(
+            replace: false,
+            children: [
+                $this->getUpdateOperation(
+                    item: $included['resource'],
+                    class: $target,
+                    pointer: $included['pointer'],
+                ),
+            ],
+        );
     }
 
     /**

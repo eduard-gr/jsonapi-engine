@@ -45,7 +45,6 @@ use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\PushExecutorInterface;
-use Ggs\JsonApiEngine\Executor\Write\StatementRunner;
 use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
@@ -75,6 +74,7 @@ use sad_spirit\pg_builder\nodes\expressions\OperatorExpression;
 use sad_spirit\pg_builder\nodes\lists\TargetList;
 use sad_spirit\pg_builder\nodes\TargetElement;
 use sad_spirit\pg_builder\Select;
+use sad_spirit\pg_builder\SqlBuilderWalker;
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -96,7 +96,11 @@ final readonly class UpdateEmployeeUseCase
         $sql = 'update employee set first_name = coalesce(:first_name, first_name), last_name = coalesce(:last_name, last_name)'
             . ' where id = :id';
         $statement = $this->pdo->prepare($sql);
-        $statement->execute(['id' => $id, 'first_name' => $first_name, 'last_name' => $last_name]);
+        $statement->execute([
+            'id' => $id,
+            'first_name' => $first_name,
+            'last_name' => $last_name,
+        ]);
         error_log("UpdateEmployeeUseCase: {$sql} [id {$id}] → {$statement->rowCount()} row(s)");
 
         return $statement->rowCount() === 1;
@@ -116,7 +120,10 @@ final readonly class UpdateAccountUseCase
     {
         $sql = 'update account set week_start = coalesce(:week_start, week_start) where id = :id';
         $statement = $this->pdo->prepare($sql);
-        $statement->execute(['id' => $id, 'week_start' => $week_start]);
+        $statement->execute([
+            'id' => $id,
+            'week_start' => $week_start,
+        ]);
         error_log("UpdateAccountUseCase: {$sql} [id {$id}] → {$statement->rowCount()} row(s)");
 
         return $statement->rowCount() === 1;
@@ -363,7 +370,10 @@ final readonly class EntityThrowIfNotRelatedWriter implements PushExecutorInterf
         $primary = $this->resource::getPrimaryKeyColumnName();
         $column = $this->relation[0];
         $select = new Select(new TargetList([new TargetElement($tree->getExpression($primary, 't0'))]));
-        $select->from[] = $tree->getFrom('t0', [$primary => true, $column => true]);
+        $select->from[] = $tree->getFrom('t0', [
+            $primary => true,
+            $column => true,
+        ]);
         $select->where->and(new OperatorExpression(
             '=',
             $tree->getExpression($primary, 't0'),
@@ -374,12 +384,16 @@ final readonly class EntityThrowIfNotRelatedWriter implements PushExecutorInterf
             $tree->getExpression($column, 't0'),
             new NamedParameter('key'),
         ));
-        $found = StatementRunner::run(
-            pdo: $this->pdo,
-            statement: $select,
-            parameters: ['id' => $id, 'key' => $target_id],
-        );
-        if ($found === []) {
+        // Подготовленный запрос напрямую через PDO: выбирается первичный ключ, он не бывает NULL, поэтому `false`
+        // от fetchColumn() — это только «строки нет»
+        $sql = (string) preg_replace('/\s+/', ' ', $select->dispatch(new SqlBuilderWalker()));
+        $statement = $this->pdo->prepare($sql);
+        $statement->bindValue(':id', $id, PDO::PARAM_INT);
+        $statement->bindValue(':key', $target_id, PDO::PARAM_INT);
+        $statement->execute();
+        $found = $statement->fetchColumn();
+        error_log("{$sql}\n    → " . json_encode($found));
+        if ($found === false) {
             $type = $this->target::getType();
 
             throw new WriteNotFoundException(

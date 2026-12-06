@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Write;
 
+use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
+
 /**
  * Узел плана записи: связь по владению (to-many и to-one) `name` между ресурсами. Исполнитель —
  * `Executor\Write\WriteJoinWriter`.
@@ -28,7 +30,7 @@ final readonly class WriteJoinNode
     public function __construct(
         public string $name,
         public array $relation,
-        public WriteJoinNode|EntityReplaceNode|WriteOperationNode $parent,
-        public WriteJoinNode|EntityReplaceNode|WriteOperationNode $child,
+        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode $parent,
+        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode $child,
     ) {}
 }

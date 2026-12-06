@@ -13,7 +13,9 @@ use Ggs\JsonApiEngine\Executor\Insert\InsertEntityJoinWriter;
 use Ggs\JsonApiEngine\Executor\Insert\InsertEntityWriter;
 use Ggs\JsonApiEngine\Executor\PushExecutorInterface;
 use Ggs\JsonApiEngine\Executor\EntityWriterInterface;
+use Ggs\JsonApiEngine\Executor\Update\EntityThrowIfNotRelatedWriter;
 use Ggs\JsonApiEngine\Executor\Update\ManualUpdateResourceWriter;
+use Ggs\JsonApiEngine\Executor\Update\UpdateReferenceJoinWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateOptionalEntityWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateResourceWriter;
 use Ggs\JsonApiEngine\Executor\Update\UpdateEntityJoinWriter;
@@ -25,6 +27,7 @@ use Ggs\JsonApiEngine\Plan\Insert\InsertEntityNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertResourceNode;
 use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
 use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
+use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
 use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateOptionalEntityNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateEntityJoinNode;
@@ -68,7 +71,9 @@ use Psr\Container\ContainerInterface;
  * переиспользуемый). Чего нет в плане, даёт вызывающий: корни дерева операций и id родителя из вложенного маршрута.
  *
  * Узел плана и исполнитель соответствуют по основе имени: `WriteRootNode` → `WriteRootWriter`, `EntityRouteParentNode` →
- * `EntityRouteParentWriter` (звенья пути с их id — из плана), `WriteJoinNode` → `WriteJoinWriter`, `EntityReplaceNode` →
+ * `EntityRouteParentWriter` (звенья пути с их id — из плана), `WriteJoinNode` → `WriteJoinWriter`,
+ * `Plan\Update\EntityThrowIfNotRelatedNode` → `EntityThrowIfNotRelatedWriter` над `UpdateReferenceJoinWriter` (его
+ * узел `UpdateReferenceJoinNode` стоит только под проверкой), `EntityReplaceNode` →
  * `EntityReplaceWriter` (его наследник `EntityManualReplaceNode` → `EntityManualReplaceWriter` с объектом ресурса
  * ребёнка из контейнера), `WriteOperationNode` → `WriteOperationWriter`; ветви места — `InsertResourceNode` →
  * `InsertResourceWriter`, `ManualInsertResourceNode` → `ManualInsertResourceWriter`, `UpdateResourceNode` →
@@ -166,8 +171,22 @@ final readonly class WriterBuilder
      *
      * @param array<string, mixed> $arguments аргументы маршрута для чужих источников
      */
-    public function build(WriteJoinNode|EntityReplaceNode|WriteOperationNode $plan, array $arguments = []): PushExecutorInterface
+    public function build(WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode $plan, array $arguments = []): PushExecutorInterface
     {
+        if ($plan instanceof EntityThrowIfNotRelatedNode) {
+            return new EntityThrowIfNotRelatedWriter(
+                pdo: $this->pdo,
+                resource: $plan->resource,
+                target: $plan->target,
+                name: $plan->name,
+                relation: $plan->relation,
+                input: new UpdateReferenceJoinWriter(
+                    name: $plan->input->name,
+                    owner: $this->build(plan: $plan->input->owner, arguments: $arguments),
+                    target: $this->build(plan: $plan->input->target, arguments: $arguments),
+                ),
+            );
+        }
         if ($plan instanceof WriteJoinNode) {
             return new WriteJoinWriter(
                 name: $plan->name,

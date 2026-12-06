@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Write;
 
+use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
+
 /**
  * Корень плана записи: дерево ресурсов (`input`) и привязка к родителю из пути вложенного маршрута (`route`, null —
  * маршрут не вложенный). Строит `WritePlanner::plan()`. Исполнитель — `Executor\Write\WriteRootWriter`: сначала проверки
@@ -20,7 +22,7 @@ namespace Ggs\JsonApiEngine\Plan\Write;
 final readonly class WriteRootNode
 {
     public function __construct(
-        public WriteJoinNode|EntityReplaceNode|WriteOperationNode $input,
+        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode $input,
         public ?EntityRouteParentNode $route,
     ) {}
 }
