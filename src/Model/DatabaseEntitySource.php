@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Model;
 
+use sad_spirit\pg_builder\nodes\ScalarExpression;
+
 /**
  * Базовый класс сущности — описания одной таблицы БД, из которых `getModel()` собирает модель данных. Сущность —
  * источник (`DataSource`), данные которого лежат в таблице: к описанию колонок она добавляет таблицу и имена колонок в БД.
@@ -15,22 +17,27 @@ namespace Ggs\JsonApiEngine\Model;
  * таблицы в БД задаётся параметром `column`, если отличается. Вторая запись — константа `COLUMNS` (карта
  * `имя колонки сущности => описание`) вместо атрибутов.
  *
- * Постоянная колонка: `mode: self::READ | self::FIXED` и `value: <значение>` (только вместе). Сущность с ней — это не
- * вся таблица, а её строки с этим значением: одна таблица на несколько видов записей, вид — константа
- * (`user_components.component_id = 70`). Клиент значение не присылает и не меняет, подставляет его движок:
- *  - чтение — вместо таблицы в `FROM` стоит подзапрос `(select * from <таблица> where <колонка> = <значение>)`
+ * Условие сущности — метод `getCondition()`: обязательное условие на строки таблицы. Сущность с ним — это не вся
+ * таблица, а её строки, которые условию отвечают: одна таблица на несколько видов записей
+ * (`user_components.component_id = 70`), мягкое удаление (`deleted_at IS NULL`), «действующая строка»
+ * (`valid_to IS NULL`), любое сочетание через `AND`/`OR`. Наследник переопределяет метод и возвращает выражение
+ * pg_builder (`ScalarExpression`); без условия — `null` (по умолчанию). Клиент на условие не влияет, ставит его
+ * движок:
+ *  - чтение — вместо таблицы в `FROM` стоит подзапрос `(select * from <таблица> where <условие>)`
  *    (`ModelTree::getFrom()`), поэтому условие действует и в `JOIN`, и в теле CTE предка;
- *  - вставка — колонка со значением добавляется в `INSERT`;
- *  - изменение, удаление, поиск, полная замена детей, проверка родителя маршрута — условие в `WHERE`.
- * Значение пишется в SQL литералом, а не параметром: оно из кода, а не от клиента, и частичный индекс по нему
- * PostgreSQL использует только при литерале. Колонка, уникальная лишь среди строк своего вида
- * (`user_profile_id`), может быть объявлена `PRIMARY`.
+ *  - изменение, удаление, поиск, полная замена детей, проверка родителя маршрута — условие в `WHERE`: строку вне
+ *    сущности нельзя ни изменить, ни удалить (наверху это 404);
+ *  - вставка условие НЕ применяет и колонки условия сама не заполняет: новая строка окажется в сущности, только
+ *    если ему отвечают значения по умолчанию в базе (или присланные значения).
+ * Колонка, уникальная лишь среди строк сущности (`user_profile_id`), может быть объявлена `PRIMARY`.
  *
- * Условие вместо значения: `value: self::IS_NULL` или `value: self::IS_NOT_NULL` (`FixedCondition`) — сущность — это
- * строки, у которых колонка пуста или заполнена. Так описывается мягкое удаление (`deleted_at IS NULL`: удалённые
- * строки сущность не видит — ни в списке, ни в `JOIN`, ни при изменении и удалении, где это 404) и «действующая
- * строка» (`valid_to IS NULL`). Условие стоит там же, где условие значения; во вставку такая колонка не попадает —
- * её заполняет база значением по умолчанию.
+ * Правила выражения (движок их не проверяет — выражению верят, как и всей сущности): колонки — именами колонок
+ * таблицы в БД, без алиаса таблицы (`new ColumnReference('component_id')`): выражение стоит и в подзапросе чтения, и
+ * в `WHERE` запросов записи, где алиаса нет; значения — константами (`NumericConstant`, `StringConstant`), не
+ * параметрами: значения параметров движку взять неоткуда, а частичный индекс PostgreSQL использует только при
+ * литерале; каждый вызов возвращает НОВОЕ выражение — узел pg_builder принадлежит одному запросу. Тихий отказ:
+ * колонку условия ничто не закрывает от записи — атрибут ресурса над ней объявляется `mode: self::READ` самим
+ * описанием, иначе клиент изменит значение, и строка выйдет из сущности.
  *
  * Параметры всей таблицы — необязательный атрибут над классом `#[Entity(lock: RowLock::None)]` (см. `Entity`):
  * сейчас это блокировка строки при проверке её существования (`getLock()`).
@@ -50,8 +57,8 @@ abstract class DatabaseEntitySource extends DataSource
      */
     public const array TABLE = [];
 
-    /** @var list<string> к ключам источника — имя колонки в БД и значение постоянной колонки */
-    protected const array COLUMN_KEYS = [...parent::COLUMN_KEYS, 'column', 'value'];
+    /** @var list<string> к ключам источника — имя колонки в БД */
+    protected const array COLUMN_KEYS = [...parent::COLUMN_KEYS, 'column'];
 
     /** @var array<class-string, Entity> класс → параметры сущности из `#[Entity]` (или значения по умолчанию) */
     private static array $entity_parameters = [];
@@ -99,40 +106,19 @@ abstract class DatabaseEntitySource extends DataSource
     }
 
     /**
-     * Постоянные колонки сущности: колонка → значение или условие `FixedCondition` (`mode` с `FIXED`, `value`).
-     * Пусто — у сущности их нет. По ним движок ограничивает строки таблицы (см. описание класса).
+     * Обязательное условие на строки таблицы: сущность — только строки, которые ему отвечают (см. описание класса).
+     * `null` — условия нет, сущность — вся таблица. Наследник переопределяет; колонки — именами колонок таблицы без
+     * алиаса, значения — константами, каждый вызов — новое выражение:
      *
-     * @return array<string, int|float|string|bool|FixedCondition>
+     *     return new OperatorExpression('=', new ColumnReference('component_id'), new NumericConstant('70'));
      */
-    public static function getFixedValues(): array
+    public static function getCondition(): ?ScalarExpression
     {
-        $values = [];
-        foreach (static::getColumns() as $name => $description) {
-            if ((($description['mode'] ?? 0) & self::FIXED) !== 0) {
-                $values[$name] = $description['value'];
-            }
-        }
-
-        return $values;
+        return null;
     }
 
     /**
-     * Постоянные колонки, которые движок сам пишет при вставке: колонка → значение. Колонки с условием
-     * (`FixedCondition`) сюда не входят — записать «пусто» или «заполнено» нечем, их заполняет база.
-     *
-     * @return array<string, int|float|string|bool>
-     */
-    public static function getFixedInsertValues(): array
-    {
-        return array_filter(
-            static::getFixedValues(),
-            static fn(mixed $value): bool => !$value instanceof FixedCondition,
-        );
-    }
-
-    /**
-     * К проверкам источника добавляет свои: `TABLE` — от одной до трёх непустых строк, `column` — строка, постоянная колонка описана полностью
-     * (`FIXED` и `value` только вместе, значение соответствует `type` либо это условие `FixedCondition`, колонка не `PRIMARY` и не `WRITE`).
+     * К проверкам источника добавляет свои: `TABLE` — от одной до трёх непустых строк, `column` — строка.
      */
     #[\Override]
     protected static function getValidationErrors(): array
@@ -147,28 +133,6 @@ abstract class DatabaseEntitySource extends DataSource
             }
             if (isset($description['column']) && !\is_string($description['column'])) {
                 $errors[] = "column {$name}: column must be a string";
-            }
-            $mode = $description['mode'] ?? self::READ_WRITE;
-            $is_fixed = \is_int($mode) && ($mode & self::FIXED) !== 0;
-            if ($is_fixed !== \array_key_exists('value', $description)) {
-                $errors[] = "column {$name}: FIXED mode and value are declared only together";
-                continue;
-            }
-            if (!$is_fixed) {
-                continue;
-            }
-            if (($mode & self::WRITE) !== 0) {
-                $errors[] = "column {$name}: FIXED column can not be WRITE";
-            }
-            if (($description['constraint'] ?? null) === self::PRIMARY) {
-                $errors[] = "column {$name}: FIXED column can not be PRIMARY";
-            }
-            if (($description['type'] ?? null) === self::JSON) {
-                $errors[] = "column {$name}: a JSON column can not be FIXED";
-                continue;
-            }
-            if (!self::isValueOfType(value: $description['value'], type: $description['type'] ?? null)) {
-                $errors[] = "column {$name}: value does not match type " . (string) ($description['type'] ?? '');
             }
         }
 
@@ -186,27 +150,5 @@ abstract class DatabaseEntitySource extends DataSource
             && \count($table) >= 1
             && \count($table) <= 3
             && !array_any($table, static fn(mixed $part): bool => !\is_string($part) || $part === '');
-    }
-
-    /**
-     * Подходит ли значение постоянной колонки её типу. NULL не подходит никогда: условие `колонка = NULL` не находит
-     * ни одной строки — «колонка пуста» записывается условием `FixedCondition`, оно подходит колонке любого типа.
-     */
-    private static function isValueOfType(mixed $value, mixed $type): bool
-    {
-        if ($value instanceof FixedCondition) {
-            return true;
-        }
-        if ($type === self::INT) {
-            return \is_int($value);
-        }
-        if ($type === self::FLOAT) {
-            return \is_int($value) || \is_float($value);
-        }
-        if ($type === self::BOOL) {
-            return \is_bool($value);
-        }
-
-        return \is_string($value);
     }
 }

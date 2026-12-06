@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Test\FixedColumn;
+namespace Ggs\JsonApiEngine\Test\EntityCondition;
 
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
@@ -21,19 +21,13 @@ use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Route\RoutePath;
 use Ggs\JsonApiEngine\Route\RouteSegment;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\FixedForeignSource;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\FixedWithoutValueEntity;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\FixedWritableEntity;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\FixedWrongTypeEntity;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\MapComponentEntity;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\MapResource;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\ProfileResource;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\ProfilesEntity;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\TrackingComponentEntity;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\TrackingResource;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\UnknownModeEntity;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\ValueWithoutFixedEntity;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\WritableKindResource;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\MapComponentEntity;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\MapResource;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\ProfileResource;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\ProfilesEntity;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\TrackingComponentEntity;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\TrackingResource;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\UnknownModeEntity;
 use LogicException;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -41,12 +35,12 @@ use PHPUnit\Framework\TestCase;
 use sad_spirit\pg_builder\SqlBuilderWalker;
 
 /**
- * Постоянная колонка сущности (`'mode' => FIXED`, `'value'`): сущность — строки таблицы с этим значением. Две
+ * Условие сущности (`DatabaseEntitySource::getCondition()`): сущность — строки таблицы, которые ему отвечают. Две
  * сущности над одной таблицей `components` (вид 70 и 1200) читаются и пишутся как разные таблицы: движок сам ставит
- * условие в чтение (подзапрос в FROM — работает и в JOIN), изменение и удаление и значение во вставку. Режим
- * колонки и атрибута — битовая маска. База — SQLite в памяти.
+ * условие в чтение (подзапрос в FROM — работает и в JOIN), изменение и удаление. Вставка условие не применяет: вид
+ * новой строки — значение по умолчанию колонки в базе (`default 70`). База — SQLite в памяти.
  */
-final class FixedColumnTest extends TestCase
+final class EntityConditionTest extends TestCase
 {
     private PDO $pdo;
 
@@ -59,7 +53,8 @@ final class FixedColumnTest extends TestCase
         ]);
         $this->pdo->exec('create table profiles (id integer primary key, login text not null)');
         $this->pdo->exec(
-            'create table components (user_profile_id integer not null, component_id integer not null, data text not null,'
+            'create table components (user_profile_id integer not null, component_id integer not null default 70,'
+            . ' data text not null,'
             . ' primary key (user_profile_id, component_id))',
         );
         $this->pdo->exec("insert into profiles (id, login) values (1, 'anna'), (2, 'boris')");
@@ -69,14 +64,15 @@ final class FixedColumnTest extends TestCase
         );
     }
 
-    public function testModeIsBitMask(): void
+    public function testDescription(): void
     {
         self::assertSame(MetadataInterface::READ | MetadataInterface::WRITE, MetadataInterface::READ_WRITE);
         self::assertSame(0, MetadataInterface::READ & MetadataInterface::WRITE);
-        self::assertSame(0, MetadataInterface::READ_WRITE & MetadataInterface::FIXED);
 
-        self::assertSame([MapComponentEntity::COMPONENT_ID => 70], MapComponentEntity::getFixedValues());
-        self::assertSame([], ProfilesEntity::getFixedValues());
+        self::assertSame('component_id = 70', MapComponentEntity::getCondition()->dispatch(new SqlBuilderWalker()));
+        // Каждый вызов — новое выражение: узел pg_builder принадлежит одному запросу
+        self::assertNotSame(MapComponentEntity::getCondition(), MapComponentEntity::getCondition());
+        self::assertNull(ProfilesEntity::getCondition());
         foreach ([ProfilesEntity::class, MapComponentEntity::class, TrackingComponentEntity::class] as $entity) {
             $entity::validate();
         }
@@ -85,7 +81,7 @@ final class FixedColumnTest extends TestCase
         }
     }
 
-    public function testFixedColumnLimitsRowsOfRootResource(): void
+    public function testConditionLimitsRowsOfRootResource(): void
     {
         $plan = self::getPlan(resource: MapResource::class, query_request: new QueryRequest());
         self::assertInstanceOf(EntityScanNode::class, $plan);
@@ -101,7 +97,7 @@ final class FixedColumnTest extends TestCase
         );
     }
 
-    public function testFixedColumnWorksInsideJoin(): void
+    public function testConditionWorksInsideJoin(): void
     {
         $document = $this->getDocument(resource: ProfileResource::class, query_request: new QueryRequest(
             include: 'map,tracking',
@@ -120,7 +116,7 @@ final class FixedColumnTest extends TestCase
         self::assertSame('map-1', $included['map']['data']);
     }
 
-    public function testInsertWritesFixedValueAndReplaceKeepsOtherKinds(): void
+    public function testInsertTakesDatabaseDefaultAndReplaceKeepsOtherKinds(): void
     {
         // Профилю 2 назначается новая карта: связь 1-1 заменяется целиком — прежняя карта удаляется, новая вставляется
         $statements = [new UpdateDocumentParser()->parse(
@@ -137,7 +133,7 @@ final class FixedColumnTest extends TestCase
         $this->expectErrorLog();
         $this->execute(resource: ProfileResource::class, statements: $statements);
 
-        // Вид компонента клиент не присылал — его подставил движок; удаление «прежней карты» не тронуло трекинг
+        // Вид компонента не прислал клиент и не писал движок — это значение по умолчанию в базе; удаление «прежней карты» не тронуло трекинг
         // того же профиля, хотя он лежит в той же таблице с тем же user_profile_id
         self::assertSame(
             [['component_id' => 70, 'data' => 'map-2'], ['component_id' => 1200, 'data' => 'tracking-2']],
@@ -181,8 +177,9 @@ final class FixedColumnTest extends TestCase
         }
     }
 
-    public function testClientCanNotWriteFixedColumn(): void
+    public function testClientCanNotWriteConditionColumn(): void
     {
+        // Движок колонку условия не закрывает: её закрывает описание — атрибут `kind` объявлен `mode: self::READ`
         $this->expectException(InvalidDocumentException::class);
         new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '1')]),
@@ -195,13 +192,7 @@ final class FixedColumnTest extends TestCase
      */
     public static function getInvalidDescriptions(): iterable
     {
-        yield 'FIXED without value' => [FixedWithoutValueEntity::class, 'FIXED mode and value are declared only together'];
-        yield 'value without FIXED' => [ValueWithoutFixedEntity::class, 'FIXED mode and value are declared only together'];
-        yield 'FIXED with WRITE' => [FixedWritableEntity::class, 'FIXED column can not be WRITE'];
-        yield 'value of another type' => [FixedWrongTypeEntity::class, 'value does not match type int'];
-        yield 'unknown mode bit' => [UnknownModeEntity::class, 'mode must be a mask of READ, WRITE and FIXED'];
-        yield 'FIXED in a foreign data source' => [FixedForeignSource::class, 'FIXED is supported only by'];
-        yield 'writable attribute over a FIXED column' => [WritableKindResource::class, "is FIXED, declare mode: self::READ"];
+        yield 'unknown mode bit' => [UnknownModeEntity::class, 'mode must be a mask of READ and WRITE'];
     }
 
     /**

@@ -7,7 +7,6 @@ namespace Ggs\JsonApiEngine\Executor\Update;
 use Ggs\JsonApiEngine\Executor\EntityWriterInterface;
 use Ggs\JsonApiEngine\Executor\Write\StatementRunner;
 use Ggs\JsonApiEngine\Model\MetadataInterface;
-use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use LogicException;
 use PDO;
@@ -144,8 +143,9 @@ final readonly class UpdateEntityWriter implements EntityWriterInterface
             new ColumnReference($entity::getColumn($this->key)),
             new NamedParameter('key'),
         ));
-        // Постоянные колонки сущности (`FIXED`): строка другого вида из той же таблицы не найдётся
-        foreach (ModelTree::getFixedValueExpressions(entity: $entity) as $condition) {
+        // Условие сущности (`getCondition()`): строка таблицы вне сущности не найдётся
+        $condition = $entity::getCondition();
+        if ($condition !== null) {
             $statement->where->and($condition);
         }
         $parameters = [];

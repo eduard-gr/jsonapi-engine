@@ -21,7 +21,6 @@ use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\ComponentResource;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\ComponentsEntity;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\JsonFilteredResource;
-use Ggs\JsonApiEngine\Test\Resource\Fixture\JsonFixedEntity;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\JsonSortedResource;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\JsonUniqueEntity;
 use JsonException;
@@ -136,7 +135,6 @@ final class JsonAttributeTest extends TestCase
         yield 'filter' => [JsonFilteredResource::class, 'a JSON attribute can not be filtered or sorted'];
         yield 'sort' => [JsonSortedResource::class, 'a JSON attribute can not be filtered or sorted'];
         yield 'unique column' => [JsonUniqueEntity::class, 'a JSON column can not be PRIMARY, FOREIGN or unique'];
-        yield 'fixed column' => [JsonFixedEntity::class, 'a JSON column can not be FIXED'];
     }
 
     /**

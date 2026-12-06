@@ -12,6 +12,7 @@ use Ggs\JsonApiEngine\Test\Model\Fixture\InvalidDescribed\DescribedLooseConstant
 use Ggs\JsonApiEngine\Test\Model\Fixture\InvalidDescribed\DescribedTwiceEntity;
 use LogicException;
 use PHPUnit\Framework\TestCase;
+use sad_spirit\pg_builder\SqlBuilderWalker;
 
 require_once __DIR__ . '/Fixture/InvalidDescribed.php';
 
@@ -34,8 +35,7 @@ final class EntityAttributeTest extends TestCase
                 'kind' => [
                     'type' => MetadataInterface::INT,
                     'column' => 'pbcom_id',
-                    'mode' => MetadataInterface::READ | MetadataInterface::FIXED,
-                    'value' => 70,
+                    'mode' => MetadataInterface::READ,
                 ],
                 'code' => ['type' => MetadataInterface::STRING, 'unique' => true],
                 'note' => ['type' => MetadataInterface::STRING, 'nullable' => true],
@@ -51,7 +51,8 @@ final class EntityAttributeTest extends TestCase
         self::assertTrue(DescribedComponentsEntity::isUnique(DescribedComponentsEntity::CODE));
         self::assertFalse(DescribedComponentsEntity::isUnique(DescribedComponentsEntity::NOTE));
         self::assertSame('pbcom_id', DescribedComponentsEntity::getColumn(DescribedComponentsEntity::KIND));
-        self::assertSame(['kind' => 70], DescribedComponentsEntity::getFixedValues());
+        // Условие сущности пишется по колонке таблицы, а не по имени колонки сущности
+        self::assertSame('pbcom_id = 70', DescribedComponentsEntity::getCondition()->dispatch(new SqlBuilderWalker()));
     }
 
     public function testConstantArrayStillWorks(): void

@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Test\FixedColumn\Fixture;
+namespace Ggs\JsonApiEngine\Test\EntityCondition\Fixture;
 
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
- * `map` над сущностью с постоянной колонкой `MapComponentEntity`: id — id профиля, `kind` — вид компонента, только чтение.
+ * `map` над сущностью с условием `MapComponentEntity`: id — id профиля, `kind` — вид компонента, только чтение.
  */
 #[ResourceAttribute('id', column: MapComponentEntity::USER_PROFILE_ID)]
 #[ResourceAttribute('data', column: MapComponentEntity::DATA)]

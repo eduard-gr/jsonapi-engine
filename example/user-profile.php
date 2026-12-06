@@ -10,10 +10,10 @@ declare(strict_types=1);
  *
  * Здесь то же самое:
  *  - профиль — обычный ресурс над таблицей (`UserProfilesEntity`);
- *  - каждый компонент — ресурс над своей сущностью общей таблицы `user_components`. Вид компонента — постоянная
- *    колонка сущности (`component_id` с `'mode' => self::READ | self::FIXED` и `'value' => 70`): константу объявляет
- *    описание, а в каждый запрос её подставляет движок — условием при чтении, изменении и удалении, значением при
- *    вставке. Писать SQL руками для этого не нужно;
+ *  - каждый компонент — ресурс над своей сущностью общей таблицы `user_components`. Вид компонента — условие
+ *    сущности (`getCondition()` возвращает `component_id = 70` выражением pg_builder): условие объявляет описание, а
+ *    в запросы его ставит движок — при чтении, изменении и удалении. Вставка условие не применяет: вид новой
+ *    строки пишет сам ресурс в `deserialize()` (у одной таблицы на три вида значение по умолчанию в базе одно);
  *  - атрибуты компонента лежат в JSON-колонке `data`: их раскладывает и собирает сам ресурс методами `serialize()` и
  *    `deserialize()` (`SerializeInterface`, `DeserializeInterface`);
  *  - связь профиля с компонентом — 1:1 по владению (`OneToOne`), id компонента — id профиля. Профиль и все его
@@ -70,6 +70,10 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 use LogicException;
 use PDO;
+use sad_spirit\pg_builder\nodes\ColumnReference;
+use sad_spirit\pg_builder\nodes\expressions\NumericConstant;
+use sad_spirit\pg_builder\nodes\expressions\OperatorExpression;
+use sad_spirit\pg_builder\nodes\ScalarExpression;
 use Psr\Container\ContainerInterface;
 
 use function Ggs\JsonApiEngine\Example\SourceDocument\compactJson;
@@ -125,10 +129,10 @@ final class UserProfilesEntity extends DatabaseEntitySource
  * Настройки карты пользователя, компонент 70 (Trackpoint: `UserMapQueryInterface`).
  *
  * Компонент — одна строка общей таблицы `user_components` на пару (пользователь, вид компонента); пара к
- * `UserComponentRepository` + `User…QueryInterface` из Trackpoint. Вид компонента сущность объявляет постоянной
- * колонкой: `component_id` с `'mode' => self::READ | self::FIXED` и своим `value`. Такая сущность — не вся таблица,
- * а её строки этого вида, и константу в запросы подставляет движок: условием при чтении (подзапрос на месте
- * таблицы), изменении и удалении, значением при вставке. `user_profile_id` уникален только среди строк своего
+ * `UserComponentRepository` + `User…QueryInterface` из Trackpoint. Вид компонента сущность объявляет условием:
+ * `getCondition()` возвращает `component_id = <KIND>`. Такая сущность — не вся таблица, а её строки этого вида, и
+ * условие в запросы ставит движок: при чтении (подзапрос на месте таблицы), изменении и удалении. При вставке
+ * движок вид не пишет — его кладёт в строку ресурс (`UserComponentResource::deserialize()`, константа `KIND`). `user_profile_id` уникален только среди строк своего
  * вида — поэтому он первичный ключ сущности. У трёх видов — три сущности над одной таблицей.
  */
 final class UserMapEntity extends DatabaseEntitySource
@@ -138,11 +142,24 @@ final class UserMapEntity extends DatabaseEntitySource
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string USER_PROFILE_ID = 'user_profile_id';
 
-    #[EntityAttribute(type: self::INT, mode: self::READ | self::FIXED, value: 70)]
+    #[EntityAttribute(type: self::INT, mode: self::READ)]
     public const string COMPONENT_ID = 'component_id';
 
     #[EntityAttribute(type: self::STRING)]
     public const string DATA = 'data';
+
+    /** вид компонента: значение `component_id` строк этой сущности */
+    public const int KIND = 70;
+
+    #[\Override]
+    public static function getCondition(): ScalarExpression
+    {
+        return new OperatorExpression(
+            '=',
+            new ColumnReference(self::COMPONENT_ID),
+            new NumericConstant((string) self::KIND),
+        );
+    }
 }
 
 /**
@@ -155,11 +172,24 @@ final class UserTrackingEntity extends DatabaseEntitySource
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string USER_PROFILE_ID = 'user_profile_id';
 
-    #[EntityAttribute(type: self::INT, mode: self::READ | self::FIXED, value: 1200)]
+    #[EntityAttribute(type: self::INT, mode: self::READ)]
     public const string COMPONENT_ID = 'component_id';
 
     #[EntityAttribute(type: self::STRING)]
     public const string DATA = 'data';
+
+    /** вид компонента: значение `component_id` строк этой сущности */
+    public const int KIND = 1200;
+
+    #[\Override]
+    public static function getCondition(): ScalarExpression
+    {
+        return new OperatorExpression(
+            '=',
+            new ColumnReference(self::COMPONENT_ID),
+            new NumericConstant((string) self::KIND),
+        );
+    }
 }
 
 /**
@@ -172,11 +202,24 @@ final class UserPackageOverviewEntity extends DatabaseEntitySource
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string USER_PROFILE_ID = 'user_profile_id';
 
-    #[EntityAttribute(type: self::INT, mode: self::READ | self::FIXED, value: 1021)]
+    #[EntityAttribute(type: self::INT, mode: self::READ)]
     public const string COMPONENT_ID = 'component_id';
 
     #[EntityAttribute(type: self::STRING)]
     public const string DATA = 'data';
+
+    /** вид компонента: значение `component_id` строк этой сущности */
+    public const int KIND = 1021;
+
+    #[\Override]
+    public static function getCondition(): ScalarExpression
+    {
+        return new OperatorExpression(
+            '=',
+            new ColumnReference(self::COMPONENT_ID),
+            new NumericConstant((string) self::KIND),
+        );
+    }
 }
 
 // =====================================================================================================================
@@ -192,7 +235,8 @@ final class UserPackageOverviewEntity extends DatabaseEntitySource
  *    `DEFAULTS` наследника или null;
  *  - `deserialize()` (`DeserializeInterface`) собирает присланные атрибуты в JSON. При изменении колонка `data`
  *    заменяется целиком (как в Trackpoint): ключи, которых нет в документе, из JSON пропадают и читаются
- *    значением по умолчанию. Атрибутов в документе нет — колонка не трогается.
+ *    значением по умолчанию. Атрибутов в документе нет — колонка не трогается. Новому компоненту метод кладёт
+ *    в строку и его вид (`component_id` = `KIND` сущности): вставка условие сущности не применяет.
  * Фильтровать и сортировать по ключам JSON нельзя: это не колонки.
  */
 abstract class UserComponentResource extends AbstractResource implements SerializeInterface, DeserializeInterface
@@ -240,7 +284,14 @@ abstract class UserComponentResource extends AbstractResource implements Seriali
             return [];
         }
 
-        return [static::getModel()::DATA => compactJson($attributes->isEmpty() ? new \stdClass() : $attributes->toArray())];
+        $entity = static::getModel();
+        $row = [$entity::DATA => compactJson($attributes->isEmpty() ? new \stdClass() : $attributes->toArray())];
+        // Новая строка должна отвечать условию сущности: вид компонента пишет ресурс, движок его не подставляет
+        if ($id === null) {
+            $row[$entity::COMPONENT_ID] = $entity::KIND;
+        }
+
+        return $row;
     }
 }
 
@@ -567,7 +618,7 @@ select(
 // Запись
 
 // 4. POST (Trackpoint: DQL::INSERT): профиль и компоненты — INSERT движка (stderr). Новый id профиля приходит каждому
-//    компоненту колонкой связи; вид компонента (component_id) в каждый INSERT добавляет движок по описанию сущности
+//    компоненту колонкой связи; вид компонента (component_id) в строку кладёт deserialize() ресурса
 write(
     pdo: $pdo,
     title: '4. POST /user-profiles with three components',

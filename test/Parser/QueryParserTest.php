@@ -111,7 +111,7 @@ final class QueryParserTest extends TestCase
         }
 
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('mode must be a mask of READ, WRITE and FIXED');
+        $this->expectExceptionMessage('mode must be a mask of READ and WRITE');
         OptionalColumnEntity::validate();
     }
 

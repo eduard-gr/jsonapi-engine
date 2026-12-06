@@ -2,15 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Test\FixedColumn;
+namespace Ggs\JsonApiEngine\Test\EntityCondition;
 
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
-use Ggs\JsonApiEngine\Model\FixedCondition;
-use Ggs\JsonApiEngine\Model\MetadataInterface;
 use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
@@ -23,26 +21,28 @@ use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Route\RoutePath;
 use Ggs\JsonApiEngine\Route\RouteSegment;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AccountLogResource;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AccountResource;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\ActiveAccountsEntity;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\ActiveCredentialsEntity;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AllAccountsEntity;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\CredentialResource;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\RevokedAccountResource;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\RevokedAccountsEntity;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\AccountLogResource;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\AccountResource;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\ActiveAccountsEntity;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\ActiveCredentialsEntity;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\AllAccountsEntity;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\CredentialResource;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\ListedAccountResource;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\ListedAccountsEntity;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\RevokedAccountResource;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\RevokedAccountsEntity;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use sad_spirit\pg_builder\SqlBuilderWalker;
 
 /**
- * Условие «колонка пуста» двумя способами. Постоянная колонка с условием вместо значения (`value: IS_NULL` /
- * `IS_NOT_NULL`): сущность — действующие (или удалённые) строки таблицы, удалённую строку нельзя ни прочитать, ни
- * изменить, ни удалить, во вставку колонка не попадает. Оператор фильтра `null` (`Operator::IsNull`): выбирает
+ * Условие «колонка пуста» двумя способами. Условие сущности (`getCondition()`: `deleted_at IS NULL` /
+ * `IS NOT NULL`, и составное через `OR`): сущность — действующие (или удалённые) строки таблицы, удалённую строку нельзя ни прочитать, ни
+ * изменить, ни удалить, колонку условия при вставке заполняет база. Оператор фильтра `null` (`Operator::IsNull`): выбирает
  * клиент. Таблица `accounts`: 1 и 2 действуют, 3 удалён; у аккаунта 1 двое учётных данных, действуют одни, у
  * аккаунта 2 — только удалённые. База — SQLite в памяти.
  */
-final class FixedConditionTest extends TestCase
+final class NullConditionTest extends TestCase
 {
     private PDO $pdo;
 
@@ -69,22 +69,15 @@ final class FixedConditionTest extends TestCase
 
     public function testDescription(): void
     {
-        self::assertSame(FixedCondition::IsNull, MetadataInterface::IS_NULL);
-        self::assertSame(
-            [ActiveAccountsEntity::DELETED_AT => FixedCondition::IsNull],
-            ActiveAccountsEntity::getFixedValues(),
-        );
-        self::assertSame(
-            [RevokedAccountsEntity::DELETED_AT => FixedCondition::IsNotNull],
-            RevokedAccountsEntity::getFixedValues(),
-        );
-        // Записать «пусто» нечем: во вставку колонка с условием не идёт
-        self::assertSame([], ActiveAccountsEntity::getFixedInsertValues());
+        $walker = new SqlBuilderWalker();
+        self::assertSame('deleted_at is null', ActiveAccountsEntity::getCondition()->dispatch($walker));
+        self::assertSame('deleted_at is not null', RevokedAccountsEntity::getCondition()->dispatch($walker));
+        self::assertNull(AllAccountsEntity::getCondition());
 
-        foreach ([ActiveAccountsEntity::class, RevokedAccountsEntity::class, AllAccountsEntity::class, ActiveCredentialsEntity::class] as $entity) {
+        foreach ([ActiveAccountsEntity::class, RevokedAccountsEntity::class, AllAccountsEntity::class, ActiveCredentialsEntity::class, ListedAccountsEntity::class] as $entity) {
             $entity::validate();
         }
-        foreach ([AccountResource::class, RevokedAccountResource::class, AccountLogResource::class, CredentialResource::class] as $resource) {
+        foreach ([AccountResource::class, RevokedAccountResource::class, AccountLogResource::class, CredentialResource::class, ListedAccountResource::class] as $resource) {
             $resource::validate();
         }
     }
@@ -177,6 +170,42 @@ final class FixedConditionTest extends TestCase
             $this->getRows("select login, deleted_at from accounts where login = 'dmitry'"),
         );
         self::assertCount(3, $this->getDocument(resource: AccountResource::class, query_request: new QueryRequest())['data']);
+    }
+
+    /**
+     * Составное условие `deleted_at IS NOT NULL OR login = 'boris'`: в чтении — как есть, в запросе записи — в
+     * скобках рядом с условием по ключу. Без скобок `id = 1 AND … OR login = 'boris'` удалил бы аккаунт boris
+     */
+    public function testOrConditionStaysGroupedInWrite(): void
+    {
+        $plan = self::getPlan(resource: ListedAccountResource::class, query_request: new QueryRequest());
+        self::assertInstanceOf(EntityScanNode::class, $plan);
+        self::assertStringContainsString(
+            "from ( select * from accounts where ( deleted_at is not null or login = 'boris' ) ) as t0",
+            self::getSql(plan: $plan),
+        );
+        self::assertSame(
+            ['2', '3'],
+            array_column($this->getDocument(resource: ListedAccountResource::class, query_request: new QueryRequest())['data'], 'id'),
+        );
+
+        // Аккаунт 1 условию не отвечает: для сущности его нет
+        $this->expectErrorLog();
+        try {
+            $this->execute(
+                resource: ListedAccountResource::class,
+                statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ListedAccountResource::class, id: '1')]))],
+            );
+            self::fail('a row outside the entity must not be found');
+        } catch (WriteNotFoundException) {
+        }
+        self::assertSame([['id' => 1], ['id' => 2], ['id' => 3]], $this->getRows('select id from accounts order by id'));
+
+        $this->execute(
+            resource: ListedAccountResource::class,
+            statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ListedAccountResource::class, id: '2')]))],
+        );
+        self::assertSame([['id' => 1], ['id' => 3]], $this->getRows('select id from accounts order by id'));
     }
 
     public function testNullFilter(): void
@@ -278,6 +307,7 @@ final class FixedConditionTest extends TestCase
                 new CredentialResource(),
                 new RevokedAccountResource(),
                 new AccountLogResource(),
+                new ListedAccountResource(),
             ],
         );
     }

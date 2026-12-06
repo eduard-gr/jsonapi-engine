@@ -76,8 +76,9 @@ final readonly class EntityRouteParentWriter
                 new ColumnReference($entity::getColumn($primary)),
                 new NamedParameter($name),
             ));
-            // Постоянные колонки сущности (`FIXED`): строка другого вида из той же таблицы не найдётся
-            foreach (ModelTree::getFixedValueExpressions(entity: $entity) as $condition) {
+            // Условие сущности (`getCondition()`): строка таблицы вне сущности не найдётся
+            $condition = $entity::getCondition();
+            if ($condition !== null) {
                 $select->where->and($condition);
             }
             // Предок этого звена: колонка связи с ним — в этой же таблице (проверил планировщик)

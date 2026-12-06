@@ -95,8 +95,8 @@ readonly class EntityReplaceWriter implements PushExecutorInterface
     }
 
     /**
-     * Условие «неназванные дети владельца» в `WHERE` запроса: `<relation[1]> = :parent_key`, постоянные колонки
-     * сущности (`FIXED`) и `<pk> NOT IN (названные)`.
+     * Условие «неназванные дети владельца» в `WHERE` запроса: `<relation[1]> = :parent_key`, условие
+     * сущности (`getCondition()`) и `<pk> NOT IN (названные)`.
      *
      * @param class-string<DatabaseEntitySource> $entity
      * @param list<int>                          $listed
@@ -110,8 +110,9 @@ readonly class EntityReplaceWriter implements PushExecutorInterface
             new NamedParameter('parent_key'),
         ));
         $parameters = ['parent_key' => $parent_key];
-        // Постоянные колонки сущности (`FIXED`): строка другого вида из той же таблицы не удалится
-        foreach (ModelTree::getFixedValueExpressions(entity: $entity) as $condition) {
+        // Условие сущности (`getCondition()`): строка таблицы вне сущности не удалится
+        $condition = $entity::getCondition();
+        if ($condition !== null) {
             $statement->where->and($condition);
         }
         if ($listed !== []) {

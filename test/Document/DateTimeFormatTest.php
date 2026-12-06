@@ -10,7 +10,7 @@ use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
-use Ggs\JsonApiEngine\Test\FixedColumn\Fixture\AccountLogResource;
+use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\AccountLogResource;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

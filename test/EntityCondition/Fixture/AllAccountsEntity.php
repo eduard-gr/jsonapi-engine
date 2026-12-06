@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Test\FixedColumn\Fixture;
+namespace Ggs\JsonApiEngine\Test\EntityCondition\Fixture;
 
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\EntityAttribute;
 
 /**
- * Удалённые аккаунты: строки той же таблицы `accounts` с заполненным `deleted_at` — условие `IS_NOT_NULL`.
+ * Вся таблица `accounts` без условия сущности: `deleted_at` — обычная колонка, выбирает клиент фильтром `null`.
  */
-final class RevokedAccountsEntity extends DatabaseEntitySource
+final class AllAccountsEntity extends DatabaseEntitySource
 {
     public const array TABLE = ['accounts'];
 
@@ -20,6 +20,6 @@ final class RevokedAccountsEntity extends DatabaseEntitySource
     #[EntityAttribute(type: self::STRING)]
     public const string LOGIN = 'login';
 
-    #[EntityAttribute(type: self::DATETIME, mode: self::READ | self::FIXED, value: self::IS_NOT_NULL)]
+    #[EntityAttribute(type: self::DATETIME, nullable: true, mode: self::READ)]
     public const string DELETED_AT = 'deleted_at';
 }

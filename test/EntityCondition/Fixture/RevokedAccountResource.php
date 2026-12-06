@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Test\FixedColumn\Fixture;
+namespace Ggs\JsonApiEngine\Test\EntityCondition\Fixture;
 
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
- * Удалённый аккаунт (`RevokedAccountsEntity`, условие `IS_NOT_NULL`), только чтение.
+ * Удалённый аккаунт (`RevokedAccountsEntity`, условие `deleted_at IS NOT NULL`), только чтение.
  */
 #[ResourceAttribute('id', column: RevokedAccountsEntity::ID)]
 #[ResourceAttribute('login', column: RevokedAccountsEntity::LOGIN)]

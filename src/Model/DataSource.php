@@ -18,8 +18,7 @@ namespace Ggs\JsonApiEngine\Model;
  * колонки, движок его только хранит). Вторая запись — константа `COLUMNS`: карта
  * `имя колонки => описание` с теми же ключами; в одном классе записи не смешиваются. Движок читает колонки через
  * `getColumns()` — в обоих случаях это карта `имя => массив описания`. Имя колонки — это колонка модели данных (`AbstractResource::getModel()`). `mode` — битовая маска режимов
- * (`MetadataInterface::READ`, `WRITE`, `FIXED`; без ключа — `READ | WRITE`); `FIXED` допустим только у
- * `DatabaseEntitySource`.
+ * (`MetadataInterface::READ`, `WRITE`; без ключа — `READ | WRITE`).
  *
  * Описанию верят: с настоящими данными его никто не сверяет. `validate()` проверяет только согласованность самих
  * констант. Тихий отказ: если данные разошлись с описанием, ошибки не будет — неверный тип даст неверное приведение
@@ -164,9 +163,7 @@ abstract class DataSource implements MetadataInterface
             if (\array_key_exists('mode', $description)) {
                 $mode = $description['mode'];
                 if (!\is_int($mode) || $mode <= 0 || ($mode & ~self::MODES) !== 0) {
-                    $errors[] = "{$location}: mode must be a mask of READ, WRITE and FIXED";
-                } elseif (($mode & self::FIXED) !== 0 && !is_subclass_of(static::class, DatabaseEntitySource::class)) {
-                    $errors[] = "{$location}: FIXED is supported only by " . DatabaseEntitySource::class;
+                    $errors[] = "{$location}: mode must be a mask of READ and WRITE";
                 }
             }
             foreach (['nullable', 'unique'] as $flag) {

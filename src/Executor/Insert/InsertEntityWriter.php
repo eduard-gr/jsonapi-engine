@@ -31,7 +31,8 @@ use sad_spirit\pg_builder\Values;
  *
  * Свои колонки — колонки модели этой таблицы из строки (`$columns`, их даёт `InsertPlanner::getEntities()` по
  * `ModelTree::getColumnTable()`) и колонки связи из `$link`, которые есть в сущности. Пишутся только присланные колонки:
- * неупомянутую база заполнит значением по умолчанию. Нет ни одной — `INSERT … DEFAULT VALUES`. Имя колонки в базе —
+ * неупомянутую база заполнит значением по умолчанию — так же заполняются колонки условия сущности
+ * (`DatabaseEntitySource::getCondition()`): вставка условие не применяет. Нет ни одной — `INSERT … DEFAULT VALUES`. Имя колонки в базе —
  * `DatabaseEntitySource::getColumn()`, SQL строит pg_builder, значения — именованные параметры, связанные `bindValue()` с типом по PHP
  * (как в EntityScanReader). Выполненный запрос с параметрами и ключом пишется в `error_log()` (отладка).
  *
@@ -66,9 +67,6 @@ final readonly class InsertEntityWriter implements EntityWriterInterface
         $values = [
             ...array_intersect_key($row, array_flip($this->columns)),
             ...array_intersect_key($link, $entity::getColumns()),
-            // Постоянные колонки сущности (`FIXED`): значение из описания, клиент его не присылает. Колонку с
-            // условием (`IS_NULL`/`IS_NOT_NULL`) записать нечем — её заполняет база
-            ...$entity::getFixedInsertValues(),
         ];
         $primary = $entity::getPrimaryKeyColumnName();
 

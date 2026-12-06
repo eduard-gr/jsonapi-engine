@@ -35,33 +35,21 @@ interface MetadataInterface
      * сочетать и добавлять новые. Без ключа `mode` — `READ | WRITE`.
      *  - `READ` — значение отдаётся клиенту;
      *  - `WRITE` — клиент может прислать значение при вставке и изменении;
-     *  - `FIXED` — постоянная колонка сущности (`DatabaseEntitySource`): значение задано в описании ключом `value`,
-     *    движок сам подставляет его условием при чтении, изменении и удалении и значением при вставке. Вместо
-     *    значения — условие `IS_NULL` / `IS_NOT_NULL` (ниже). С `WRITE` не сочетается; у атрибута ресурса и у
-     *    чужого источника не объявляется;
      *  - `OPTIONAL` — атрибут ресурса отдаётся только по запросу: клиент получает его, если назвал в `fields`, а
      *    без `fields` атрибута в ответе нет. Только у атрибута ресурса; у колонки источника не объявляется.
      */
     public const int READ = 1;
     public const int WRITE = 2;
-    public const int FIXED = 4;
     public const int OPTIONAL = 8;
 
     /** `READ | WRITE` — режим по умолчанию */
     public const int READ_WRITE = self::READ | self::WRITE;
 
     /** все известные биты режима колонки источника */
-    public const int MODES = self::READ | self::WRITE | self::FIXED;
+    public const int MODES = self::READ | self::WRITE;
 
     /** все известные биты режима атрибута ресурса */
     public const int ATTRIBUTE_MODES = self::READ | self::WRITE | self::OPTIONAL;
-
-    /**
-     * Условия постоянной колонки на месте значения (`mode: self::READ | self::FIXED, value: self::IS_NULL`):
-     * сущность — строки, у которых колонка пуста или заполнена (см. `FixedCondition`).
-     */
-    public const FixedCondition IS_NULL = FixedCondition::IsNull;
-    public const FixedCondition IS_NOT_NULL = FixedCondition::IsNotNull;
 
     public const array TYPES = [self::INT, self::FLOAT, self::STRING, self::BOOL, self::DATE, self::DATETIME, self::JSON];
 }

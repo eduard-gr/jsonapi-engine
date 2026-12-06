@@ -57,13 +57,3 @@ final class JsonUniqueEntity extends DatabaseEntitySource
     public const string DATA = 'data';
 }
 
-final class JsonFixedEntity extends DatabaseEntitySource
-{
-    public const array TABLE = ['components'];
-
-    #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
-    public const string ID = 'id';
-
-    #[EntityAttribute(type: self::JSON, mode: self::READ | self::FIXED, value: '{}')]
-    public const string DATA = 'data';
-}

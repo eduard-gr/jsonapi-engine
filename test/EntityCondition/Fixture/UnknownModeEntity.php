@@ -2,21 +2,21 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Test\FixedColumn\Fixture;
+namespace Ggs\JsonApiEngine\Test\EntityCondition\Fixture;
 
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\EntityAttribute;
 
 /**
- * Ошибка описания постоянной колонки: `value` без `FIXED`.
+ * Ошибка описания колонки: неизвестный бит режима.
  */
-final class ValueWithoutFixedEntity extends DatabaseEntitySource
+final class UnknownModeEntity extends DatabaseEntitySource
 {
     public const array TABLE = ['components'];
 
     #[EntityAttribute(type: self::INT, constraint: self::PRIMARY)]
     public const string USER_PROFILE_ID = 'user_profile_id';
 
-    #[EntityAttribute(type: self::INT, value: 70)]
+    #[EntityAttribute(type: self::INT, mode: 64)]
     public const string COMPONENT_ID = 'component_id';
 }

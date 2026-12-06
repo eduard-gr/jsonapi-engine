@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Test\FixedColumn\Fixture;
+namespace Ggs\JsonApiEngine\Test\EntityCondition\Fixture;
 
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Operator;

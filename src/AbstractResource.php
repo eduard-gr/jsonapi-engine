@@ -600,7 +600,7 @@ abstract class AbstractResource implements MetadataInterface
             if ($attribute->type !== null && !\in_array($attribute->type, self::TYPES, true)) {
                 $errors[] = "{$location}: unknown type {$attribute->type}";
             }
-            // Режим атрибута — маска READ, WRITE и OPTIONAL; FIXED бывает только у колонки сущности. WRITE без READ —
+            // Режим атрибута — маска READ, WRITE и OPTIONAL. WRITE без READ —
             // атрибут «только запись» (пароль): клиент его присылает, но не получает
             $mode = $attribute->mode;
             if ($mode <= 0 || ($mode & ~self::ATTRIBUTE_MODES) !== 0) {
@@ -623,11 +623,6 @@ abstract class AbstractResource implements MetadataInterface
             // id отдаётся всегда: первичный ключ не бывает «только по запросу»
             if (($mode & self::OPTIONAL) !== 0 && $attribute->constraint === self::PRIMARY) {
                 $errors[] = "{$location}: PRIMARY attribute can not be OPTIONAL";
-            }
-            // Постоянную колонку сущности (FIXED) пишет движок, клиент её не меняет
-            if (($mode & self::WRITE) !== 0 && $attribute->column !== null
-                    && (self::getModelTree()?->isFixedColumn($attribute->column) ?? false)) {
-                $errors[] = "{$location}: column {$attribute->column} is FIXED, declare mode: self::READ";
             }
             // Обязательный атрибут клиент должен прислать: без WRITE парсер его не примет, а id клиент не присылает
             if ($attribute->required !== 0) {
@@ -828,13 +823,6 @@ abstract class AbstractResource implements MetadataInterface
             $target_column_type = self::getColumnType($target, $target_column, $location, $errors);
             if ($target_column_type !== null && $target_column_type !== self::INT) {
                 $errors[] = "{$location}: column {$target_column} of {$target} must be INT, got {$target_column_type}";
-            }
-            // Постоянная колонка (FIXED) одинакова у всех строк сущности: связь на неё опираться не может
-            if (self::getModelTree()?->isFixedColumn($own_column) ?? false) {
-                $errors[] = "{$location}: column {$own_column} is FIXED and can not be a relationship key";
-            }
-            if (is_subclass_of($target, self::class) && ($target::getModelTree()?->isFixedColumn($target_column) ?? false)) {
-                $errors[] = "{$location}: column {$target_column} of {$target} is FIXED and can not be a relationship key";
             }
             if ($relationship instanceof OneToOne && !self::isUniqueColumn($target, $target_column)) {
                 $errors[] = "{$location}: column {$target_column} must be the primary key or a unique column of {$target}"

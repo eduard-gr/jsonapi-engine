@@ -66,8 +66,9 @@ final readonly class DeleteEntityWriter implements PushExecutorInterface
             new NamedParameter('key_id'),
         ));
         $parameters = ['key_id' => $operation->identity->id];
-        // Постоянные колонки сущности (`FIXED`): строка другого вида из той же таблицы не найдётся
-        foreach (ModelTree::getFixedValueExpressions(entity: $entity) as $condition) {
+        // Условие сущности (`getCondition()`): строка таблицы вне сущности не найдётся
+        $condition = $entity::getCondition();
+        if ($condition !== null) {
             $statement->where->and($condition);
         }
         // Колонки связи от родителя — условие принадлежности: чужой ребёнок не найдётся

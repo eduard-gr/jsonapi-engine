@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Ggs\JsonApiEngine\Test\FixedColumn\Fixture;
+namespace Ggs\JsonApiEngine\Test\EntityCondition\Fixture;
 
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
- * `tracking` над сущностью с постоянной колонкой `TrackingComponentEntity`: id — id профиля, `kind` — вид компонента, только чтение.
+ * `tracking` над сущностью с условием `TrackingComponentEntity`: id — id профиля, `kind` — вид компонента, только чтение.
  */
 #[ResourceAttribute('id', column: TrackingComponentEntity::USER_PROFILE_ID)]
 #[ResourceAttribute('data', column: TrackingComponentEntity::DATA)]

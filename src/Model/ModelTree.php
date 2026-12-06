@@ -5,9 +5,6 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Model;
 
 use sad_spirit\pg_builder\nodes\ColumnReference;
-use sad_spirit\pg_builder\enums\IsPredicate;
-use sad_spirit\pg_builder\nodes\expressions\Constant;
-use sad_spirit\pg_builder\nodes\expressions\IsExpression;
 use sad_spirit\pg_builder\nodes\expressions\OperatorExpression;
 use sad_spirit\pg_builder\nodes\Identifier;
 use sad_spirit\pg_builder\nodes\QualifiedName;
@@ -238,50 +235,6 @@ final class ModelTree
     }
 
     /**
-     * Условия постоянных колонок сущности: `<колонка таблицы> = <значение литералом>` на каждую колонку с
-     * `mode` с `FIXED` (`DatabaseEntitySource::getFixedValues()`), а у колонки с условием `FixedCondition` —
-     * `<колонка таблицы> IS NULL` / `IS NOT NULL`; пусто — постоянных колонок нет. Каждый вызов —
-     * новые узлы. Их добавляют в `WHERE` подзапрос чтения (`getFrom()`) и исполнители записи.
-     *
-     * @param class-string<DatabaseEntitySource> $entity
-     * @return list<OperatorExpression|IsExpression>
-     */
-    public static function getFixedValueExpressions(string $entity): array
-    {
-        $expressions = [];
-        foreach ($entity::getFixedValues() as $column => $value) {
-            if ($value instanceof FixedCondition) {
-                $expressions[] = new IsExpression(
-                    new ColumnReference($entity::getColumn($column)),
-                    IsPredicate::NULL,
-                    $value === FixedCondition::IsNotNull,
-                );
-                continue;
-            }
-            $expressions[] = new OperatorExpression(
-                '=',
-                new ColumnReference($entity::getColumn($column)),
-                Constant::createFromPHPValue($value),
-            );
-        }
-
-        return $expressions;
-    }
-
-    /**
-     * Постоянная ли это колонка модели (`mode` с `FIXED` у её сущности): клиент её не пишет, связь на неё не опирается.
-     */
-    public function isFixedColumn(string $column): bool
-    {
-        if (!isset($this->columns[$column])) {
-            return false;
-        }
-        $entity = $this->entities[$this->columns[$column][0]];
-
-        return is_subclass_of($entity, DatabaseEntitySource::class) && isset($entity::getFixedValues()[$column]);
-    }
-
-    /**
      * Читается ли модель из чужого источника (`ForeignDataSource`): тогда SQL у неё нет, данные отдаёт код источника.
      * У модели с ошибками — false.
      */
@@ -318,8 +271,8 @@ final class ModelTree
     }
 
     /**
-     * Поддерево модели в узлы pg_builder: лист — `RelationReference` с алиасом (у сущности с постоянными колонками —
-     * подзапрос `(select * from <таблица> where <колонка> = <значение>)` с тем же алиасом; условие `FixedCondition` — `<колонка> is [not] null`), соединение — `JoinExpression`
+     * Поддерево модели в узлы pg_builder: лист — `RelationReference` с алиасом (у сущности с условием
+     * (`DatabaseEntitySource::getCondition()`) — подзапрос `(select * from <таблица> where <условие>)` с тем же алиасом), соединение — `JoinExpression`
      * с `ON <правая колонка relation> = <левая колонка relation>`.
      *
      * @param array<string, mixed> $node
@@ -334,20 +287,18 @@ final class ModelTree
             }
             // TABLE — части имени таблицы (`['schema', 'table']`): каждая — отдельный идентификатор
             $table = new RelationReference(new QualifiedName(...$entity::TABLE));
-            $conditions = self::getFixedValueExpressions(entity: $entity);
-            if ($conditions === []) {
+            $condition = $entity::getCondition();
+            if ($condition === null) {
                 $table->setAlias(new Identifier(self::getAlias($alias, $node['leaf'])));
 
                 return $table;
             }
 
-            // Сущность с постоянными колонками — не вся таблица, а её строки с этими значениями: подзапрос на месте
+            // Сущность с условием — не вся таблица, а её строки, отвечающие условию: подзапрос на месте
             // таблицы. Так условие действует везде, где стоит таблица: в JOIN (а не в WHERE запроса) и в теле CTE
             $select = new Select(new TargetList([new Star()]));
             $select->from[] = $table;
-            foreach ($conditions as $condition) {
-                $select->where->and($condition);
-            }
+            $select->where->and($condition);
             $subselect = new Subselect($select);
             $subselect->setAlias(new Identifier(self::getAlias($alias, $node['leaf'])));
 

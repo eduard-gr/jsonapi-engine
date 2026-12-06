@@ -14,7 +14,7 @@ use Attribute;
  *     public const string VIN = 'vin';
  *
  * Колонка объявлена один раз: константа — её имя (на неё ссылаются ресурсы и модели), атрибут над ней — её
- * описание. `column` и `value` допустимы только у `DatabaseEntitySource`. Пишется одной строкой. Читает
+ * описание. `column` допустим только у `DatabaseEntitySource`. Пишется одной строкой. Читает
  * `DataSource::getColumns()`: атрибуты констант класса в порядке объявления, каждое описание — массивом
  * (`getDescription()`), с которым работает движок. Вторая запись тех же описаний — константа `COLUMNS` (массив
  * `имя => описание` с ключами, равными параметрам); в одном классе они не смешиваются. Только данные, ничего не
@@ -30,9 +30,7 @@ final readonly class EntityAttribute
      * @param class-string|null $references сущность, на первичный ключ которой ссылается колонка
      * @param bool              $unique     значение уникально в таблице
      * @param bool              $nullable   в колонке бывает NULL
-     * @param int|null          $mode       маска `READ`, `WRITE`, `FIXED`; null — по умолчанию (`READ_WRITE`)
-     * @param mixed             $value      значение фиксированной колонки (`FIXED`) либо условие
-     *                                      `MetadataInterface::IS_NULL` / `IS_NOT_NULL` (`FixedCondition`)
+     * @param int|null          $mode       маска `READ`, `WRITE`; null — по умолчанию (`READ_WRITE`)
      */
     public function __construct(
         public string $type,
@@ -42,7 +40,6 @@ final readonly class EntityAttribute
         public bool $unique = false,
         public bool $nullable = false,
         public ?int $mode = null,
-        public mixed $value = null,
     ) {
     }
 
@@ -72,9 +69,6 @@ final readonly class EntityAttribute
         }
         if ($this->mode !== null) {
             $description['mode'] = $this->mode;
-        }
-        if ($this->value !== null) {
-            $description['value'] = $this->value;
         }
 
         return $description;
