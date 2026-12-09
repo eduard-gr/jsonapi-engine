@@ -10,7 +10,8 @@ namespace Ggs\JsonApiEngine\Exception;
  *
  * Реализуют: `Parser\Exception\InvalidQueryException`, `Parser\Exception\InvalidDocumentException`, `Parser\Exception\ResourceNotFoundException`
  * (разбор, до первого запроса), `Executor\Exception\SelectNotFoundException` (чтение),
- * `Executor\Exception\WriteNotFoundException`, `Executor\Exception\WriteInvalidAttributeException`, `Executor\Exception\WriteConstraintException`
+ * `Executor\Exception\WriteNotFoundException`, `Executor\Exception\WriteForbiddenException`,
+ * `Executor\Exception\WriteInvalidAttributeException`, `Executor\Exception\WriteConstraintException`
  * (запись). Всё остальное из движка — `LogicException` (ошибка описания или кода), исключения PDO (ошибка базы, не
  * узнанная как нарушение ограничения), исключение контейнера — отказом клиенту не является: это 500.
  *

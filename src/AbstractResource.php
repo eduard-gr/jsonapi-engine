@@ -121,7 +121,7 @@ abstract class AbstractResource implements MetadataInterface
     /** Ресурс можно изменять: корень `PATCH` и ребёнок `{id}` с ресурсом в `included` */
     public const int UPDATE = 2;
 
-    /** Ресурс можно удалять: корень `DELETE` и удаление документом `PATCH` (`meta.op: remove`, замена связи) */
+    /** Ресурс можно удалять: корень `DELETE` и удаление документом `PATCH` (ребёнок не назван в списке связи, замена to-one) */
     public const int DELETE = 4;
 
     private const int KNOWN_METHODS = self::INSERT | self::UPDATE | self::DELETE;
@@ -539,10 +539,11 @@ abstract class AbstractResource implements MetadataInterface
      * Без бита `INSERT` ресурс создать нельзя — ни корнем документа, ни новым ребёнком по `lid`; без `UPDATE` — изменить
      * (корень PATCH, даже если меняются только его связи, и ребёнок `{id}` + ресурс в `included`; изменение связи по
      * внешнему ключу — изменение владельца, цель не трогается); без `DELETE` — удалить (корень `DELETE /…/{id}` и
-     * цель связи по владению, когда документ PATCH может удалить её ресурсы: `meta.op: remove`, полная замена
-     * to-many, замена to-one через `lid` или `null` — по форме документа, а не по данным). Отказ —
+     * цель связи по владению, когда документ PATCH удаляет её ресурсы: замена to-one через `lid` или `null` — по
+     * форме документа; список to-many, в котором назван не каждый ребёнок владельца, — по данным базы). Отказ —
      * `Parser\Write\WriteDocumentParser`, 403 до первого запроса в базу; планировщики и `InsertResourceWriter`
-     * бросают `LogicException`.
+     * бросают `LogicException`. Отказ по данным базы — неполный список to-many над детьми без `DELETE` — приходит при
+     * выполнении: `Executor\Exception\WriteForbiddenException`, тоже 403.
      *
      * Сослаться на существующую запись `{type, id}` и назвать ребёнка `{id}` без ресурса в `included`
      * (`KeepOperation`) можно при любой маске. Читать можно любой ресурс. Потомков удаляемого ресурса удаляет база

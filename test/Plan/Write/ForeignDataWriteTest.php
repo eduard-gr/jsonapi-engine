@@ -63,7 +63,12 @@ final class ForeignDataWriteTest extends TestCase
         self::assertSame(WritableNotesSource::class, $keep->source);
     }
 
-    public function testChildrenInForeignDataUnderEntityParent(): void
+    /**
+     * Список связи у владельца, который уже есть в базе, — её полный состав: детей владельца находит SQL по таблице
+     * ребёнка, а у ребёнка над чужим источником таблицы нет. Поэтому такую связь планировщик не строит — даже когда
+     * в списке только новый ребёнок.
+     */
+    public function testChildrenInForeignDataUnderExistingParentAreNotPlanned(): void
     {
         $statements = [new UpdateDocumentParser()->parse(
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NotedCertificateResource::class, id: '1')]),
@@ -71,28 +76,15 @@ final class ForeignDataWriteTest extends TestCase
                 'data' => [
                     'type' => 'certificate',
                     'id' => '1',
-                    'relationships' => ['notes' => ['data' => [['type' => 'note', 'lid' => 'n1', 'meta' => ['op' => 'add']]]]],
+                    'relationships' => ['notes' => ['data' => [['type' => 'note', 'lid' => 'n1']]]],
                 ],
                 'included' => [['type' => 'note', 'lid' => 'n1', 'attributes' => ['text' => 'new']]],
             ],
         )];
-        $plan = new WritePlanner()->plan(resource: NotedCertificateResource::class, statements: $statements)->input;
 
-        self::assertInstanceOf(WriteJoinNode::class, $plan);
-        self::assertInstanceOf(WriteOperationNode::class, $plan->child);
-        self::assertInstanceOf(InsertForeignDataNode::class, $plan->child->add?->input);
-
-        $source = new WritableNotesSource();
-        $pdo = getPDO();
-        $pdo->beginTransaction();
-        try {
-            self::getBuilder(source: $source)->getRoot(plan: new WritePlanner()->plan(resource: NotedCertificateResource::class, statements: $statements), statements: $statements)->execute();
-        } finally {
-            $pdo->rollBack();
-        }
-
-        // Колонку связи с родителем источник получает в строке вставки
-        self::assertSame([WritableNotesSource::CERTIFICATE_ID => 1, WritableNotesSource::TEXT => 'new', WritableNotesSource::ID => 3], $source->rows[3]);
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('full replacement of children kept in a foreign data source');
+        new WritePlanner()->plan(resource: NotedCertificateResource::class, statements: $statements);
     }
 
     public function testWritersCallForeignDataWithRouteArguments(): void

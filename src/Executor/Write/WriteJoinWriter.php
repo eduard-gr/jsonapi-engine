@@ -9,13 +9,15 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use LogicException;
 
 /**
- * Связь по владению (to-many и to-one) при записи: родитель (`parent`), затем его дети из
+ * Связь по владению при записи, которая только передаёт детей (связь «к одному»; связь «один ко многим» у новых
+ * владельцев — у существующих её выполняет `AbstractEntityReplaceJoinWriter`): родитель (`parent`), затем его дети из
  * `getRelationship(name)->children` в `child` с `link = [relation[1] => keys[relation[0]]]`. Строит `WriterBuilder` по
  * `WriteJoinNode`. To-one приходит от парсера тем же списком (один ребёнок). Сам в базу не пишет.
  *
  * Поток: операция с поддеревом → `parent` → ключи → каждый ребёнок в `child` по порядку (парсер уже упорядочил:
  * удаления, оставленные и изменённые, вставки) → ключи родителя наверх. Связи у операции нет — дети не трогаются.
- * Полную замену выполняет `EntityReplaceWriter` (или `EntityManualReplaceWriter`) внутри `parent`, то есть до детей.
+ * Замену связи «к одному» выполняет `EntityReplaceWriter` (или `EntityManualReplaceWriter`) внутри `parent`, то есть
+ * до детей.
  *
  * Ключи владельца — то, что вернул его исполнитель: у ресурса, который пишет себя сам (`Manual…ResourceWriter`), —
  * то, что вернул метод ресурса. Нет в них колонки `relation[0]` — `LogicException` здесь, у первого же ребёнка.

@@ -10,7 +10,7 @@ use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
 use Ggs\JsonApiEngine\Executor\Delete\ManualDeleteResourceWriter;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Update\ManualUpdateResourceWriter;
-use Ggs\JsonApiEngine\Executor\Write\EntityManualReplaceWriter;
+use Ggs\JsonApiEngine\Executor\Write\EntityManualReplaceJoinWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
@@ -20,7 +20,7 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
 use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
-use Ggs\JsonApiEngine\Plan\Write\EntityManualReplaceNode;
+use Ggs\JsonApiEngine\Plan\Write\EntityManualReplaceJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\EntityRouteParentNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
@@ -105,73 +105,28 @@ final class ManualWriteTest extends TestCase
         $writer->execute();
     }
 
-    public function testChildrenUnderEntityParentGetTheLink(): void
-    {
-        $note = new SelfWritingNoteResource();
-        $statements = [self::getParentUpdate(notes: [
-            ['type' => 'note', 'id' => '1', 'meta' => ['op' => 'update']],
-            ['type' => 'note', 'lid' => 'n1', 'meta' => ['op' => 'add']],
-        ], included: [
-            ['type' => 'note', 'id' => '1', 'attributes' => ['text' => 'changed']],
-            ['type' => 'note', 'lid' => 'n1', 'attributes' => ['text' => 'new']],
-        ])];
-
-        $plan = new WritePlanner()->plan(resource: SelfNotedCertificateResource::class, statements: $statements);
-        self::assertInstanceOf(WriteJoinNode::class, $plan->input);
-        self::assertInstanceOf(WriteOperationNode::class, $plan->input->child);
-        self::assertInstanceOf(ManualInsertResourceNode::class, $plan->input->child->add);
-        self::assertInstanceOf(ManualUpdateResourceNode::class, $plan->input->child->update);
-
-        self::getWriter(note: $note, resource: SelfNotedCertificateResource::class, statements: $statements)->execute();
-
-        $link = [WritableNotesSource::CERTIFICATE_ID => 1];
-        self::assertSame(
-            [['method' => 'update', 'link' => $link], ['method' => 'insert', 'link' => $link]],
-            $note->calls,
-        );
-        self::assertSame('changed', $note->rows[1][WritableNotesSource::TEXT]);
-        self::assertSame(
-            [WritableNotesSource::ID => 3, WritableNotesSource::CERTIFICATE_ID => 1, WritableNotesSource::TEXT => 'new'],
-            $note->rows[3],
-        );
-    }
-
-    public function testChildOfAnotherParentIsNotFound(): void
-    {
-        // Заметка 2 принадлежит сертификату 2: метод ресурса сам сверяет колонку связи и возвращает пусто
-        $statements = [self::getParentUpdate(notes: [
-            ['type' => 'note', 'id' => '2', 'meta' => ['op' => 'remove']],
-        ], included: [])];
-        $note = new SelfWritingNoteResource();
-        $writer = self::getWriter(note: $note, resource: SelfNotedCertificateResource::class, statements: $statements);
-
-        try {
-            $writer->execute();
-            self::fail('a child of another parent must not be found');
-        } catch (WriteNotFoundException) {
-            self::assertArrayHasKey(2, $note->rows);
-        }
-    }
-
     public function testFullReplacementDeletesUnnamedChildrenWithTheMethod(): void
     {
         $pdo = getPDO();
-        // Домены сертификата 1 — 1, 2, 3, …; назван только первый, третий метод считает уже удалённым
+        // Домены сертификата 1 — 1, 2, 3, …; назван только первый
         $ids = self::getDomainIds(pdo: $pdo);
         self::assertGreaterThanOrEqual(3, \count($ids));
         $domain = new SelfDeletingDomainResource(
             pdo: $pdo,
-            absent: [$ids[2]],
         );
         $statements = [self::getDomainsReplacement(domains: [['type' => 'domain', 'id' => (string) $ids[0]]])];
 
+        // Один узел связи; названный домен только оставлен, но место детей есть: в него уйдут операции удаления,
+        // которые создаёт исполнитель, — у места одна ветвь remove с методом ресурса
         $plan = new WritePlanner()->plan(resource: SelfDomainedCertificateResource::class, statements: $statements);
-        self::assertInstanceOf(WriteJoinNode::class, $plan->input);
-        self::assertInstanceOf(EntityManualReplaceNode::class, $plan->input->parent);
+        self::assertInstanceOf(EntityManualReplaceJoinNode::class, $plan->input);
+        self::assertInstanceOf(WriteOperationNode::class, $plan->input->child);
+        self::assertInstanceOf(ManualDeleteResourceNode::class, $plan->input->child->remove);
+        self::assertNull($plan->input->child->keep);
 
         $writer = self::getDomainsWriter(pdo: $pdo, domain: $domain, plan: $plan, statements: $statements);
         self::assertStringContainsString(
-            (string) json_encode(EntityManualReplaceWriter::class),
+            (string) json_encode(EntityManualReplaceJoinWriter::class),
             (string) json_encode($writer->explain()),
         );
 
@@ -186,8 +141,60 @@ final class ManualWriteTest extends TestCase
                 ),
                 $domain->calls,
             );
-            // Остались названный домен и тот, который метод не тронул (пустые ключи — не ошибка)
-            self::assertSame([$ids[0], $ids[2]], self::getDomainIds(pdo: $pdo));
+            // Остался только названный домен
+            self::assertSame([$ids[0]], self::getDomainIds(pdo: $pdo));
+        } finally {
+            $pdo->rollBack();
+        }
+    }
+
+    /**
+     * Пустые ключи от `delete()` при замене связи — ошибка, как при любом удалении: ребёнка прочитал и заблокировал
+     * сам узел связи, метод по контракту обязан вернуть его первичный ключ.
+     */
+    public function testEmptyKeysOfDeleteDuringReplacementAreNotFound(): void
+    {
+        $pdo = getPDO();
+        $ids = self::getDomainIds(pdo: $pdo);
+        // Третий домен метод считает уже удалённым и возвращает пусто
+        $domain = new SelfDeletingDomainResource(
+            pdo: $pdo,
+            absent: [$ids[2]],
+        );
+        $statements = [self::getDomainsReplacement(domains: [['type' => 'domain', 'id' => (string) $ids[0]]])];
+        $plan = new WritePlanner()->plan(resource: SelfDomainedCertificateResource::class, statements: $statements);
+
+        $pdo->beginTransaction();
+        try {
+            self::getDomainsWriter(pdo: $pdo, domain: $domain, plan: $plan, statements: $statements)->execute();
+            self::fail('WriteNotFoundException expected');
+        } catch (WriteNotFoundException $exception) {
+            self::assertSame(['type' => 'domain', 'id' => (string) $ids[2]], $exception->toError()['meta']);
+        } finally {
+            $pdo->rollBack();
+        }
+    }
+
+    /**
+     * Названный ребёнок, которого нет среди детей владельца, — 404 до первого вызова метода ресурса.
+     */
+    public function testForeignListedChildIsRejectedBeforeAnyDelete(): void
+    {
+        $pdo = getPDO();
+        $domain = new SelfDeletingDomainResource(
+            pdo: $pdo,
+        );
+        // Домен 4 принадлежит сертификату 2
+        $statements = [self::getDomainsReplacement(domains: [['type' => 'domain', 'id' => '4']])];
+        $plan = new WritePlanner()->plan(resource: SelfDomainedCertificateResource::class, statements: $statements);
+
+        $pdo->beginTransaction();
+        try {
+            self::getDomainsWriter(pdo: $pdo, domain: $domain, plan: $plan, statements: $statements)->execute();
+            self::fail('WriteNotFoundException expected');
+        } catch (WriteNotFoundException $exception) {
+            self::assertSame(['type' => 'domain', 'id' => '4'], $exception->toError()['meta']);
+            self::assertSame([], $domain->calls);
         } finally {
             $pdo->rollBack();
         }
@@ -202,9 +209,11 @@ final class ManualWriteTest extends TestCase
         );
         $statements = [self::getDomainsReplacement(domains: [])];
 
-        // Замена пустым: детей нет, узла связи нет — только узел замены
+        // Пустой список: детей в документе нет, но место детей с ветвью remove есть — удаляет метод ресурса
         $plan = new WritePlanner()->plan(resource: SelfDomainedCertificateResource::class, statements: $statements);
-        self::assertInstanceOf(EntityManualReplaceNode::class, $plan->input);
+        self::assertInstanceOf(EntityManualReplaceJoinNode::class, $plan->input);
+        self::assertInstanceOf(WriteOperationNode::class, $plan->input->child);
+        self::assertInstanceOf(ManualDeleteResourceNode::class, $plan->input->child->remove);
 
         $pdo->beginTransaction();
         try {
@@ -218,7 +227,9 @@ final class ManualWriteTest extends TestCase
 
     public function testFullReplacementOfChildrenInForeignDataIsStillRejected(): void
     {
-        // Неназванных детей находит SQL по таблице: у ребёнка над чужим источником это невозможно и со своим delete()
+        // Детей владельца находит SQL по таблице: у ребёнка над чужим источником это невозможно и со своим delete().
+        // Список связи у существующего владельца — всегда её полный состав, поэтому детей над чужим источником через
+        // владельца, который уже есть в базе, записать нельзя вовсе (ни добавить, ни изменить, ни удалить)
         $statements = [self::getParentUpdate(notes: [['type' => 'note', 'id' => '1']], included: [])];
 
         $this->expectException(LogicException::class);
@@ -415,7 +426,7 @@ final class ManualWriteTest extends TestCase
     }
 
     /**
-     * PATCH /certificates/1 с полной заменой связи `domains` (элементы без `meta.op`).
+     * PATCH /certificates/1 со списком связи `domains` — её полным составом.
      *
      * @param list<array<string, mixed>> $domains
      */

@@ -25,14 +25,15 @@ use LogicException;
  * `Parser\Update\UpdateDocumentParser` (PATCH), `Parser\Delete\DeleteDocumentParser` (DELETE), у каждого один
  * публичный метод `parse()`. Общего абстрактного `parse()` нет: входы и результаты разные (см. ниже). Здесь — всё,
  * что у них общее: индекс `included`, `lid`, атрибуты, связи, обязательность. POST — частный случай PATCH: корень
- * новый, у его потомков только `lid` (существующих детей у нового ресурса нет), пометок `meta.op` нет, полной
- * замены нет; поэтому PATCH-документ с новыми детьми разбирается тем же кодом, что POST. Все ошибки клиента при
+ * новый, у его потомков только `lid` (существующих детей у нового ресурса нет), замены нет; поэтому PATCH-документ с новыми детьми разбирается тем же кодом, что POST. Все ошибки клиента при
  * разборе бросаются только в парсерах; дальше дерево операций считается корректным.
  *
  * Формат документа — JSON:API с двумя дополнениями: новые связанные ресурсы лежат в `included` и названы `lid`
- * (sideposting), а операция над элементом связи to-many — в `meta.op` идентификатора (`add`, `update`, `remove`;
- * правила — в докблоке `RelationshipOperation`). Список to-many без единой пометки — стандартная полная замена
- * JSON:API; хоть одна пометка — частичное изменение. Связь to-one по владению — без `meta.op`, по форме: `{lid}` +
+ * (sideposting), а существующий ресурс, названный в связи `{type, id}` и присланный в `included`, изменяется.
+ * Список связи to-many — всегда её полный состав, стандартная полная замена JSON:API: удалить ребёнка — прислать
+ * список без него, добавить — назвать в списке с `lid`, изменить — назвать и положить в `included`, убрать всех —
+ * пустой список, не трогать связь — не присылать её (правила — в докблоке `RelationshipOperation`). Пометок
+ * операции у элементов списка (`meta.op`) нет: документ с ней — 400. Связь to-one по владению — по форме: `{lid}` +
  * included — замена, `{id}` + included — изменение, `{id}` — проверка, `null` — удаление текущего.
  *
  * Поток: документ + путь маршрута (`Route\RoutePath`; ресурс точки входа — его последнее звено) → корни дерева
@@ -40,8 +41,8 @@ use LogicException;
  * `InsertOperation` или `UpdateOperation` (атрибуты, связи по внешнему ключу `references`, связи по владению
  * `relationships`); идентификатор без ресурса — `KeepOperation` или `DeleteOperation`; связь по владению —
  * `RelationshipOperation` (to-one — тот же список из одной операции или пустой), дети уже в порядке выполнения
- * (удаления, оставленные и изменённые, вставки). Объекты документа, `included`, `lid` как ключ поиска и пометка
- * `meta.op` дальше разбора не идут; место в документе (JSON Pointer) разбор знает сам и в дерево не кладёт.
+ * (оставленные и изменённые, вставки). Объекты документа, `included` и `lid` как ключ поиска дальше разбора не
+ * идут; место в документе (JSON Pointer) разбор знает сам и в дерево не кладёт.
  *
  * Три парсера, общее ядро:
  *  - `InsertDocumentParser::parse(document, route)` — путь к коллекции, результат — список `InsertOperation`;
@@ -54,9 +55,11 @@ use LogicException;
  * `""` на корень, вызывающий передаёт результат `json_decode()` как есть); форма `attributes`/`relationships` (объекты), атрибут известен,
  * не первичный ключ, не `mode` READ, `null` только у `nullable`; связь известна и у неё есть `data`; по внешнему
  * ключу — `{type, id}` нужного типа или null; по владению — to-many (список) и to-one (ресурс или null); тип и
- * `meta.op` элементов; методы ресурсов (`AbstractResource::getMethods()`, 403): вставка — `INSERT`, изменение (корень PATCH, ребёнок `{id}` +
- * included; изменение связи по внешнему ключу — изменение владельца) — `UPDATE`, удаление, полная замена to-many
- * и замена to-one (`lid`, `null`) — `DELETE` у цели (по форме документа); у нового ресурса — только новые дети;
+ * отсутствие `meta.op` у элементов; методы ресурсов (`AbstractResource::getMethods()`, 403): вставка — `INSERT`,
+ * изменение (корень PATCH, ребёнок `{id}` + included; изменение связи по внешнему ключу — изменение владельца) —
+ * `UPDATE`, удаление и замена to-one (`lid`, `null`) — `DELETE` у цели (по форме документа). Список to-many над
+ * детьми без `DELETE` парсер не отклоняет: удалит ли он кого-нибудь, видно только по базе — неполный список
+ * отклоняет исполнение (`Executor\Write\EntityThrowIfUnlistedJoinWriter`, 403); у нового ресурса — только новые дети;
  * повторы; каждый ресурс `included` использован ровно один раз (дерево, циклов нет); обязательные атрибуты и связи
  * каждого ресурса по его операции (`required` — маска `AbstractResource::INSERT`/`UPDATE`, см. `checkRequired()`). Ошибки —
  * `InvalidDocumentException` 400/403/409 с JSON Pointer.
@@ -82,8 +85,8 @@ use LogicException;
  *    `ResourceNotFoundException` (404), до парсера;
  *  - `lid` — непустая строка (400) везде, где он назван: у корня, в `included`, в идентификаторе связи; список
  *    или объект на его месте в ключ не превратить;
- *  - пометка элемента связи (`getMarker()`): `meta` — объект, `op` — `add`, `update` или `remove`; кривая пометка
- *    (`meta` строкой, `op: null`) — 400, а не «пометки нет»: иначе список молча стал бы полной заменой;
+ *  - пометка элемента связи `meta.op` — 400 при любом значении, `meta` не объектом — тоже (`throwIfMarked()`):
+ *    документ старого формата с частичным списком нельзя молча принять за полный состав связи;
  *  - значение атрибута — скаляр или `null` (400), если его раскладывает по колонкам движок. Составное значение
  *    (список, объект) принимается только у ресурса со своим кодом для этой операции: `DeserializeInterface`, а при
  *    вставке и изменении — `InsertInterface` и `UpdateInterface` соответственно, — и у атрибута типа `json`.
@@ -449,7 +452,7 @@ abstract class WriteDocumentParser
      * если атрибут `nullable`; у изменяемого (`UPDATE`) можно ли прислать `null`, решает `nullable` (проверено выше) —
      * так атрибут, обязательный при вставке, потом можно обнулить. Связь должна
      * быть прислана непустой: по внешнему ключу — не `null`; по владению — хотя бы один ребёнок, который останется
-     * после запроса (удаляемые `meta.op: remove` не в счёт). Проверка по форме документа, без запросов в базу;
+     * после запроса. Проверка по форме документа, без запросов в базу;
      * указатель ошибки — на ближайший существующий член документа.
      *
      * @param class-string<AbstractResource>                   $class
@@ -587,8 +590,10 @@ abstract class WriteDocumentParser
     }
 
     /**
-     * Список связи по владению → операции над детьми в порядке выполнения и признак полной замены. Правила — в
-     * докблоке `RelationshipOperation`.
+     * Список связи по владению «один ко многим» → операции над детьми в порядке выполнения. Список — полный состав
+     * связи: `replace` стоит у любого владельца, который уже есть в базе. Правила — в докблоке
+     * `RelationshipOperation`. Можно ли удалять детей, здесь не проверяется: полон ли список, видно только по базе —
+     * это решает исполнитель связи (`Executor\Write\EntityThrowIfUnlistedJoinWriter`, 403).
      *
      * @param class-string<AbstractResource> $target
      */
@@ -602,26 +607,6 @@ abstract class WriteDocumentParser
                 status: '400',
             );
         }
-        // Пометки разбираются до решения «полная замена или частичное изменение»: кривая пометка — ошибка, а не
-        // «пометки нет» (иначе список молча стал бы полной заменой и удалил неназванных детей)
-        $markers = array_map(
-            static fn(mixed $identifier, int $position): ?string => self::getMarker(
-                identifier: $identifier,
-                pointer: "{$pointer}/data/{$position}",
-            ),
-            $identifiers,
-            array_keys($identifiers),
-        );
-        $marked = array_filter($markers, static fn(?string $marker): bool => $marker !== null);
-        if ($marked === [] && !$parent_is_new) {
-            self::deletable(
-                target: $target,
-                pointer: "{$pointer}/data",
-                detail: "a list without meta.op replaces the relationship and deletes unlisted {$target::getType()}, "
-                    . 'which can not be deleted: mark elements with meta.op for a partial change',
-            );
-        }
-
         $children = [];
         $seen = [];
         foreach ($identifiers as $position => $identifier) {
@@ -642,18 +627,11 @@ abstract class WriteDocumentParser
                 );
             }
             $seen[$key] = true;
-            $marker = $markers[$position];
+            self::throwIfMarked(identifier: $identifier, pointer: $identifier_pointer);
             $included = $this->included[$key] ?? null;
 
             // Новый ребёнок: только с ресурсом в included
             if (isset($identifier['lid'])) {
-                if ($marker !== null && $marker !== 'add') {
-                    throw new InvalidDocumentException(
-                        detail: 'a resource with lid can only be added',
-                        pointer: "{$identifier_pointer}/meta/op",
-                        status: '400',
-                    );
-                }
                 if ($included === null) {
                     throw new InvalidDocumentException(
                         detail: "{$key} is not in included",
@@ -678,35 +656,9 @@ abstract class WriteDocumentParser
                     status: '400',
                 );
             }
-            if ($marker === 'add') {
-                throw new InvalidDocumentException(
-                    detail: 'moving an existing resource to another parent is not supported',
-                    pointer: "{$identifier_pointer}/meta/op",
-                    status: '400',
-                );
-            }
             $identity = new PersistentIdentity(
                 id: (int) $identifier['id'],
             );
-            if ($marker === 'remove') {
-                self::deletable(
-                    target: $target,
-                    pointer: $identifier_pointer,
-                    detail: "{$target::getType()} can not be deleted",
-                );
-                if ($included !== null) {
-                    throw new InvalidDocumentException(
-                        detail: "{$key} is removed, it can not be in included",
-                        pointer: $included['pointer'],
-                        status: '400',
-                    );
-                }
-                $children[] = new DeleteOperation(
-                    resource: $target,
-                    identity: $identity,
-                );
-                continue;
-            }
             if ($included !== null) {
                 $this->markUsed(key: $key, pointer: $identifier_pointer);
                 $children[] = $this->getUpdateOperation(
@@ -715,13 +667,6 @@ abstract class WriteDocumentParser
                     pointer: $included['pointer'],
                 );
                 continue;
-            }
-            if ($marker === 'update') {
-                throw new InvalidDocumentException(
-                    detail: "update needs {$key} in included",
-                    pointer: $identifier_pointer,
-                    status: '400',
-                );
             }
             $children[] = new KeepOperation(
                 resource: $target,
@@ -736,13 +681,14 @@ abstract class WriteDocumentParser
         );
 
         return new RelationshipOperation(
-            replace: $marked === [] && !$parent_is_new,
+            replace: !$parent_is_new,
             children: $children,
         );
     }
 
     /**
-     * Место операции в порядке выполнения внутри связи: удаления, затем оставленные и изменённые, затем вставки.
+     * Место операции в порядке выполнения внутри связи: оставленные и изменённые, затем вставки (удалений среди
+     * операций документа нет; место для них оставлено первым).
      */
     private static function getOrder(WriteOperation $operation): int
     {
@@ -758,7 +704,7 @@ abstract class WriteDocumentParser
 
     /**
      * Связь to-one по владению (`delivery`) → операция над ребёнком (список из одной или пустой) и признак замены.
-     * `meta.op` не нужен, операцию даёт форма:
+     * Операцию даёт форма:
      *
      *     {type, lid} + ресурс в included   замена: текущий ребёнок удаляется, новый вставляется (InsertOperation)
      *     {type, id}  + ресурс в included   UpdateOperation текущего ребёнка (чужой — 404)
@@ -805,13 +751,7 @@ abstract class WriteDocumentParser
                 status: '400',
             );
         }
-        if (self::getMarker(identifier: $identifier, pointer: $identifier_pointer) !== null) {
-            throw new InvalidDocumentException(
-                detail: 'a to-one relationship takes no op: lid replaces, id keeps or updates, null removes',
-                pointer: "{$identifier_pointer}/meta/op",
-                status: '400',
-            );
-        }
+        self::throwIfMarked(identifier: $identifier, pointer: $identifier_pointer);
         $included = $this->included[$key] ?? null;
 
         if (isset($identifier['lid'])) {
@@ -898,17 +838,18 @@ abstract class WriteDocumentParser
      * "type:id:<id>" или "type:lid:<lid>"; ровно одно из `id`/`lid`.
      */
     /**
-     * Пометка операции у идентификатора элемента связи: `meta.op` — `add`, `update` или `remove`; члена `meta` нет
-     * или в нём нет `op` — null (пометки нет). Всё остальное — 400: `meta` не объект, `op` — не одно из трёх значений
-     * (в том числе `null`). Строгость здесь защищает данные: список to-many без пометок — полная замена.
+     * Пометка операции `meta.op` у идентификатора элемента связи не поддерживается — 400 при любом значении. Раньше
+     * она делала список частичным (`add`, `update`, `remove`); теперь список — всегда полный состав связи, и
+     * документ старого формата нельзя молча прочитать по-новому: элемент с `remove` был бы оставлен, а неназванные
+     * дети удалены. Сам член `meta` обязан быть объектом (строка, список, `null` — 400); другие его члены парсер не
+     * читает.
      *
-     * @return 'add'|'update'|'remove'|null
      * @throws InvalidDocumentException
      */
-    private static function getMarker(mixed $identifier, string $pointer): ?string
+    private static function throwIfMarked(mixed $identifier, string $pointer): void
     {
         if (!is_array($identifier) || !array_key_exists('meta', $identifier)) {
-            return null;
+            return;
         }
         $meta = $identifier['meta'];
         if (!is_array($meta) || ($meta !== [] && array_is_list($meta))) {
@@ -918,18 +859,13 @@ abstract class WriteDocumentParser
                 status: '400',
             );
         }
-        if (!array_key_exists('op', $meta)) {
-            return null;
-        }
-        if (!in_array($meta['op'], ['add', 'update', 'remove'], true)) {
+        if (array_key_exists('op', $meta)) {
             throw new InvalidDocumentException(
-                detail: 'op must be add, update or remove',
+                detail: 'meta.op is not supported: the list is the full membership of the relationship',
                 pointer: "{$pointer}/meta/op",
                 status: '400',
             );
         }
-
-        return $meta['op'];
     }
 
     /**

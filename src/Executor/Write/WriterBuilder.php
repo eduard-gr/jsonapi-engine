@@ -45,6 +45,10 @@ use Ggs\JsonApiEngine\Plan\Delete\DeleteEntityNode;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateForeignDataNode;
+use Ggs\JsonApiEngine\Plan\Write\AbstractEntityReplaceJoinNode;
+use Ggs\JsonApiEngine\Plan\Write\EntityManualReplaceJoinNode;
+use Ggs\JsonApiEngine\Plan\Write\EntityReplaceJoinNode;
+use Ggs\JsonApiEngine\Plan\Write\EntityThrowIfUnlistedJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\KeepForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
 use Ggs\JsonApiEngine\Plan\Write\KeepEntityNode;
@@ -71,9 +75,12 @@ use Psr\Container\ContainerInterface;
  * переиспользуемый). Чего нет в плане, даёт вызывающий: корни дерева операций и id родителя из вложенного маршрута.
  *
  * Узел плана и исполнитель соответствуют по основе имени: `WriteRootNode` → `WriteRootWriter`, `EntityRouteParentNode` →
- * `EntityRouteParentWriter` (звенья пути с их id — из плана), `WriteJoinNode` → `WriteJoinWriter`,
+ * `EntityRouteParentWriter` (звенья пути с их id — из плана), `WriteJoinNode` → `WriteJoinWriter`, наследники
+ * `AbstractEntityReplaceJoinNode` (связь «один ко многим» у владельца, который уже есть в базе) —
+ * `EntityReplaceJoinNode` → `EntityReplaceJoinWriter`, `EntityManualReplaceJoinNode` → `EntityManualReplaceJoinWriter`,
+ * `EntityThrowIfUnlistedJoinNode` → `EntityThrowIfUnlistedJoinWriter` (места детей у них может не быть),
  * `Plan\Update\EntityThrowIfNotRelatedNode` → `EntityThrowIfNotRelatedWriter` над `UpdateReferenceJoinWriter` (его
- * узел `UpdateReferenceJoinNode` стоит только под проверкой), `EntityReplaceNode` →
+ * узел `UpdateReferenceJoinNode` стоит только под проверкой), `EntityReplaceNode` (замена связи «к одному») →
  * `EntityReplaceWriter` (его наследник `EntityManualReplaceNode` → `EntityManualReplaceWriter` с объектом ресурса
  * ребёнка из контейнера), `WriteOperationNode` → `WriteOperationWriter`; ветви места — `InsertResourceNode` →
  * `InsertResourceWriter`, `ManualInsertResourceNode` → `ManualInsertResourceWriter`, `UpdateResourceNode` →
@@ -171,7 +178,7 @@ final readonly class WriterBuilder
      *
      * @param array<string, mixed> $arguments аргументы маршрута для чужих источников
      */
-    public function build(WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode $plan, array $arguments = []): PushExecutorInterface
+    public function build(WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode $plan, array $arguments = []): PushExecutorInterface
     {
         if ($plan instanceof EntityThrowIfNotRelatedNode) {
             return new EntityThrowIfNotRelatedWriter(
@@ -194,6 +201,9 @@ final readonly class WriterBuilder
                 parent: $this->build(plan: $plan->parent, arguments: $arguments),
                 child: $this->build(plan: $plan->child, arguments: $arguments),
             );
+        }
+        if ($plan instanceof AbstractEntityReplaceJoinNode) {
+            return $this->getReplaceJoinWriter(plan: $plan, arguments: $arguments);
         }
         // Наследник раньше родителя: `EntityManualReplaceNode` — тоже `EntityReplaceNode`
         if ($plan instanceof EntityManualReplaceNode) {
@@ -227,6 +237,51 @@ final readonly class WriterBuilder
             keep: $plan->keep === null ? null : $this->getBranchWriter(plan: $plan->keep, arguments: $arguments),
             remove: $plan->remove === null ? null : $this->getBranchWriter(plan: $plan->remove, arguments: $arguments),
         );
+    }
+
+    /**
+     * Исполнитель связи «один ко многим» у владельца, который уже есть в базе: класс — по классу узла плана, входы у
+     * всех трёх одинаковые. Места детей может не быть (`child: null`).
+     *
+     * @param array<string, mixed> $arguments аргументы маршрута для чужих источников
+     * @throws LogicException если класс узла неизвестен
+     */
+    private function getReplaceJoinWriter(AbstractEntityReplaceJoinNode $plan, array $arguments): AbstractEntityReplaceJoinWriter
+    {
+        $parent = $this->build(plan: $plan->parent, arguments: $arguments);
+        $child = $plan->child === null ? null : $this->build(plan: $plan->child, arguments: $arguments);
+        if ($plan instanceof EntityReplaceJoinNode) {
+            return new EntityReplaceJoinWriter(
+                pdo: $this->pdo,
+                name: $plan->name,
+                relation: $plan->relation,
+                resource: $plan->resource,
+                parent: $parent,
+                child: $child,
+            );
+        }
+        if ($plan instanceof EntityManualReplaceJoinNode) {
+            return new EntityManualReplaceJoinWriter(
+                pdo: $this->pdo,
+                name: $plan->name,
+                relation: $plan->relation,
+                resource: $plan->resource,
+                parent: $parent,
+                child: $child,
+            );
+        }
+        if ($plan instanceof EntityThrowIfUnlistedJoinNode) {
+            return new EntityThrowIfUnlistedJoinWriter(
+                pdo: $this->pdo,
+                name: $plan->name,
+                relation: $plan->relation,
+                resource: $plan->resource,
+                parent: $parent,
+                child: $child,
+            );
+        }
+
+        throw new LogicException('Unknown join node ' . $plan::class);
     }
 
     /**

@@ -150,7 +150,7 @@ final class RequiredTest extends TestCase
                         'type' => 'station',
                         'id' => '1',
                         'attributes' => ['status' => 'ACTIVE'],
-                        'relationships' => ['pumps' => ['data' => [['type' => 'pump', 'lid' => 'p1', 'meta' => ['op' => 'add']]]]],
+                        'relationships' => ['pumps' => ['data' => [['type' => 'pump', 'lid' => 'p1']]]],
                     ],
                     'included' => [['type' => 'pump', 'lid' => 'p1', 'attributes' => []]],
                 ],

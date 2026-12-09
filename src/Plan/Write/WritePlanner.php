@@ -33,6 +33,7 @@ use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\Relationship;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
@@ -44,7 +45,7 @@ use LogicException;
  * `Executor\Write\WriterBuilder`.
  *
  * Поток: класс ресурса, корни дерева операций (+ путь вложенного маршрута) → `WriteRootNode` над
- * `WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode`. Корни — одно место (несколько корней POST — объединение).
+ * `WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode`. Корни — одно место (несколько корней POST — объединение).
  * Вложенный маршрут — путь `Route\RoutePath`, тот же объект, что у чтения: его предки с их id из адреса ложатся в план
  * узлом `EntityRouteParentNode` (значения пути — единственные значения в плане записи; id и атрибутов операций в нём
  * по-прежнему нет). Своё у записи: родитель проверяется до первой записи, а не при пустом результате.
@@ -56,11 +57,22 @@ use LogicException;
  *    лист `ManualInsertResourceNode`: ресурс создаёт свою модель сам; `UpdateOperation` → `update`:
  *    `UpdateResourceNode` с таблицами `UpdatePlanner::getEntities()`; `KeepOperation` → `keep`: `KeepEntityNode` —
  *    ресурс только ищут, поддерева таблиц у него нет; `DeleteOperation` → `remove`: `DeleteEntityNode`);
- *  - связи, которые есть хотя бы у одного элемента места, — левый глубокий список над ним: связи по владению
- *    (`getRelationships()`, в порядке объявления) — сначала `EntityReplaceNode`, если связь заменяет целиком хотя бы
- *    один элемент места, потом `WriteJoinNode`, если у связи есть хотя бы один ребёнок (его `child` — место из детей
- *    связи). Отсюда порядок выполнения: владелец, удаление неназванных, дети. Замена пустым списком — узел замены
- *    без узла связи; у POST узла замены нет. Связи по внешнему ключу пишет строка ресурса, узла нет;
+ *  - связи, которые есть хотя бы у одного элемента места, — левый глубокий список над ним, в порядке объявления в
+ *    `getRelationships()`. Связи по внешнему ключу пишет строка ресурса, узла нет. Связи по владению:
+ *      - «один ко многим», которую прислал хотя бы один владелец, уже существующий в базе
+ *        (`RelationshipOperation::$replace`), — один узел, наследник `AbstractEntityReplaceJoinNode`: список такой
+ *        связи — её полный состав, и узел сам проверяет список и решает судьбу детей, которых клиент не назвал.
+ *        Какой наследник — по ресурсу детей: нет `DELETE` — `EntityThrowIfUnlistedJoinNode` (неназванный — 403);
+ *        есть `DELETE` и `Resource\DeleteInterface` — `EntityManualReplaceJoinNode` (удаляет метод ресурса); иначе
+ *        `EntityReplaceJoinNode` (удаляет запрос узла). Его `child` — место изменяемых и новых детей: оставленные
+ *        (`KeepOperation`) в него не уходят; отправлять нечего — `child` нет. У `EntityManualReplaceJoinNode` место
+ *        есть всегда и с ветвью `remove`: операции удаления создаёт исполнитель;
+ *      - «один ко многим» только у новых владельцев (POST, вставленный ребёнок) — `WriteJoinNode`: детей в базе у
+ *        них нет, узел только передаёт новых;
+ *      - «к одному» — как раньше: `EntityReplaceNode`, если связь заменяет ребёнка хотя бы у одного элемента места
+ *        (`lid`, `null`), потом `WriteJoinNode`, если есть хотя бы один ребёнок; замена на `null` — узел замены без
+ *        узла связи.
+ *    Порядок выполнения у всех один: владелец, удаление, дети;
  *  - изменение цели связи-ссылки `OneToOne` через её владельца (в операции цель лежит в связи по внешнему ключу —
  *    так её кладёт парсер, когда ресурс цели прислан в `included`) — два узла под эту операцию:
  *    `Plan\Update\EntityThrowIfNotRelatedNode` над `Plan\Update\UpdateReferenceJoinNode(owner: место ресурса со
@@ -81,8 +93,9 @@ use LogicException;
  * `DeleteForeignDataNode`. Здесь же, один раз, проверяется описание (несоответствие — LogicException):
  *  - источник реализует интерфейс операции ветви (`InsertForeignDataInterface`, `UpdateForeignDataInterface` — он же
  *    нужен ветви `keep`, `DeleteForeignDataInterface`): ресурс объявил возможность, которой у источника нет;
- *  - полная замена связи (`EntityReplaceNode`) не ставится над детьми из чужого источника: она удаляет неназванных
- *    одним SQL-запросом, которого у источника нет;
+ *  - связь «один ко многим» у владельца, который уже есть в базе, и замена связи «к одному» не ставятся над детьми
+ *    из чужого источника: детей владельца находит SQL-запрос, которого у источника нет. Следствие: детей над чужим
+ *    источником через существующего владельца записать нельзя — их пишут через нового владельца или своим адресом;
  *  - вложенный маршрут с чужим источником на любой стороне не планируется: родителя из маршрута проверяет SQL
  *    (`EntityRouteParentNode`), а чужому источнику аргументы маршрута уходят как есть (решение пользователя,
  *    2026-11-23) — значениями при сборке дерева (`WriterBuilder::getRoot(arguments)`).
@@ -95,15 +108,16 @@ use LogicException;
  * как обычно: детям нужны ключи, которые вернёт метод. Следствия:
  *  - колонки связи места для ветви со своей записью не проверяются — принадлежность родителю проверяет метод;
  *  - сторож `WriteLinkedKeyNode` ставится и над такими ветвями;
- *  - полная замена связи над детьми, чей ресурс реализует `DeleteInterface`, — узел `EntityManualReplaceNode`
- *    вместо `EntityReplaceNode`: неназванных детей исполнитель выбирает запросом и удаляет по одному методом
- *    `delete()`, а не одним SQL-запросом мимо метода. Ребёнок над чужим источником по-прежнему не планируется.
+ *  - удаление детей, чей ресурс реализует `DeleteInterface`, всегда идёт через метод `delete()`, а не одним
+ *    SQL-запросом мимо него: у связи «один ко многим» — `EntityManualReplaceJoinNode`, у замены связи «к одному» —
+ *    `EntityManualReplaceNode` вместо `EntityReplaceNode`. Ребёнок над чужим источником по-прежнему не планируется.
  *
  * Порядок объявления связей — порядок записи: связь, таблицы которой ссылаются на таблицы другой связи того же
  * владельца, объявляется позже (см. `InsertPlanner`).
  *
  * Форма плана говорит, что в месте бывает; для какого элемента — данные: класс операции выбирает ветвь
- * `WriteOperationNode`, `RelationshipOperation::$replace` — выполнять ли удаление в `EntityReplaceNode`. Поэтому
+ * `WriteOperationNode`, `RelationshipOperation::$replace` — выполнять ли удаление в `EntityReplaceNode`, класс
+ * операции владельца — читать ли детей владельца в узле связи «один ко многим» (у вставленного их нет). Поэтому
  * вставка, изменение, поиск и удаление в одной связи — один узел места с четырьмя ветвями. План зависит от формы документа,
  * поэтому строится на каждый запрос, но значений операций (id, атрибутов) в нём нет: один план годится для любого
  * запроса той же формы по тому же адресу (id ресурсов пути маршрута — в плане, в `EntityRouteParentNode`). Циклов нет: дерево операций — дерево (это гарантирует парсер). Вход проверен парсером; несоответствие
@@ -170,13 +184,16 @@ final class WritePlanner
      * @param list<WriteOperation>   $operations   операции этого места
      * @param list<string>           $link_columns колонки связи, которые место получит от родителя (`relation[1]`
      *                                             связи или вложенного маршрута); пусто — родителя нет
+     * @param bool                   $is_removed   ветвь `remove` нужна, даже если операций удаления среди `operations`
+     *                                             нет: их создаст исполнитель связи (`EntityManualReplaceJoinNode`)
      * @throws LogicException если колонка связи не годится ветвям места (см. `checkLinkColumns()`)
      */
     private function getPlace(
         string $resource,
         array $operations,
         array $link_columns,
-    ): WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode {
+        bool $is_removed = false,
+    ): WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode {
         $inserts = array_any(
             $operations,
             static fn(WriteOperation $operation): bool => $operation instanceof InsertOperation,
@@ -189,7 +206,7 @@ final class WritePlanner
             $operations,
             static fn(WriteOperation $operation): bool => $operation instanceof KeepOperation,
         );
-        $deletes = array_any(
+        $deletes = $is_removed || array_any(
             $operations,
             static fn(WriteOperation $operation): bool => $operation instanceof DeleteOperation,
         );
@@ -286,6 +303,18 @@ final class WritePlanner
                 );
                 continue;
             }
+            // Список «один ко многим» у владельца, который уже есть в базе, — полный состав связи: один узел связи
+            // и проверяет список, и решает судьбу неназванных детей. Отдельного узла замены под ним нет
+            if ($replaces && $relationship instanceof OneToMany) {
+                $node = $this->getReplaceJoin(
+                    resource: $resource,
+                    name: $name,
+                    relationship: $relationship,
+                    children: $children,
+                    parent: $node,
+                );
+                continue;
+            }
             if ($replaces && ModelTree::of($relationship->resource)->isForeignData()) {
                 throw new LogicException(
                     "{$resource}::{$name}: full replacement of children kept in a foreign data source is not supported",
@@ -325,6 +354,81 @@ final class WritePlanner
     }
 
     /**
+     * Узел связи «один ко многим» у владельца, который уже есть в базе: один из наследников
+     * `AbstractEntityReplaceJoinNode` — по тому, как ресурс детей удаляется.
+     *
+     * Место детей получает только изменяемых и новых: оставленных (`KeepOperation`) исполнитель связи в него не
+     * отправляет, ветви `keep` у места нет. Отправлять нечего — места нет (`child: null`). Исключение — ресурс детей,
+     * который удаляет себя сам: его место есть всегда и всегда с ветвью `remove`, операции удаления создаёт
+     * исполнитель связи.
+     *
+     * @param class-string<AbstractResource> $resource ресурс места (владелец)
+     * @param list<WriteOperation>           $children операции детей связи у всех владельцев места
+     * @throws LogicException если дети лежат в чужом источнике или колонка связи не в главной таблице ребёнка —
+     *                        детей владельца находит SQL по этой таблице
+     */
+    private function getReplaceJoin(
+        string $resource,
+        string $name,
+        Relationship $relationship,
+        array $children,
+        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode $parent,
+    ): AbstractEntityReplaceJoinNode {
+        $child_resource = $relationship->resource;
+        /** @var array{0: string, 1: string} $relation */
+        $relation = $relationship->relation;
+        $entity = ModelTree::of($child_resource)->getRootEntity();
+        if ($entity === null) {
+            throw new LogicException(
+                "{$resource}::{$name}: full replacement of children kept in a foreign data source is not supported",
+            );
+        }
+        if (!isset($entity::getColumns()[$relation[1]])) {
+            throw new LogicException("{$entity}: link column {$relation[1]} is not in the main table of {$child_resource}");
+        }
+        $is_deletable = $child_resource::isMethodAllowed(AbstractResource::DELETE);
+        $is_manual = $is_deletable && is_a($child_resource, DeleteInterface::class, true);
+        $written = array_values(array_filter(
+            $children,
+            static fn(WriteOperation $child): bool => !$child instanceof KeepOperation,
+        ));
+        $child = $written === [] && !$is_manual
+            ? null
+            : $this->getPlace(
+                resource: $child_resource,
+                operations: $written,
+                link_columns: [$relation[1]],
+                is_removed: $is_manual,
+            );
+        if ($is_manual) {
+            return new EntityManualReplaceJoinNode(
+                name: $name,
+                relation: $relation,
+                resource: $child_resource,
+                parent: $parent,
+                child: $child,
+            );
+        }
+        if ($is_deletable) {
+            return new EntityReplaceJoinNode(
+                name: $name,
+                relation: $relation,
+                resource: $child_resource,
+                parent: $parent,
+                child: $child,
+            );
+        }
+
+        return new EntityThrowIfUnlistedJoinNode(
+            name: $name,
+            relation: $relation,
+            resource: $child_resource,
+            parent: $parent,
+            child: $child,
+        );
+    }
+
+    /**
      * Изменение цели связи-ссылки через её владельца: `EntityThrowIfNotRelatedNode` (проверка связи до изменений) над
      * `UpdateReferenceJoinNode` (ресурс места, затем цель).
      *
@@ -339,8 +443,8 @@ final class WritePlanner
         Relationship $relationship,
         array $children,
         bool $is_replaced,
-        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode $owner,
-        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|null $target,
+        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode $owner,
+        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|null $target,
     ): EntityThrowIfNotRelatedNode {
         if (!$relationship instanceof OneToOne) {
             throw new LogicException("{$resource}::{$name}: a reference target is changed only through OneToOne");

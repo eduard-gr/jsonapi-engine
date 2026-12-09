@@ -22,6 +22,7 @@ use Ggs\JsonApiEngine\Test\SchemaTable\Fixture\GadgetPartResource;
 use Ggs\JsonApiEngine\Test\SchemaTable\Fixture\GadgetPartsEntity;
 use Ggs\JsonApiEngine\Test\SchemaTable\Fixture\GadgetResource;
 use Ggs\JsonApiEngine\Test\SchemaTable\Fixture\GadgetsEntity;
+use Ggs\JsonApiEngine\Example\Database\SqlitePdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -37,7 +38,7 @@ final class SchemaTableTest extends TestCase
     #[\Override]
     protected function setUp(): void
     {
-        $this->pdo = new PDO('sqlite::memory:', options: [
+        $this->pdo = new SqlitePdo('sqlite::memory:', options: [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);

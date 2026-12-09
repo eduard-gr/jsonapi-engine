@@ -7,13 +7,15 @@ namespace Ggs\JsonApiEngine\Plan\Write;
 use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
 
 /**
- * Узел плана записи: связь по владению (to-many и to-one) `name` между ресурсами. Исполнитель —
- * `Executor\Write\WriteJoinWriter`.
+ * Узел плана записи: связь по владению `name` между ресурсами, которая только передаёт детей: связь «к одному» и
+ * связь «один ко многим», у которой все владельцы места новые (POST, вставленный ребёнок). Исполнитель —
+ * `Executor\Write\WriteJoinWriter`. Связь «один ко многим» у владельца, который уже есть в базе, — другой узел,
+ * `AbstractEntityReplaceJoinNode`: список такой связи — её полный состав.
  *
  * `parent` — владелец (или уже построенная цепочка его связей), `child` — место детей связи. Связи одного владельца —
  * левый глубокий список в порядке объявления в `getRelationships()`: владелец в самом низу, пишется первым. Узел только
- * передаёт детей: полная замена — отдельный узел `EntityReplaceNode` (или его наследник `EntityManualReplaceNode`,
- * если дети удаляют себя сами) под `parent`. У связи нет ни одного ребёнка ни у
+ * передаёт детей: замена связи «к одному» — отдельный узел `EntityReplaceNode` (или его наследник
+ * `EntityManualReplaceNode`, если ребёнок удаляет себя сам) под `parent`. У связи нет ни одного ребёнка ни у
  * одного владельца места — узла связи нет.
  *
  * Кто пишет владельца и детей — движок или метод ресурса (`Manual…ResourceNode` в ветвях места), — узлу всё равно:
@@ -30,7 +32,7 @@ final readonly class WriteJoinNode
     public function __construct(
         public string $name,
         public array $relation,
-        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode $parent,
-        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode $child,
+        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode $parent,
+        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode $child,
     ) {}
 }

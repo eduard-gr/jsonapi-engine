@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Ggs\JsonApiEngine\Example\Database\SqlitePdo;
+
 
 const QUERY1 = <<<SQL
     select 
@@ -198,7 +200,8 @@ function getPDO(string $path = __DIR__ . '/database.sqlite'): PDO
         throw new RuntimeException("Database not found: {$path}. Run: php example/db/seed.php");
     }
 
-    $pdo = new PDO('sqlite:' . $path, options: [
+    // SqlitePdo вырезает из запросов блокировку строк (`FOR UPDATE`, `FOR KEY SHARE`): SQLite её не понимает
+    $pdo = new SqlitePdo('sqlite:' . $path, options: [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,

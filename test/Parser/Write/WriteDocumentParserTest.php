@@ -104,7 +104,6 @@ final class WriteDocumentParserTest extends TestCase
                         ['type' => 'domain', 'lid' => 'd1'],
                         ['type' => 'domain', 'id' => '3'],
                         ['type' => 'domain', 'id' => '5'],
-                        ['type' => 'domain', 'id' => '2', 'meta' => ['op' => 'remove']],
                     ]],
                 ],
             ],
@@ -129,9 +128,9 @@ final class WriteDocumentParserTest extends TestCase
                 'delivery' => new RelationshipOperation(replace: true, children: [
                     self::insert(DeliveryResource::class, 'del1', ['delivery_channel' => 'SMS']),
                 ]),
-                // есть пометка meta.op — частичное изменение; порядок: удаления, изменённые и оставленные, вставки
-                'domains' => new RelationshipOperation(replace: false, children: [
-                    new DeleteOperation(resource: DomainResource::class, identity: new PersistentIdentity(id: 2)),
+                // список — полный состав связи у существующего владельца; порядок: изменённые и оставленные, вставки.
+                // Домена 2 в списке нет — и операции для него нет: неназванных находит исполнитель по базе
+                'domains' => new RelationshipOperation(replace: true, children: [
                     new UpdateOperation(
                         resource: DomainResource::class,
                         identity: new PersistentIdentity(id: 3),
@@ -322,35 +321,18 @@ final class WriteDocumentParserTest extends TestCase
                 $patch(['relationships' => ['provider' => ['data' => ['type' => 'domain', 'id' => '1']]]]),
                 '400', '/data/relationships/provider/data/type',
             ],
-            'unknown op' => [
-                'update', $certificate, $patch($domains(['type' => 'domain', 'id' => '3', 'meta' => ['op' => 'bad']])),
+            'op is not supported' => [
+                'update', $certificate, $patch($domains(['type' => 'domain', 'id' => '3', 'meta' => ['op' => 'remove']])),
                 '400', '/data/relationships/domains/data/0/meta/op',
             ],
             'lid without included' => [
                 'update', $certificate, $patch($domains(['type' => 'domain', 'lid' => 'a'])),
                 '400', '/data/relationships/domains/data/0',
             ],
-            'update without included' => [
-                'update', $certificate,
-                $patch($domains(['type' => 'domain', 'id' => '3', 'meta' => ['op' => 'update']])),
-                '400', '/data/relationships/domains/data/0',
-            ],
             'identifier listed twice' => [
                 'update', $certificate,
                 $patch($domains(['type' => 'domain', 'id' => '3'], ['type' => 'domain', 'id' => '3'])),
                 '400', '/data/relationships/domains/data/1',
-            ],
-            'add of an existing resource' => [
-                'update', $certificate, $patch($domains(['type' => 'domain', 'id' => '3', 'meta' => ['op' => 'add']])),
-                '400', '/data/relationships/domains/data/0/meta/op',
-            ],
-            'removed resource in included' => [
-                'update', $certificate,
-                $patch(
-                    $domains(['type' => 'domain', 'id' => '3', 'meta' => ['op' => 'remove']]),
-                    [['type' => 'domain', 'id' => '3']],
-                ),
-                '400', '/included/0',
             ],
             'op on a to-one relationship' => [
                 'update', $certificate,

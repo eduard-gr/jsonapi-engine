@@ -7,7 +7,8 @@ namespace Ggs\JsonApiEngine\Parser\Write;
 use Ggs\JsonApiEngine\AbstractResource;
 
 /**
- * Удалить ресурс: корень DELETE или идентификатор `{type, id}` с пометкой `remove`. Данных нет. Имя — только `id`:
+ * Удалить ресурс: корень DELETE или ребёнок владельца, которого нет в списке связи (операцию создаёт исполнитель
+ * `Executor\Write\EntityManualReplaceJoinWriter`, в документе её нет). Данных нет. Имя — только `id`:
  * удалить ресурс с `lid` нельзя по построению (как и оставить — `KeepOperation`).
  */
 final readonly class DeleteOperation extends WriteOperation

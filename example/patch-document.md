@@ -5,8 +5,12 @@
 и SQL ниже взяты из реального запуска:
 
 ```bash
-php example/patch-document.php 2>sql.log     # деревья — в stdout, SQL — в sql.log
+php example/patch-document.php     # документ, дерево операций, план, дерево исполнителей, база до и после
 ```
+
+SQL пример не печатает (журнала запросов в библиотеке нет): запросы ниже сняты с того же сценария отдельным прогоном
+на SQLite примера. Блокировку строк (`for update`) SQLite не понимает, её вырезает подключение примера
+(`Example\Database\SqlitePdo`); в тексте она показана так, как уходит в PostgreSQL.
 
 Источник правды — docblock классов в `src/`; этот файл — обзор по ним. Диаграммы написаны на Mermaid
 (GitHub показывает их сразу, в PhpStorm нужно включить Mermaid в настройках Markdown).
@@ -80,8 +84,8 @@ flowchart LR
     "relationships": {
       "delivery": {"data": {"type": "delivery", "lid": "del1"}},
       "domains": {"data": [
+        {"type": "domain", "id": "1"},
         {"type": "domain", "id": "3"},
-        {"type": "domain", "id": "2", "meta": {"op": "remove"}},
         {"type": "domain", "lid": "d1"}
       ]}
     }
@@ -99,8 +103,8 @@ flowchart LR
 - у сертификата поменять `nominal` (таблица `certificates`), `buyer_email` и обнулить `recipient_name`
   (таблица `certificate_details`);
 - доставку заменить новой (`lid` — локальный идентификатор нового ресурса, сам ресурс лежит в `included`);
-- домен 3 сделать основным, домен 2 удалить, добавить новый домен `d1`. Домен 1 не назван и остаётся: в списке есть
-  пометка `meta.op`, значит изменение частичное.
+- список `domains` — полный состав связи после запроса: домен 1 оставить как есть, домен 3 сделать основным,
+  добавить новый домен `d1`. Домен 2 не назван, значит его надо удалить.
 
 ---
 
@@ -118,7 +122,10 @@ flowchart LR
 | `KeepOperation` | оставить ребёнка, только проверить | `id` |
 | `DeleteOperation` | удалить | `id` |
 
-Объекты документа и пометка `meta.op` дальше парсера не идут. Весь документ проверяется до первого запроса в базу.
+`DeleteOperation` из документа `PATCH` не получается: в нём нет способа назвать ребёнка «на удаление». Удаляемый
+ребёнок — тот, которого в списке нет, и находит его не парсер, а выполнение (раздел 6.3, шаг 6).
+
+Объекты документа дальше парсера не идут. Весь документ проверяется до первого запроса в базу.
 
 ### 3.1. Корень
 
@@ -161,24 +168,35 @@ flowchart LR
 проверяется `DELETE` в `getMethods()` у `DeliveryResource`; новый ресурс разбирается рекурсивно в `InsertOperation` (проверяется
 `POST`). Связь получает `replace: true`.
 
-**Связь `domains`** — один ко многим, владение. Сначала парсер смотрит, есть ли в списке хоть одна пометка `meta.op`.
-Есть (у домена 2), значит изменение частичное: `replace: false`. Без пометок это была бы полная замена списка.
-Затем по элементам:
+**Связь `domains`** — один ко многим, владение. Список такой связи — всегда её полный состав. У владельца, который
+уже есть в базе, связь получает `replace: true`: детей, которых в списке нет, быть не должно. По элементам:
 
 | элемент | в `included` | операция | проверка возможности |
 |---|---|---|---|
+| `{domain, id 1}` | нет | `KeepOperation` | — |
 | `{domain, id 3}` | да, `/included/0` | `UpdateOperation` | `PATCH` |
-| `{domain, id 2, meta.op remove}` | нет | `DeleteOperation` | `DELETE` |
 | `{domain, lid d1}` | да, `/included/1` | `InsertOperation` | `POST` |
 
-(Элемент `{id}` без ресурса в `included` и без пометки получил бы `KeepOperation`: ничего не менять, только
-проверить, что ребёнок принадлежит родителю.)
+Все случаи выражаются формой списка:
+
+| что нужно | как прислать |
+|---|---|
+| оставить ребёнка | назвать `{type, id}` |
+| изменить | назвать `{type, id}` и положить ресурс в `included` |
+| добавить | назвать `{type, lid}` и положить ресурс в `included` |
+| удалить | не называть |
+| убрать всех | пустой список |
+| не трогать связь | не присылать её |
+
+Пометок операции у элементов нет: `meta.op` в идентификаторе — 400. Можно ли удалять домены (`DELETE` в
+`getMethods()`), парсер здесь не проверяет: удалит ли список кого-нибудь, видно только по базе. Это решает
+выполнение (раздел 7.1).
 
 ### 3.4. Порядок детей
 
-Дети связи сортируются по порядку выполнения: удаления → оставленные и изменённые → вставки. В документе было
-«3, 2, d1», в дереве стало «2, 3, d1». Так значение уникальной колонки, освобождённое удалением, можно занять новым ребёнком в том же
-запросе.
+Дети связи сортируются по порядку выполнения: оставленные и изменённые → вставки. В примере порядок документа
+«1, 3, d1» уже такой. Удаление неназванных выполнение делает раньше всех детей, поэтому значение уникальной колонки,
+освобождённое удалением, можно занять новым ребёнком в том же запросе.
 
 ### 3.5. Все ресурсы использованы
 
@@ -194,8 +212,8 @@ once`). Поэтому результат — дерево: у ресурса о
 UpdateOperation CertificateWithDetailResource id:1 {"nominal":"2500.00","buyer_email":"new-buyer@example.com","recipient_name":null}
     RelationshipOperation delivery, replace: true
         InsertOperation DeliveryResource lid:del1 {"delivery_channel":"SMS","is_sent":false}
-    RelationshipOperation domains, replace: false
-        DeleteOperation DomainResource id:2
+    RelationshipOperation domains, replace: true
+        KeepOperation DomainResource id:1
         UpdateOperation DomainResource id:3 {"is_primary":true}
         InsertOperation DomainResource lid:d1 {"domain_name":"new.green1.net","is_primary":false}
 ```
@@ -210,7 +228,7 @@ new UpdateOperation(
     references: [],                      // связи по внешнему ключу: имя → PersistentIdentity | null
     relationships: [                     // связи по владению: имя → RelationshipOperation
         'delivery' => new RelationshipOperation(replace: true, children: [/* InsertOperation del1 */]),
-        'domains' => new RelationshipOperation(replace: false, children: [/* Delete 2, Update 3, Insert d1 */]),
+        'domains' => new RelationshipOperation(replace: true, children: [/* Keep 1, Update 3, Insert d1 */]),
     ],
 )
 ```
@@ -219,15 +237,14 @@ new UpdateOperation(
 |---|---|---|
 | операция | класс объекта | `InsertOperation`, `UpdateOperation`, `KeepOperation` или `DeleteOperation` |
 | имя ресурса | `identity` | `PersistentIdentity` (`id`) у существующего, `LocalIdentity` (`lid`) или `null` у нового |
-| признак полной замены | `RelationshipOperation::$replace` | `true` — неназванные дети удаляются |
+| признак замены | `RelationshipOperation::$replace` | `true` — владелец уже есть в базе, и детей, которых нет в списке, быть не должно |
 | дети связи | `RelationshipOperation::$children` | операции в порядке выполнения |
 
 Типы не дают собрать невозможное: у изменения, проверки и удаления имя — всегда `id`, у вставки — только `lid`.
 Места в документе (JSON Pointer) в дереве нет: ошибку формы документа парсер отдаёт сам, а ошибка выполнения
 называет ресурс типом и `id`.
 
-Связь один к одному парсер отдаёт тем же списком `children` — из одной операции или пустым. Благодаря этому дальше
-обе связи обрабатывает один и тот же код.
+Связь один к одному парсер отдаёт тем же списком `children` — из одной операции или пустым.
 
 ---
 
@@ -251,8 +268,7 @@ WriteOperationNode (CertificateWithDetailResource)
 ```
 
 Ветвей `add` (для `InsertOperation`), `keep` (для `KeepOperation`) и `remove` (для `DeleteOperation`) нет: таких
-операций у корня нет. Ветвь `update` исполняет только `UpdateOperation`; ресурс, который только ищут, идёт в свою
-ветвь `keep` (`KeepEntityNode`, раздел 7.1).
+операций у корня нет. Ветвь `update` исполняет только `UpdateOperation`.
 
 **Шаг 2. Таблицы модели корня.** Ветвь `update` получает дерево таблиц по `getModel()` ресурса
 (`LeftJoin(certificates, certificate_details, [id, certificate_id])`):
@@ -275,7 +291,7 @@ WriteOperationNode (CertificateWithDetailResource)
 
 **Шаг 3. Связь `delivery`.** Связи обходятся в порядке объявления в `getRelationships()` ресурса: `provider`, `delivery`,
 `domains`. `provider` — связь по внешнему ключу: её пишет сама строка сертификата, узла у неё нет. `delivery` в документе
-есть, и для неё планировщик решает два вопроса по очереди.
+есть. Это связь «к одному», и для неё планировщик решает два вопроса по очереди.
 
 *Заменяется ли связь целиком?* Да: у `delivery` стоит `replace: true`. Построенное дерево оборачивается в узел
 замены — он удалит текущую доставку:
@@ -298,20 +314,29 @@ WriteJoinNode (delivery, relation: [id, certificate_id])
 `child` — место детей связи. Операция одна, `InsertOperation`, поэтому ветвь одна. Узел замены стоит внутри `parent`,
 поэтому удаление выполнится после записи сертификата, но до вставки новой доставки.
 
-**Шаг 4. Связь `domains`.** У неё `replace: false` (в списке есть пометки `meta.op`), поэтому узла замены нет.
-Дети есть, и узел связи оборачивает уже построенное дерево целиком:
+**Шаг 4. Связь `domains`.** Это связь «один ко многим», и её прислал владелец, который уже есть в базе
+(`replace: true`). Для такой связи ставится один узел: он и передаёт детей, и приводит состав связи к списку.
+Отдельного узла замены под ним нет. Какой именно узел, решает ресурс детей:
+
+| ресурс детей | узел | что будет с ребёнком, которого клиент не назвал |
+|---|---|---|
+| есть `DELETE`, своего `delete()` нет | `EntityReplaceJoinNode` | удалит запрос узла |
+| есть `DELETE` и `DeleteInterface` | `EntityManualReplaceJoinNode` | удалит метод ресурса |
+| нет `DELETE` | `EntityThrowIfUnlistedJoinNode` | отказ 403 |
+
+У `DomainResource` есть `DELETE`, своего метода нет — первый случай:
 
 ```
-WriteJoinNode (domains, relation: [id, certificate_id])
+EntityReplaceJoinNode (domains, relation: [id, certificate_id], resource: DomainResource)
     parent: WriteJoinNode (delivery) …                                ← всё из шага 3
     child:  WriteOperationNode (DomainResource)
         add:    InsertResourceNode → InsertEntityNode (domains)
         update: UpdateResourceNode → UpdateEntityNode (domains, key: id)
-        remove: DeleteEntityNode
 ```
 
-В месте `domains` три операции трёх разных классов, поэтому у развилки три ветви. Узел при этом один: будь в
-списке сто доменов, план был бы тем же.
+`child` — место детей, но только тех, с кем надо что-то сделать: изменяемых и новых. Оставленный домен 1
+(`KeepOperation`) в него не уходит, поэтому ветви `keep` нет: его принадлежность проверит сам узел связи. Ветви
+`remove` тоже нет: удаляет узел связи. Узел при этом один: будь в списке сто доменов, план был бы тем же.
 
 **Шаг 5. Корень плана.** Сверху ставится `WriteRootNode`. У вложенного маршрута в нём был бы ещё узел проверки
 родителя; здесь маршрут не вложенный.
@@ -325,23 +350,24 @@ WriteJoinNode (domains, relation: [id, certificate_id])
 дерево операций (данные)                  план (форма)
 
 certificate                               WriteRootNode
-├── delivery (замена)                     └── WriteJoinNode domains
+├── delivery (замена)                     └── EntityReplaceJoinNode domains
 │   └── del1                                  ├── parent: WriteJoinNode delivery
-└── domains (частично)                        │   ├── parent: EntityReplaceNode delivery
-    ├── 2                                     │   │   └── input: WriteOperationNode certificate
+└── domains (полный состав)                   │   ├── parent: EntityReplaceNode delivery
+    ├── 1                                     │   │   └── input: WriteOperationNode certificate
     ├── 3                                     │   └── child:  WriteOperationNode delivery
     └── d1                                    └── child:  WriteOperationNode domain
 ```
 
 Зачем цепочка: верхний узел сначала вызывает нижний (`parent`), получает от него ключи владельца и только потом пишет
-своих детей. Порядок записи читается снизу вверх: сертификат → удаление прежней доставки → новая доставка → домены. Это порядок объявления связей в
+своих детей. Порядок записи читается снизу вверх: сертификат → удаление прежней доставки → новая доставка → удаление
+неназванных доменов → домены из документа. Это порядок объявления связей в
 ресурсе, а не порядок в документе.
 
 ### 4.3. Итоговый план
 
 ```mermaid
 flowchart TD
-    R["WriteRootNode"] --> JD["WriteJoinNode<br/>domains"]
+    R["WriteRootNode"] --> JD["EntityReplaceJoinNode<br/>domains"]
     JD -->|parent| JV["WriteJoinNode<br/>delivery"]
     JD -->|child| OD["WriteOperationNode<br/>DomainResource"]
     JV -->|parent| RV["EntityReplaceNode<br/>delivery"]
@@ -354,7 +380,6 @@ flowchart TD
     OV -->|add| IV["InsertResourceNode<br/>certificate_delivery_meta"]
     OD -->|add| ID["InsertResourceNode<br/>domains"]
     OD -->|update| UD["UpdateResourceNode<br/>domains"]
-    OD -->|remove| DD["DeleteEntityNode"]
 ```
 
 ### 4.4. Что в план не попадает
@@ -364,20 +389,24 @@ flowchart TD
 | остаётся данными | что из этого есть в плане | почему не всё |
 |---|---|---|
 | операция элемента (класс операции) | ветви `add` / `update` / `keep` / `remove` места | один узел места обслуживает все элементы; ветвь выбирается по элементу |
-| признак полной замены (`RelationshipOperation::$replace`) | узел `EntityReplaceNode` связи | место одно на всех владельцев: один может заменять связь, другой — менять частично |
+| признак замены (`RelationshipOperation::$replace`) | вид узла связи | место одно на всех владельцев: через него могут пройти и существующий владелец, и только что вставленный |
+| существует ли уже владелец (класс его операции) | ничего | для вставленного владельца узел связи детей в базе не ищет: их там нет |
 | id и значения атрибутов | ничего | план не зависит от значений |
 
-Три формы одной связи в плане:
+Формы связи в плане:
 
-| в документе | узлы связи |
+| связь и документ | узлы связи |
 |---|---|
-| частичное изменение (есть `meta.op`) | только `WriteJoinNode` |
-| полная замена с элементами, замена to-one через `lid` | `EntityReplaceNode` под `WriteJoinNode` |
-| полная замена пустым списком, `delivery: null` | только `EntityReplaceNode` — детей нет, передавать нечего |
+| «один ко многим», владелец уже есть в базе | один узел `Entity…JoinNode` (три вида, шаг 4); места детей может не быть |
+| «один ко многим», все владельцы места новые (POST, вставленный ребёнок) | только `WriteJoinNode` |
+| «к одному»: замена через `lid` | `EntityReplaceNode` под `WriteJoinNode` |
+| «к одному»: `{id}` — оставить или изменить | только `WriteJoinNode` |
+| «к одному»: `null` | только `EntityReplaceNode` — детей нет, передавать нечего |
 
-Вторую и третью форму показывают сценарии 8 и 9 в `example/patch-document.php`.
+Список из одних оставленных детей и пустой список показывают сценарии 8 и 9 в `example/patch-document.php`: в
+обоих у узла связи `domains` нет места детей.
 
-У POST узла замены не бывает (у нового ресурса нечего удалять): в его плане только `WriteJoinNode` и
+У POST ни узла замены, ни узлов `Entity…JoinNode` не бывает (у нового ресурса нечего удалять): в его плане только `WriteJoinNode` и
 `WriteOperationNode` с одной ветвью `add`. Поддерево таблиц под `add` строит `InsertPlanner::getEntities()`, под `update` —
 `UpdatePlanner::getEntities()`.
 
@@ -396,13 +425,16 @@ flowchart TD
 | объект ресурса из контейнера зависимостей | исполнителям, которые вызывают его методы: `deserialize()`, `insert()`, `update()`, `delete()` |
 | корни дерева операций | `WriteRootWriter` |
 | id родителя из вложенного маршрута | `EntityRouteParentWriter` (здесь нет) |
-| флаг `lock` (`FOR KEY SHARE`; в SQLite выключен) | проверкам существования |
+| флаг `lock` (`FOR KEY SHARE`; в SQLite выключен) | проверке родителя вложенного маршрута |
 
 | узел плана | исполнитель | что делает |
 |---|---|---|
 | `WriteRootNode` | `WriteRootWriter` | запускает дерево для каждого корня |
 | `WriteJoinNode` | `WriteJoinWriter` | владелец, затем его дети с ключом владельца |
-| `EntityReplaceNode` | `EntityReplaceWriter` | владелец, затем `DELETE` его детей, не названных в документе |
+| `EntityReplaceJoinNode` | `EntityReplaceJoinWriter` | владелец; `SELECT` его детей с блокировкой; названный не из них — 404; один `DELETE` неназванных; дети из документа |
+| `EntityManualReplaceJoinNode` | `EntityManualReplaceJoinWriter` | то же, но на каждого неназванного — операция удаления в место детей: удаляет `delete()` ресурса (раздел 7.5) |
+| `EntityThrowIfUnlistedJoinNode` | `EntityThrowIfUnlistedJoinWriter` | то же, но удаления нет: неназванный ребёнок — отказ 403 (раздел 7.1) |
+| `EntityReplaceNode` | `EntityReplaceWriter` | связь «к одному»: владелец, затем `DELETE` его текущего ребёнка |
 | `WriteOperationNode` | `WriteOperationWriter` | развилка по классу операции |
 | `UpdateResourceNode` | `UpdateResourceWriter` | операция → строка «колонка → значение» |
 | `UpdateEntityJoinNode` | `UpdateEntityJoinWriter` | главная таблица, затем присоединённая |
@@ -410,17 +442,17 @@ flowchart TD
 | `UpdateEntityNode` | `UpdateEntityWriter` | `UPDATE` или `SELECT` одной таблицы |
 | `InsertResourceNode` | `InsertResourceWriter` | операция → строка «колонка → значение» |
 | `InsertEntityNode` | `InsertEntityWriter` | `INSERT` одной таблицы |
-| `KeepEntityNode` | `KeepEntityWriter` | `SELECT` строки главной таблицы: ресурс только ищут (`KeepOperation`) |
+| `KeepEntityNode` | `KeepEntityWriter` | `SELECT` строки главной таблицы: ребёнка связи «к одному» только ищут (`KeepOperation`) |
 | `WriteLinkedKeyNode` | `WriteLinkedKeyWriter` | сторож над ветвью `update`/`keep`/`remove`: первичный ключ ресурса — колонка связи, id операции обязан совпасть с ключом родителя |
 | `DeleteEntityNode` | `DeleteEntityWriter` | `DELETE` строки главной таблицы |
 | `ManualInsertResourceNode`, `ManualUpdateResourceNode`, `ManualDeleteResourceNode` | одноимённые `…Writer` | лист: операция и колонки связи уходят в метод ресурса `insert()`, `update()`, `delete()`, обратно — ключи (раздел 7.5) |
-| `EntityManualReplaceNode` | `EntityManualReplaceWriter` | владелец, затем `SELECT` его неназванных детей и `delete()` ресурса на каждого (раздел 7.5) |
+| `EntityManualReplaceNode` | `EntityManualReplaceWriter` | связь «к одному»: владелец, затем `SELECT` его текущего ребёнка и `delete()` ресурса |
 
 Дерево исполнителей примера (форма та же, что у плана):
 
 ```
-WriteRootWriter (data: 1)
-    root: WriteJoinWriter (domains)
+WriteRootWriter (statements: 1)
+    root: EntityReplaceJoinWriter (domains, resource: DomainResource)
         parent: WriteJoinWriter (delivery)
             parent: EntityReplaceWriter (delivery, child_resource: DeliveryResource)
                 input: WriteOperationWriter (CertificateWithDetailResource)
@@ -435,7 +467,6 @@ WriteRootWriter (data: 1)
         child: WriteOperationWriter (DomainResource)
             add:    InsertResourceWriter → InsertEntityWriter (domains)
             update: UpdateResourceWriter → UpdateEntityWriter (domains, key: id)
-            remove: DeleteEntityWriter (domains)
 ```
 
 ---
@@ -464,7 +495,7 @@ push(WriteOperation $operation, array $link = []): array   // возвращае
 ```mermaid
 sequenceDiagram
     participant R as WriteRootWriter
-    participant JD as WriteJoinWriter domains
+    participant JD as EntityReplaceJoinWriter domains
     participant JV as WriteJoinWriter delivery
     participant RV as EntityReplaceWriter delivery
     participant OC as WriteOperationWriter certificate
@@ -492,10 +523,12 @@ sequenceDiagram
     DB-->>OV: 1
     JV-->>JD: ключи сертификата
 
-    Note over JD: domains, узла замены в плане нет
-    JD->>OD: push(домен 2, link certificate_id = 1)
-    Note over OD: DeleteOperation
-    OD->>DB: DELETE domains, id = 2 и certificate_id = 1
+    Note over JD: domains, владелец уже был в базе
+    JD->>DB: SELECT id FROM domains, certificate_id = 1, FOR UPDATE
+    DB-->>JD: 1, 2, 3
+    Note over JD: названы 1 и 3 — оба свои, не назван 2
+    JD->>DB: DELETE domains, certificate_id = 1 и id IN (2)
+    Note over JD: домен 1 оставлен — в место детей не уходит
     JD->>OD: push(домен 3, link certificate_id = 1)
     Note over OD: UpdateOperation
     OD->>DB: UPDATE domains, id = 3 и certificate_id = 1
@@ -510,7 +543,7 @@ sequenceDiagram
 
 Вызов спускается по цепочке `parent` до самого низа, и запись начинается оттуда.
 
-**1. Сертификат: спуск до развилки.** `WriteRootWriter` → `WriteJoinWriter(domains)` → `WriteJoinWriter(delivery)` →
+**1. Сертификат: спуск до развилки.** `WriteRootWriter` → `EntityReplaceJoinWriter(domains)` → `WriteJoinWriter(delivery)` →
 `EntityReplaceWriter(delivery)` → `WriteOperationWriter(certificate)`. Узлы связи и замены сначала передают операцию
 вниз, ничего не делая. Развилка видит `UpdateOperation` и отдаёт её ветви `update`.
 
@@ -574,14 +607,37 @@ values (:delivery_channel, :is_sent, :certificate_id) returning certificate_id
 
 Колонка `certificate_id` взята из `$link`: в документе её нет. Узел возвращает вверх ключи сертификата без изменений.
 
-**6. Связь `domains`.** Ключи пришли в `WriteJoinWriter(domains)`. Узла замены под ним нет — удаления неназванных нет.
-Дети идут в `child` по порядку, который задал парсер, каждый с `link = {certificate_id: 1}`:
+**6. Связь `domains`.** Ключи пришли в `EntityReplaceJoinWriter(domains)`. Он берёт из них ключ владельца (`id = 1`)
+и делает три вещи по порядку.
+
+*Читает детей владельца* — один запрос на всю связь, при любой длине списка:
 
 ```sql
--- домен 2, DeleteOperation
-delete from domains where id = :key_id and certificate_id = :link_certificate_id returning id
--- {"key_id":2,"link_certificate_id":1} → [{"id":2}]
+select id from domains where certificate_id = :parent_key order by id for update
+-- {"parent_key":1} → [{"id":1},{"id":2},{"id":3}]
+```
 
+Прочитанные строки заблокированы до конца транзакции: другой запрос не изменит и не удалит их, пока идёт запись.
+
+*Сверяет со списком*, без запросов. Названные (дети, которых клиент прислал с `id`) — 1 и 3:
+
+| сравнение | результат | что это значит |
+|---|---|---|
+| названные, которых нет среди детей владельца | пусто | все названные свои; иначе 404 до любого удаления |
+| дети владельца, которых не назвали | 2 | их надо удалить |
+
+*Удаляет неназванных* — одним запросом на всех:
+
+```sql
+delete from domains where certificate_id = :parent_key and id in (:unlisted_0)
+-- {"parent_key":1,"unlisted_0":2} → 1 rows
+```
+
+Затем дети из документа идут в `child` по порядку, каждый с `link = {certificate_id: 1}`. Домен 1 только назван
+(`KeepOperation`) — в `child` он не уходит: его принадлежность уже проверена чтением выше, отдельного запроса на
+него нет.
+
+```sql
 -- домен 3, UpdateOperation
 update domains set is_primary = :is_primary
 where id = :key and certificate_id = :link_certificate_id and (is_primary is distinct from :is_primary)
@@ -594,10 +650,9 @@ values (:domain_name, :is_primary, :certificate_id) returning id
 -- {"domain_name":"new.green1.net","is_primary":false,"certificate_id":1} → 53
 ```
 
-У изменения и удаления колонка связи стоит в `WHERE`. Это проверка принадлежности: домен другого сертификата не
-найдётся, ключи будут пустыми, развилка ответит 404.
+У изменения колонка связи стоит и в `WHERE`.
 
-**7. Конец.** Ключи сертификата возвращаются в `WriteRootWriter`. Всего семь запросов.
+**7. Конец.** Ключи сертификата возвращаются в `WriteRootWriter`. Всего восемь запросов.
 
 ### 6.4. База после запроса
 
@@ -606,7 +661,7 @@ values (:domain_name, :is_primary, :certificate_id) returning id
 | `certificates` | `nominal 1000` | `nominal 2500` |
 | `certificate_details` | `buyer1@example.com`, `Мария Кузнецова` | `new-buyer@example.com`, `NULL` |
 | `certificate_delivery_meta` | `EMAIL, is_sent 1` | `SMS, is_sent 0` (новая строка) |
-| `domains` | `1`, `2`, `3` | `1` (не тронут), `3` (основной), `53 new.green1.net` |
+| `domains` | `1`, `2`, `3` | `1` (не тронут), `3` (основной), `53 new.green1.net`; `2` удалён |
 
 ---
 
@@ -614,33 +669,63 @@ values (:domain_name, :is_primary, :certificate_id) returning id
 
 Тот же конвейер, другие данные. SQL — из реальных запусков.
 
-### 7.1. Полная замена списка
+### 7.1. Другие списки связи
 
-Список `domains` без единой пометки `meta.op` — стандартная полная замена JSON:API: названное остаётся, остальное
-удаляется. В `example/patch-document.php` это сценарий 8.
+Список `domains` — всегда полный состав связи; меняется только то, что в нём названо. Корень во всех примерах без
+атрибутов, поэтому первый запрос — поиск сертификата (`select id from certificates where id = :key`), ниже он
+опущен.
+
+**Только оставленные дети** (сценарий 8 в `example/patch-document.php`):
 
 ```json
 "domains": {"data": [{"type": "domain", "id": "1"}, {"type": "domain", "id": "3"}]}
 ```
 
 ```
-RelationshipOperation domains, replace: true
-    KeepOperation DomainResource id:1
-    KeepOperation DomainResource id:3
+EntityReplaceJoinNode (domains)
+    parent: WriteOperationNode (CertificateWithDetailResource)
+    child:  нет — отправлять в место детей нечего
 ```
 
 ```sql
-select id from certificates where id = :key                                          -- корень: атрибутов нет, только поиск
-delete from domains where certificate_id = :parent_key and id not in (:listed_0, :listed_1)
--- {"parent_key":1,"listed_0":1,"listed_1":3} → 1 rows            (удалён домен 2)
-select id from domains where id = :key_id and certificate_id = :link_certificate_id   -- KeepOperation 1: только проверка
-select id from domains where id = :key_id and certificate_id = :link_certificate_id   -- KeepOperation 3: только проверка
+select id from domains where certificate_id = :parent_key order by id for update   -- → 1, 2, 3
+delete from domains where certificate_id = :parent_key and id in (:unlisted_0)     -- {"unlisted_0":2} → 1 rows
 ```
 
-План отличается в двух местах. Под узлом связи `domains` появляется `EntityReplaceNode (domains)` — он и выполняет
-`DELETE`. У места `domains` одна ветвь — `keep` (`KeepEntityNode` → `KeepEntityWriter`): домены только ищутся,
-по одному `SELECT` главной таблицы, поддерева таблиц изменения у ветви нет. Парсер заранее требует
-`DELETE` в `getMethods()` у `DomainResource`, даже если удалять в итоге нечего.
+Оба названных домена проверены одним чтением; запросов на каждого оставленного нет.
+
+**Названы все дети** — удалять некого, это видно из прочитанного списка, и `DELETE` не выполняется:
+
+```sql
+select id from domains where certificate_id = :parent_key order by id for update   -- → 1, 2, 3
+```
+
+**Пустой список** (сценарий 9) — клиент не оставил ни одного ребёнка. Проверять некого, поэтому детей владельца
+узел не читает:
+
+```sql
+delete from domains where certificate_id = :parent_key                              -- {"parent_key":1} → 3 rows
+```
+
+То же, когда в списке только новые дети (`lid`): сначала этот `DELETE`, потом вставки.
+
+**Ресурс детей без `DELETE`.** Планировщик ставит `EntityThrowIfUnlistedJoinNode`. Читает детей владельца он так же,
+но ничего не удаляет: если клиент назвал не всех, запрос отклоняется —
+
+```json
+{"errors": [{"status": "403",
+             "title": "Forbidden",
+             "detail": "the list replaces components and leaves out store-component that can not be deleted",
+             "meta": {"type": "store-component"}}]}
+```
+
+Исключение — `Executor\Exception\WriteForbiddenException`. Полный список проходит, и изменяемые дети получают свои
+изменения. Отказ приходит при выполнении, а не из парсера: полон ли список, по документу не видно. Проверяет это
+`test/ReplaceJoin/ReplaceJoinTest.php`.
+
+**Новый владелец.** Если владелец сам только что вставлен (новый ребёнок по `lid` со своими детьми), детей в базе у
+него нет: узел связи ничего не читает и не удаляет, а сразу вставляет новых. Когда новые все владельцы места (POST),
+планировщик ставит обычный `WriteJoinNode`.
 
 ### 7.2. Значения не изменились
 
@@ -682,18 +767,19 @@ insert into certificate_details (buyer_email, greeting_text, certificate_id) val
 Домен 4 принадлежит другому сертификату:
 
 ```json
-"domains": {"data": [{"type": "domain", "id": "4", "meta": {"op": "remove"}}]}
+"domains": {"data": [{"type": "domain", "id": "1"}, {"type": "domain", "id": "4"}]}
 ```
 
 ```sql
 select id from certificates where id = :key
 -- {"key":1} → [{"id":1}]                 корень: атрибутов нет, только поиск
-delete from domains where id = :key_id and certificate_id = :link_certificate_id returning id
--- {"key_id":4,"link_certificate_id":1} → []
+select id from domains where certificate_id = :parent_key order by id for update
+-- {"parent_key":1} → [{"id":1},{"id":2},{"id":3}]
 ```
 
-Ключи пустые, развилка отвечает ошибкой. Указателя на место в документе у операции нет, поэтому ресурс назван типом
-и `id` в `meta`:
+Домена 4 среди детей сертификата 1 нет — узел связи отвечает ошибкой, не выполнив ни одного удаления: домены 2 и 3,
+которых в списке тоже нет, остаются на месте. Несуществующий домен и чужой для клиента неотличимы. Указателя на
+место в документе у операции нет, поэтому ресурс назван типом и `id` в `meta`:
 
 ```json
 {"errors": [{"status": "404",
@@ -705,8 +791,12 @@ delete from domains where id = :key_id and certificate_id = :link_certificate_id
 Исключение — `Executor\Exception\WriteNotFoundException`; документ ошибки собирает вызывающий из его `toError()`.
 
 Здесь до ошибки ничего не изменено: у корня был только поиск. Но если в том же запросе прислать атрибуты сертификата,
-его `UPDATE` выполнятся раньше, чем дойдёт очередь до домена (родитель пишется первым). Откатить их должна транзакция
+его `UPDATE` выполнятся раньше, чем дойдёт очередь до доменов (родитель пишется первым), а связи одного владельца
+идут по очереди: отказ во второй связи приходит после записи детей первой. Откатить всё это должна транзакция
 вызывающего.
+
+У связи «к одному» принадлежность проверяется иначе: колонка связи стоит в `WHERE` изменения или поиска ребёнка,
+чужой ребёнок не находится, ключи пустые, развилка отвечает тем же 404.
 
 ### 7.5. Ресурс пишет себя сам
 
@@ -739,16 +829,19 @@ WriteOperationNode (DomainResource)             WriteOperationNode (DomainResour
 Каждый интерфейс заменяет только свою ветвь; поиск (`keep`) всегда выполняет движок. Узлы связей над местом те же:
 детям нужны только ключи владельца. Сторож `WriteLinkedKeyNode` ставится и над такой ветвью.
 
-**Полная замена.** Одним `DELETE` удалять детей, которые удаляют себя сами, нельзя: метод остался бы в стороне.
-Для связи на ресурс с `DeleteInterface` планировщик ставит `EntityManualReplaceNode` (наследник `EntityReplaceNode`):
+**Неназванные дети.** Одним `DELETE` удалять детей, которые удаляют себя сами, нельзя: метод остался бы в стороне.
+Для связи «один ко многим» на ресурс с `DeleteInterface` планировщик ставит `EntityManualReplaceJoinNode`. Его
+исполнитель читает детей владельца тем же запросом, сверяет список, а на каждого неназванного создаёт операцию
+удаления и отправляет её в место детей — в ветвь `remove`, где стоит обычный `ManualDeleteResourceWriter`:
 
 ```
-select id from domains where certificate_id = :parent_key and id not in (:listed_0) order by id
-→ для каждой строки: DomainResource::delete(DeleteOperation(id), [certificate_id => ключ владельца])
+select id from domains where certificate_id = :parent_key order by id for update
+→ на каждого неназванного: место детей → DomainResource::delete(DeleteOperation(id), [certificate_id => ключ владельца])
 ```
 
-Пустые ключи от метода здесь не ошибка: ребёнка уже нет, он пропускается. Мимо метода ресурс удаляется только
-потомком удаляемого владельца — каскадом базы.
+Поэтому место детей у этого узла есть всегда, даже при пустом списке, и всегда с ветвью `remove`. Пустые ключи от
+метода — ошибка 404, как при любом удалении: эту строку узел только что прочитал и заблокировал. Мимо метода ресурс
+удаляется только потомком удаляемого владельца — каскадом базы.
 
 **Агрегат одним UseCase.** Когда части объекта связаны правилами (пистолет продаёт то топливо, что лежит в его
 резервуаре), создавать их по одной нельзя: отказ последней части оставляет выполненными все предыдущие. Корень
@@ -772,15 +865,16 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 
 | когда | статус | примеры |
 |---|---|---|
-| разбор, до первого запроса | 400 | документ не объект (тело `"text"`, `2`, `null`; указатель `""`); неизвестный атрибут или связь; `null` у атрибута без `nullable`; значение атрибута — список или объект; кривая пометка `meta`; лишний или дважды использованный ресурс в `included` |
+| разбор, до первого запроса | 400 | документ не объект (тело `"text"`, `2`, `null`; указатель `""`); неизвестный атрибут или связь; `null` у атрибута без `nullable`; значение атрибута — список или объект; пометка `meta.op` у элемента связи или `meta` не объектом; лишний или дважды использованный ресурс в `included` |
 | разбор | 400 | не прислан обязательный атрибут или связь ресурса для его операции (`required` — маска `AbstractResource::INSERT`/`UPDATE`), либо обязательная связь пуста; указатель — на `attributes`/`relationships` ресурса |
 | разбор | 403 | в `getMethods()` ресурса нет метода (`INSERT` / `UPDATE` / `DELETE`) для запрошенной операции; `id` у корня POST (клиентские id не поддерживаются) |
 | разбор | 409 | `data.type` или `data.id` не совпали с маршрутом |
 | разбор | 404 | `PATCH` или `DELETE` с id не в канонической записи (не из цифр, ведущие нули, больше `PHP_INT_MAX`): такого ресурса быть не может (`Parser\Exception\ResourceNotFoundException`) |
 | выполнение | 404 | ресурса нет; ребёнок принадлежит другому родителю; родителя из вложенного маршрута нет |
+| выполнение | 403 | список связи «один ко многим» не называет ребёнка владельца, а удалять детей этого ресурса нельзя (`Executor\Exception\WriteForbiddenException`) |
 | выполнение | 400 | значение не принял метод ресурса: `deserialize()`, `insert()` или `update()` (отказ UseCase) |
 | выполнение | 404 | вставка или изменение ссылаются на ресурс, которого нет: нарушение внешнего ключа базы (`Executor\Exception\WriteConstraintException`) |
-| выполнение | 409 | удаление (в том числе неназванных детей при полной замене) упёрлось в строку, которая ещё ссылается на удаляемую, а каскада нет; уникальное значение уже занято другой строкой (то же исключение) |
+| выполнение | 409 | удаление (в том числе детей, которых не назвал список связи) упёрлось в строку, которая ещё ссылается на удаляемую, а каскада нет; уникальное значение уже занято другой строкой (то же исключение) |
 | выполнение | 400 | колонка `NOT NULL` без значения по умолчанию осталась без значения: клиент не прислал атрибут, не объявленный `required` (то же исключение) |
 | выполнение | 500 | другая ошибка базы как есть: `CHECK`, значение не того типа (строка в числовой колонке) |
 
@@ -795,8 +889,9 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 
 - id корня PATCH — строка цифр, как у DELETE (иначе 404): раньше он приводился к целому, и `" 1"`, `"1.0"`,
   `"1 OR 1=1"` адресовали ресурс 1;
-- кривая пометка элемента to-many (`meta` не объект, `meta.op: null`) — 400: раньше она читалась как «пометки нет»,
-  и список становился полной заменой с удалением неназванных детей;
+- кривая пометка элемента to-many (`meta` не объект, `meta.op: null`) — 400: тогда она читалась как «пометки нет»,
+  и список становился полной заменой с удалением неназванных детей. С 2026-12-09 пометок нет вовсе: `meta.op` с
+  любым значением — 400, иначе документ старого формата с частичным списком был бы прочитан как полный состав;
 - значение атрибута не скаляр (список, объект) — 400, если его пишет движок: раньше оно доходило до базы строкой
   `Array`. Составное значение принимает только ресурс со своим кодом (`DeserializeInterface`, `InsertInterface`,
   `UpdateInterface`).
@@ -815,7 +910,7 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 типы скалярных значений и размер документа не проверяются.
 
 Что устояло: имена атрибутов, связей, типов и операторов сверяются с описанием ресурса и в SQL из запроса не
-попадают; значения уходят параметрами; чужого ребёнка нельзя изменить, удалить или назвать при полной замене ни
+попадают; значения уходят параметрами; чужого ребёнка нельзя изменить, удалить или назвать в списке связи ни
 через документ, ни через вложенный маршрут (404); первичный ключ, атрибут только для чтения и колонку связи клиент
 записать не может.
 
@@ -833,9 +928,10 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 | дерево операций | `Parser\Write` | `RelationshipOperation` | связь по владению: признак замены и операции над детьми |
 | дерево операций | `Parser\Write` | `ResourceIdentityInterface`: `PersistentIdentity`, `LocalIdentity` | имя ресурса: `id` или `lid` |
 | план | `Plan\Write` | `WritePlanner` | дерево операций → узлы плана |
-| план | `Plan\Write` | `WriteRootNode`, `EntityRouteParentNode`, `WriteJoinNode`, `EntityReplaceNode`, `WriteOperationNode`, `KeepEntityNode`, `WriteLinkedKeyNode` | корень, родитель вложенного маршрута, связь, полная замена связи, развилка по операции, поиск ресурса без изменения, сторож ветви ресурса с первичным ключом — колонкой связи |
+| план | `Plan\Write` | `WriteRootNode`, `EntityRouteParentNode`, `WriteJoinNode`, `EntityReplaceNode`, `WriteOperationNode`, `KeepEntityNode`, `WriteLinkedKeyNode` | корень, родитель вложенного маршрута, связь без проверки состава, замена связи «к одному», развилка по операции, поиск ресурса без изменения, сторож ветви ресурса с первичным ключом — колонкой связи |
+| план | `Plan\Write` | `AbstractEntityReplaceJoinNode`: `EntityReplaceJoinNode`, `EntityManualReplaceJoinNode`, `EntityThrowIfUnlistedJoinNode` | связь «один ко многим» у владельца, который уже есть в базе: список — её полный состав; узел по ресурсу детей |
 | план | `Plan\Insert` | `InsertPlanner`, `InsertResourceNode`, `InsertEntityJoinNode`, `InsertOptionalEntityNode`, `InsertEntityNode` | вставка ресурса и его таблиц; `getEntities()` — дерево таблиц по `getModel()` |
-| план | `Plan\Insert`, `Update`, `Delete` | `ManualInsertResourceNode`, `ManualUpdateResourceNode`, `ManualDeleteResourceNode` | запись методом ресурса (`Resource\InsertInterface`, `UpdateInterface`, `DeleteInterface`): лист в ветви `add`, `update` или `remove` вместо узла движка, таблиц под ним нет; при полной замене связи на ресурс с `DeleteInterface` — `EntityManualReplaceNode` вместо `EntityReplaceNode`: неназванных детей удаляет метод ресурса по одному |
+| план | `Plan\Insert`, `Update`, `Delete` | `ManualInsertResourceNode`, `ManualUpdateResourceNode`, `ManualDeleteResourceNode` | запись методом ресурса (`Resource\InsertInterface`, `UpdateInterface`, `DeleteInterface`): лист в ветви `add`, `update` или `remove` вместо узла движка, таблиц под ним нет; неназванных детей связи на ресурс с `DeleteInterface` удаляет метод ресурса по одному (`EntityManualReplaceJoinNode`; у связи «к одному» — `EntityManualReplaceNode`) |
 | план | `Plan\Update` | `UpdatePlanner`, `UpdateResourceNode`, `UpdateEntityJoinNode`, `UpdateOptionalEntityNode`, `UpdateEntityNode` | изменение ресурса и его таблиц; `getEntities()` — дерево таблиц по `getModel()` |
 | план | `Plan\Delete` | `DeleteEntityNode` | удаление ресурса |
 | описание | `AbstractResource` | `InsertInterface`, `UpdateInterface`, `DeleteInterface` | ресурс пишет себя сам: метод вместо записи движка (раздел 7.5) |
@@ -843,8 +939,8 @@ select id from domains where certificate_id = :parent_key and id not in (:listed
 | сборка | `Executor\Write` | `WriterBuilder` | план → исполнители |
 | выполнение | `Executor` | `PushExecutorInterface`, `EntityWriterInterface` | контракты уровня ресурсов и уровня таблиц |
 | выполнение | `Executor\Write`, `Insert`, `Update`, `Delete` | одноимённые `…Writer` | см. таблицу в разделе 5 |
-| выполнение | `Executor\Write` | `ResourceDeserializer`, `StatementRunner` | строка ресурса из данных операции; выполнение запроса pg_builder с логом |
-| ошибки | `Parser`, `Executor\Write` | `InvalidDocumentException`, `WriteNotFoundException`, `WriteInvalidAttributeException`, `WriteConstraintException` | 400/403/409 разбора с указателем; 404 выполнения с ресурсом в `meta`; 400 выполнения — отказ метода ресурса; 404/409/400 выполнения — нарушение ограничения базы (внешний ключ, уникальность, `NOT NULL`) |
+| выполнение | `Executor\Write` | `ResourceDeserializer`, `StatementRunner` | строка ресурса из данных операции; выполнение запроса pg_builder |
+| ошибки | `Parser`, `Executor\Write` | `InvalidDocumentException`, `WriteNotFoundException`, `WriteForbiddenException`, `WriteInvalidAttributeException`, `WriteConstraintException` | 400/403/409 разбора с указателем; 404 выполнения с ресурсом в `meta`; 403 выполнения — неполный список над детьми без `DELETE`; 400 выполнения — отказ метода ресурса; 404/409/400 выполнения — нарушение ограничения базы (внешний ключ, уникальность, `NOT NULL`) |
 | методы записи | `AbstractResource` | `getMethods()` (`INSERT`, `UPDATE`, `DELETE`), `isMethodAllowed()` | битовая маска на классе ресурса, проверяет парсер |
 
 POST и DELETE идут по тому же конвейеру: POST — корни `InsertOperation`, DELETE — корень `DeleteOperation`.

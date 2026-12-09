@@ -8,9 +8,11 @@ use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
 use Ggs\JsonApiEngine\AbstractResource;
 
 /**
- * Узел плана записи: полная замена связи по владению `name` — удаление детей владельца, не названных в документе.
- * Исполнитель — `Executor\Write\EntityReplaceWriter`. Один вход — владелец (`input`); стоит под `WriteJoinNode` той
- * же связи как его `parent`, а при замене пустым списком (`[]`, `null` у to-one) — без узла связи над собой.
+ * Узел плана записи: замена связи по владению «к одному» `name` — удаление текущего ребёнка владельца (прислан
+ * `{lid}` или `null`). Исполнитель — `Executor\Write\EntityReplaceWriter`. Один вход — владелец (`input`); стоит под
+ * `WriteJoinNode` той же связи как его `parent`, а при `null` — без узла связи над собой. Связь «один ко многим»
+ * этим узлом не планируется: её список — полный состав, и всё делает один узел связи
+ * (`AbstractEntityReplaceJoinNode`).
  *
  * Узел есть, если связь заменяет хотя бы один владелец этого места; какой именно — говорит
  * `RelationshipOperation::$replace` в дереве операций (как класс операции для ветвей `WriteOperationNode`). У POST
@@ -31,6 +33,6 @@ readonly class EntityReplaceNode
         public string $name,
         public array $relation,
         public string $child_resource,
-        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode $input,
+        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode $input,
     ) {}
 }

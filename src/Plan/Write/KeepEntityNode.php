@@ -8,8 +8,9 @@ use Ggs\JsonApiEngine\AbstractResource;
 
 /**
  * Узел плана записи: ресурс, который в этом месте только ищут — ничего в нём не меняя. Ветвь `keep` места
- * (`WriteOperationNode`): исполняет `KeepOperation` (ресурс назван в документе ради его детей или как элемент,
- * который остаётся при полной замене). Исполнитель — `Executor\Write\KeepEntityWriter`: один SELECT главной
+ * (`WriteOperationNode`): исполняет `KeepOperation` связи «к одному» (ребёнок назван `{id}` без данных). Оставленные
+ * дети связи «один ко многим» сюда не приходят: их принадлежность проверяет узел связи одним запросом
+ * (`AbstractEntityReplaceJoinNode`), ветви `keep` у места таких детей нет. Исполнитель — `Executor\Write\KeepEntityWriter`: один SELECT главной
  * таблицы модели.
  *
  * Поддерева таблиц у узла нет (как у `Plan\Delete\DeleteEntityNode`): нужна только строка главной таблицы — в ней

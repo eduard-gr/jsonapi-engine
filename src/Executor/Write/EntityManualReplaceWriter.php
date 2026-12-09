@@ -20,13 +20,13 @@ use sad_spirit\pg_builder\nodes\lists\TargetList;
 use sad_spirit\pg_builder\nodes\range\RelationReference;
 
 /**
- * Полная замена связи по владению, дети которой удаляют себя сами (`Resource\DeleteInterface`). Наследник
+ * Замена связи по владению «к одному», ребёнок которой удаляет себя сам (`Resource\DeleteInterface`). Наследник
  * `EntityReplaceWriter`: когда выполнять замену, кто названные дети и условие «неназванные дети владельца» — как у
  * родителя; отличается только само удаление. Строит `WriterBuilder` по `EntityManualReplaceNode`.
  *
  * Поток удаления: `SELECT <pk> FROM <главная таблица ребёнка> WHERE <relation[1]> = :parent AND <pk> NOT IN
  * (названные) ORDER BY <pk>` → на каждый id `$resource->delete(DeleteOperation(id), [relation[1] => ключ владельца])`
- * — тот же вызов, что у `ManualDeleteResourceWriter` для элемента с `meta.op: remove`. Запрос только читает: всё
+ * — тот же вызов, что у `ManualDeleteResourceWriter` при `DELETE /…/{id}`. Запрос только читает: всё
  * удаление — дело метода ресурса (UseCase приложения).
  *
  * Пустые ключи от метода здесь не ошибка: ребёнка уже нет (метод считает его удалённым, например при «мягком»

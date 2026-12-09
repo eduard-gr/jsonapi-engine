@@ -23,7 +23,7 @@ use sad_spirit\pg_builder\nodes\range\UpdateOrDeleteTarget;
 
 /**
  * Удаление ресурса: строка главной таблицы модели — `DELETE FROM <главная> WHERE <pk> = :key_id AND <колонки связи>
- * RETURNING <pk>`. Исполняет `DeleteOperation`: элемент связи с `meta.op: remove` и корень `DELETE /…/{id}`. Строит
+ * RETURNING <pk>`. Исполняет `DeleteOperation` корня `DELETE /…/{id}`. Строит
  * `WriterBuilder` по `DeleteEntityNode`.
  *
  * Потомков удаляет база, а не движок: строки присоединённых таблиц, которые ссылаются на главную

@@ -13,7 +13,7 @@ use Ggs\JsonApiEngine\Example\Resource\DomainResource;
 use Ggs\JsonApiEngine\Executor\Exception\WriteConstraintException;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\EntityRouteParentWriter;
-use Ggs\JsonApiEngine\Executor\Write\KeepEntityWriter;
+use Ggs\JsonApiEngine\Executor\Write\EntityReplaceJoinWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriteLinkedKeyWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
@@ -60,9 +60,10 @@ final class WriteExecutionTest extends TestCase
             'attributes' => ['nominal' => '2500.00', 'buyer_email' => 'new@t.test', 'recipient_name' => null],
             'relationships' => [
                 'delivery' => ['data' => ['type' => 'delivery', 'lid' => 'del1']],
+                // список — полный состав связи: домен 1 оставлен, 3 изменён, d1 новый; домен 2 не назван — удаляется
                 'domains' => ['data' => [
+                    ['type' => 'domain', 'id' => '1'],
                     ['type' => 'domain', 'id' => '3'],
-                    ['type' => 'domain', 'id' => '2', 'meta' => ['op' => 'remove']],
                     ['type' => 'domain', 'lid' => 'd1'],
                 ]],
             ],
@@ -88,7 +89,7 @@ final class WriteExecutionTest extends TestCase
             [['delivery_channel' => 'SMS', 'external_provider_id' => null]],
             $this->getRows('select delivery_channel, external_provider_id from certificate_delivery_meta where certificate_id = 1'),
         );
-        // домен 1 не назван — остался: в списке есть пометка meta.op, изменение частичное
+        // домен 1 назван без данных — остался как был
         self::assertSame(
             [['domain_name' => 'green1.net', 'is_primary' => 1], ['domain_name' => 'cdn.green1.net', 'is_primary' => 1], ['domain_name' => 'www.green1.net', 'is_primary' => 0]],
             $this->getRows('select domain_name, is_primary from domains where certificate_id = 1 order by id'),
@@ -141,43 +142,53 @@ final class WriteExecutionTest extends TestCase
     public function testForeignChildIsNotFound(): void
     {
         try {
-            $this->patch(data: ['relationships' => ['domains' => ['data' => [
-                ['type' => 'domain', 'id' => '4', 'meta' => ['op' => 'remove']],
-            ]]]]);
+            // домен 4 принадлежит другому сертификату: изменить его через сертификат 1 нельзя
+            $this->patch(
+                data: ['relationships' => ['domains' => ['data' => [
+                    ['type' => 'domain', 'id' => '1'],
+                    ['type' => 'domain', 'id' => '2'],
+                    ['type' => 'domain', 'id' => '3'],
+                    ['type' => 'domain', 'id' => '4'],
+                ]]]],
+                included: [['type' => 'domain', 'id' => '4', 'attributes' => ['is_primary' => true]]],
+            );
             self::fail('WriteNotFoundException expected');
         } catch (WriteNotFoundException $exception) {
             self::assertSame(['type' => 'domain', 'id' => '4'], $exception->toError()['meta']);
             self::assertSame('404', $exception->toError()['status']);
         }
         // домен другого сертификата не тронут
-        self::assertCount(1, $this->getRows('select id from domains where id = 4'));
+        self::assertSame(
+            [['certificate_id' => 2, 'is_primary' => 1]],
+            $this->getRows('select certificate_id, is_primary from domains where id = 4'),
+        );
     }
 
     /**
-     * Ресурс, который только назван (`KeepOperation`), ищет своя ветвь `keep`: один SELECT главной таблицы, без
-     * поддерева таблиц изменения.
+     * Ресурсы, которые только названы (`KeepOperation`), своего запроса не получают: их принадлежность проверяет узел
+     * связи одним чтением детей владельца, а места детей в дереве нет вовсе.
      */
-    public function testKeptChildIsOnlyLookedUp(): void
+    public function testKeptChildrenNeedNoChildPlace(): void
     {
         $statement = new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'certificate', 'id' => '1', 'relationships' => ['domains' => ['data' => [
                 ['type' => 'domain', 'id' => '1'],
+                ['type' => 'domain', 'id' => '2'],
+                ['type' => 'domain', 'id' => '3'],
             ]]]]],
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
         );
         $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$statement]);
         $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
 
-        $place = $builder->build(plan: $plan->input)->explain()['child'];
-        self::assertSame(
-            ['node' => KeepEntityWriter::class, 'resource' => DomainResource::class, 'table' => 'domains'],
-            $place['keep'],
-        );
-        self::assertArrayNotHasKey('update', $place);
+        $join = $builder->build(plan: $plan->input)->explain();
+        self::assertSame(EntityReplaceJoinWriter::class, $join['node']);
+        self::assertSame(DomainResource::class, $join['resource']);
+        self::assertNull($join['child']);
 
-        $before = $this->getRows('select * from domains where id = 1');
+        $before = $this->getRows('select * from domains where certificate_id = 1 order by id');
         $builder->getRoot(plan: $plan, statements: [$statement])->execute();
-        self::assertSame($before, $this->getRows('select * from domains where id = 1'));
+        self::assertSame($before, $this->getRows('select * from domains where certificate_id = 1 order by id'));
     }
 
     public function testKeptForeignChildIsNotFound(): void
@@ -192,6 +203,8 @@ final class WriteExecutionTest extends TestCase
             self::assertSame(['type' => 'domain', 'id' => '4'], $exception->toError()['meta']);
             self::assertSame('404', $exception->toError()['status']);
         }
+        // отказ пришёл до удаления: неназванные домены сертификата 1 на месте
+        self::assertSame([['id' => 1], ['id' => 2], ['id' => 3]], $this->getRows('select id from domains where certificate_id = 1 order by id'));
     }
 
     /**
@@ -391,7 +404,11 @@ final class WriteExecutionTest extends TestCase
     {
         try {
             $this->patch(
-                data: ['relationships' => ['domains' => ['data' => [['type' => 'domain', 'id' => '2', 'meta' => ['op' => 'update']]]]]],
+                data: ['relationships' => ['domains' => ['data' => [
+                    ['type' => 'domain', 'id' => '1'],
+                    ['type' => 'domain', 'id' => '2'],
+                    ['type' => 'domain', 'id' => '3'],
+                ]]]],
                 // имя домена 1
                 included: [['type' => 'domain', 'id' => '2', 'attributes' => ['domain_name' => 'green1.net']]],
             );
@@ -415,7 +432,12 @@ final class WriteExecutionTest extends TestCase
         try {
             // у нового домена нет имени: атрибут не объявлен обязательным, а колонка — NOT NULL без значения по умолчанию
             $this->patch(
-                data: ['relationships' => ['domains' => ['data' => [['type' => 'domain', 'lid' => 'd1', 'meta' => ['op' => 'add']]]]]],
+                data: ['relationships' => ['domains' => ['data' => [
+                    ['type' => 'domain', 'id' => '1'],
+                    ['type' => 'domain', 'id' => '2'],
+                    ['type' => 'domain', 'id' => '3'],
+                    ['type' => 'domain', 'lid' => 'd1'],
+                ]]]],
                 included: [['type' => 'domain', 'lid' => 'd1', 'attributes' => ['is_primary' => false]]],
             );
             self::fail('a domain without a name must be rejected');

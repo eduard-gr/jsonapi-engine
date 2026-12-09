@@ -10,7 +10,7 @@ use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
 use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
-use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
+use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Route\RoutePath;
 use Ggs\JsonApiEngine\Route\RouteSegment;
 use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\PricedCertificateResource;
@@ -227,7 +227,8 @@ final class HostileDocumentTest extends TestCase
     }
 
     /**
-     * Кривая пометка — ошибка, а не «пометки нет»: иначе список стал бы полной заменой и удалил неназванных детей.
+     * Пометок операции у элементов списка нет: `meta.op` — ошибка при любом значении, `meta` не объектом — тоже.
+     * Документ старого формата с частичным списком нельзя молча принять за полный состав связи.
      */
     #[DataProvider('getBrokenMarkers')]
     public function testBrokenMarkerIsRejected(mixed $meta, string $pointer): void
@@ -241,7 +242,7 @@ final class HostileDocumentTest extends TestCase
                 ]],
                 route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
             );
-            self::fail('a broken marker must be rejected');
+            self::fail('a marker must be rejected');
         } catch (InvalidDocumentException $exception) {
             self::assertSame('400', $exception->status);
             self::assertSame($pointer, $exception->pointer);
@@ -262,26 +263,21 @@ final class HostileDocumentTest extends TestCase
             'op is null' => [['op' => null], "{$element}/meta/op"],
             'op is unknown' => [['op' => 'drop'], "{$element}/meta/op"],
             'op is a list' => [['op' => ['remove']], "{$element}/meta/op"],
+            'op is add' => [['op' => 'add'], "{$element}/meta/op"],
+            'op is update' => [['op' => 'update'], "{$element}/meta/op"],
+            'op is remove' => [['op' => 'remove'], "{$element}/meta/op"],
         ];
     }
 
-    public function testMarkerRulesStayAsTheyWere(): void
+    public function testMetaWithoutOpIsIgnored(): void
     {
-
-        // `meta` без `op` — пометки нет: список по-прежнему полная замена
+        // `meta` без `op` парсер не читает: список — полный состав связи, как и без `meta`
         $update = new UpdateDocumentParser()->parse(
             document: self::getDomainsPatch(identifier: ['type' => 'domain', 'id' => '1', 'meta' => ['note' => 'x']]),
             route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
         );
         self::assertTrue($update->relationships['domains']->replace);
-
-        // правильная пометка — частичное изменение
-        $update = new UpdateDocumentParser()->parse(
-            document: self::getDomainsPatch(identifier: ['type' => 'domain', 'id' => '1', 'meta' => ['op' => 'remove']]),
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
-        );
-        self::assertFalse($update->relationships['domains']->replace);
-        self::assertInstanceOf(DeleteOperation::class, $update->relationships['domains']->children[0]);
+        self::assertInstanceOf(KeepOperation::class, $update->relationships['domains']->children[0]);
     }
 
     /**

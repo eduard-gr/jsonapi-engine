@@ -9,16 +9,18 @@
  *     (`WriteOperation`) → `Plan\Write\WritePlanner` → план (неизменяемые узлы `…Node`) →
  *     `Executor\Write\WriterBuilder` → дерево исполнителей (`…Writer`) → `WriteRootWriter::execute()`
  *
- *     php example/patch-document.php            # всё в stdout, SQL — в stderr
- *     php example/patch-document.php 2>sql.log  # SQL отдельно
+ *     php example/patch-document.php
  *
- * Формат документа, правила `meta.op`, проверки и ограничения описаны в докблоках классов (`WriteDocumentParser`,
+ * SQL пример не печатает: журнала запросов в библиотеке нет. Запросы сценария 1 разобраны в example/patch-document.md.
+ *
+ * Формат документа, правила списка связи, проверки и ограничения описаны в докблоках классов (`WriteDocumentParser`,
  * `RelationshipOperation`, `WritePlanner`, исполнители). Пошаговый разбор обновления на сценарии 1 (как строится и
  * меняется дерево, как по нему идут данные, с диаграммами) — example/patch-document.md.
  *
  * Сценарии, каждый в своей транзакции, которая откатывается:
  *  1. `PATCH /certificates/1` над `CertificateWithDetailResource` (обе таблицы модели, NULL в колонку деталей, замена
- *     to-one `delivery` через `lid`, частичное изменение `domains`);
+ *     to-one `delivery` через `lid`, список `domains` — её полный состав: один домен оставлен, один изменён, один
+ *     новый, неназванный удаляется);
  *  2. PATCH сертификата без строки деталей (вставлен в транзакции): сначала только NULL — строка не вставляется, потом
  *     значения — вставляется;
  *  3. `POST /certificates` с деталями, доставкой и доменами: ответ `201 Created` + `Location` + `{data: {type, id}}`;
@@ -26,8 +28,10 @@
  *  5. тот же план с несуществующим родителем `POST /certificates/999/domains` — 404;
  *  6. `DELETE /certificates/1`: строки до и после, зависимое удалил каскад базы; ответ `204 No Content`;
  *  7. тот же план для `DELETE /certificates/999` — 404;
- *  8. `PATCH /certificates/1` с полной заменой списка `domains` (`EntityReplaceNode` под `WriteJoinNode`);
- *  9. замена пустым — `delivery: null`, `domains: []` (только `EntityReplaceNode`, узлов связи нет).
+ *  8. `PATCH /certificates/1` со списком `domains` из одних оставленных доменов (`EntityReplaceJoinNode` без места
+ *     детей);
+ *  9. замена пустым — `delivery: null` (`EntityReplaceNode` без узла связи) и `domains: []` (`EntityReplaceJoinNode`
+ *     без места детей: один `DELETE` по владельцу).
  *
  * Ответ на успешный PATCH — `204 No Content` без тела; ключи корня печатаются только для наглядности.
  */
@@ -248,8 +252,8 @@ $container = new ArrayContainer(
 // ---------------------------------------------------------------------------------------------------------------
 // 1. PATCH /certificates/1 над CertificateWithDetailResource (certificates + certificate_details): номинал
 //    (certificates), buyer_email и recipient_name: null (certificate_details: NULL в колонку); to-one delivery —
-//    замена через lid (текущая доставка удаляется, новая вставляется); связь по владению domains: домен 3 —
-//    основной, домен 2 удалить, новый домен; домен 1 не назван — остаётся (частичное изменение)
+//    замена через lid (текущая доставка удаляется, новая вставляется); связь по владению domains — список, её
+//    полный состав: домен 1 оставить, домен 3 — основной, новый домен; домен 2 не назван — удаляется
 
 $certificate_document = [
     'data' => [
@@ -259,8 +263,8 @@ $certificate_document = [
         'relationships' => [
             'delivery' => ['data' => ['type' => 'delivery', 'lid' => 'del1']],
             'domains' => ['data' => [
+                ['type' => 'domain', 'id' => '1'],
                 ['type' => 'domain', 'id' => '3'],
-                ['type' => 'domain', 'id' => '2', 'meta' => ['op' => 'remove']],
                 ['type' => 'domain', 'lid' => 'd1'],
             ]],
         ],
@@ -459,9 +463,9 @@ try {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// 8. PATCH /certificates/1 — полная замена списка domains: ни у одного элемента нет meta.op, названные (1 и 3)
-//    остаются, остальные (2) удаляются. В плане EntityReplaceNode под WriteJoinNode той же связи; у места domains одна
-//    ветвь update (её же исполняет keep)
+// 8. PATCH /certificates/1 — список domains, её полный состав: названные (1 и 3) остаются, неназванный (2)
+//    удаляется. В плане один узел связи EntityReplaceJoinNode; оба домена только названы, отправлять в место детей
+//    нечего — места детей нет (child: null)
 
 $replace_document = [
     'data' => [
@@ -493,7 +497,8 @@ try {
 
 // ---------------------------------------------------------------------------------------------------------------
 // 9. PATCH /certificates/1 — замена пустым: delivery: null (текущая доставка удаляется) и domains: [] (удаляются все
-//    домены). Детей нет, передавать нечего: в плане только EntityReplaceNode, узлов связи нет
+//    домены). У delivery (связь «к одному») — EntityReplaceNode без узла связи; у domains — EntityReplaceJoinNode без
+//    места детей: названных нет, один DELETE по владельцу без чтения его детей
 
 $empty_document = [
     'data' => [
