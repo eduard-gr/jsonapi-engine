@@ -24,21 +24,29 @@ use sad_spirit\pg_builder\nodes\lists\ExpressionList;
 use sad_spirit\pg_builder\nodes\range\UpdateOrDeleteTarget;
 
 /**
- * Замена связи по владению «к одному» (PATCH): прислан `lid` или `null` — текущий ребёнок владельца удаляется (нового
- * вставит `WriteJoinWriter` выше). Связь «один ко многим» этот исполнитель больше не выполняет: её список — полный
- * состав, проверку и удаление неназванных делает сам узел связи (`AbstractEntityReplaceJoinWriter`). Условие
- * «кроме названных» в запросе осталось общим и для связи «к одному» всегда пусто.
+ * Замена ребёнка связи по владению «к одному» (PATCH): удаляет текущего ребёнка владельца. Строит `WriterBuilder`
+ * по `EntityReplaceNode`. Нового ребёнка (`{type, lid}`) вставит `WriteJoinWriter` выше; при `null` узла связи над
+ * исполнителем нет, и удаление — всё, что происходит со связью.
  *
- * Поток: операция с поддеревом + `$link` → `input` → ключи владельца → если у связи `replace` — `DELETE FROM
- * <главная таблица ребёнка> WHERE <relation[1]> = :parent AND <pk> NOT IN (id названных детей)` (без названных — все
- * дети владельца) → те же ключи наверх. Связи у операции нет или она без `replace` (ребёнок назван `{id}`: оставить
- * или изменить) — только `input`. Названные дети — операции с `id`: `UpdateOperation` и `KeepOperation`.
+ * Поток: операция владельца с поддеревом + `$link` → `input` → ключи владельца → если у связи стоит `replace` —
+ * `DELETE FROM <главная таблица ребёнка> WHERE <relation[1]> = :parent_key` с условием сущности (`getCondition()`) →
+ * те же ключи наверх. Удаляются все строки ребёнка у этого владельца; ребёнка нет — запрос ничего не удалит, это не
+ * ошибка. Связи у операции нет или она без `replace` (ребёнок назван `{type, id}`: оставить или изменить) — только
+ * `input`, запроса нет.
  *
- * Собственных детей удалённого ребёнка удаляет `ON DELETE CASCADE` базы.
+ * Собственных детей удалённого ребёнка удаляет `ON DELETE CASCADE` базы. Можно ли удалять ресурс ребёнка (`DELETE` в
+ * `getMethods()`), проверил парсер по форме документа.
  *
- * Ребёнка, чей ресурс удаляет себя сам (`Resource\DeleteInterface`), одним запросом удалять нельзя — метод
+ * Ребёнка, чей ресурс удаляет себя сам (`Resource\DeleteInterface`), своим запросом удалять нельзя — метод
  * `delete()` остался бы в стороне. Для такой связи план ставит наследника `EntityManualReplaceWriter` (узел
- * `EntityManualReplaceNode`): условие то же, но неназванные дети выбираются и удаляются методом ресурса.
+ * `EntityManualReplaceNode`): условие поиска то же, но ребёнок выбирается и удаляется методом ресурса.
+ *
+ * Условие «кроме названных» (`<pk> NOT IN (…)`) в `addConditions()` осталось от времени, когда исполнитель выполнял
+ * и полную замену списка: у связи «к одному» при `replace` названных детей не бывает, и оно всегда пусто.
+ *
+ * Не путать с `EntityReplaceJoinWriter` — исполнителем всей связи «один ко многим» (чтение детей владельца, сверка
+ * списка, удаление неназванных, передача детей): этот только удаляет ребёнка связи «к одному» и сам детей не
+ * передаёт.
  */
 readonly class EntityReplaceWriter implements PushExecutorInterface
 {
@@ -83,11 +91,11 @@ readonly class EntityReplaceWriter implements PushExecutorInterface
     }
 
     /**
-     * Удаляет неназванных детей владельца: один `DELETE` по главной таблице ребёнка. Наследник
-     * `EntityManualReplaceWriter` удаляет их по одному методом ресурса.
+     * Удаляет текущего ребёнка владельца: один `DELETE` по главной таблице ребёнка. Наследник
+     * `EntityManualReplaceWriter` удаляет его методом ресурса.
      *
      * @param class-string<DatabaseEntitySource> $entity главная таблица ребёнка
-     * @param list<int>                          $listed id названных детей
+     * @param list<int>                          $listed id названных детей; у связи «к одному» при замене всегда пусто
      */
     protected function remove(string $entity, int $parent_key, array $listed): void
     {
@@ -97,8 +105,8 @@ readonly class EntityReplaceWriter implements PushExecutorInterface
     }
 
     /**
-     * Условие «неназванные дети владельца» в `WHERE` запроса: `<relation[1]> = :parent_key`, условие
-     * сущности (`getCondition()`) и `<pk> NOT IN (названные)`.
+     * Условие «ребёнок этого владельца» в `WHERE` запроса: `<relation[1]> = :parent_key` и условие сущности
+     * (`getCondition()`); если названные есть — ещё `<pk> NOT IN (названные)` (у связи «к одному» при замене их нет).
      *
      * @param class-string<DatabaseEntitySource> $entity
      * @param list<int>                          $listed
