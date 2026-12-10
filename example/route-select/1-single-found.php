@@ -5,7 +5,7 @@
  *
  *     GET /certificates/1/domains/2?include=logs&fields[domain]=domain_name&fields[log]=log_level
  *
- *     RoutePath::ofResource([certificate 1, domain 2])
+ *     схема адреса: certificate 1 → domains: domain 2
  *
  * Строгий путь: читается один ресурс. Условие «домен под сертификатом» стоит в самом запросе домена (сертификат —
  * CTE `p1`), поэтому проверяющего узла в дереве нет и дополнительных запросов нет: пустой результат — по этому

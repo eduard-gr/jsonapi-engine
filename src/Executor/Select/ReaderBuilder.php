@@ -46,7 +46,7 @@ use sad_spirit\pg_builder\SqlBuilderWalker;
  *    relation[0] (outer) и relation[1] (inner) и именем связи; у MergeNestJoinReader оба входа обёрнуты
  *    в проверку порядка: outer — UniqueAscendingKeyReader (строго по relation[0]), inner — AscendingKeyReader
  *    (по неубыванию relation[1]).
- * В корне плана (обёртки маршрута, `SelectPlanner::plan()` с `route`; в плане бывает только одна из них):
+ * В корне плана (обёртки маршрута, `SelectPlanner::plan()` с `schema`; в плане бывает только одна из них):
  *  - ThrowIfNotFoundNode — ThrowIfNotFoundReader над всем остальным: поток как есть, пустой поток —
  *    SelectNotFoundException (404); execute() по этому узлу создаёт Document с data-объектом;
  *  - EntityThrowIfRouteNotFoundNode — EntityThrowIfRouteNotFoundReader над потоком детей: запрос цепочки предков
@@ -74,7 +74,7 @@ use sad_spirit\pg_builder\SqlBuilderWalker;
  * Аргументы маршрута (`$arguments` у build() и execute(); `/certificates/3/notes` → `['certificate_id' => 3]`) —
  * значения одного выполнения, в плане их нет: сборщик передаёт их каждому ForeignDataScanReader как есть, что с ними
  * делать, решает источник. Запросы к сущностям их не получают: id ресурсов пути маршрута (`SelectPlanner::plan()`
- * с `route`) уже лежат в плане.
+ * с `schema`) уже лежат в плане.
  *
  * Дерево читателей одноразовое (см. PullExecutorInterface), план — нет: на каждое выполнение нужен новый вызов
  * build() или execute(). execute() каждый раз создаёт новый реестр; build() получает реестр снаружи.

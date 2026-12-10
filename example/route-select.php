@@ -4,29 +4,29 @@
  * Чтение по вложенному маршруту через все стадии: параметры запроса → дерево запроса → план → дерево читателей →
  * документ. Пять запросов — по одному на каждый исход (см. `SelectPlanner`, «Маршрут»).
  *
- * Маршрут — путь `Route\RoutePath`: звенья от дальнего предка до запрашиваемого ресурса, у звена — ресурс и его id
- * из адреса. Последнее звено — то, что запрашивают. Путь получает планировщик:
+ * Маршрут — схема адреса (`Schema\Schema`): узлы с id от дальнего предка до запрашиваемого ресурса; связь между
+ * соседями названа в схеме. Схему получает планировщик; запрошенный узел — тот узел адреса, чей ресурс запрошен:
  *
- *     // GET /certificates/1/domains/2 — путь к ресурсу
- *     $route = RoutePath::ofResource(
- *         segments: [
- *             new RouteSegment(
- *                 resource: CertificateResource::class,
- *                 id: 1,
- *             ),
- *             new RouteSegment(
+ *     // GET /certificates/1/domains/2 — у узла домена есть id: запрошен один ресурс
+ *     $schema = new Schema(
+ *         resource: CertificateResource::class,
+ *         relationships: [
+ *             'domains' => new Schema(
  *                 resource: DomainResource::class,
+ *                 relationships: ['logs' => new Schema(resource: LogResource::class)],
  *                 id: 2,
  *             ),
  *         ],
+ *         id: 1,
  *     );
- *     $tree = $parser->parse(resource: $route->getResource(), query_request: $query_request);
- *     $plan = $planner->plan(tree: $tree, route: $route)['sql'];
+ *     $checker->check(query_request: $query_request, resource: DomainResource::class, schema: $schema);   // include
+ *     $tree = $parser->parse(resource: DomainResource::class, query_request: $query_request);
+ *     $plan = $planner->plan(tree: $tree, schema: $schema)['sql'];
  *     $document = $builder->execute(plan: $plan);
  *
- *     // GET /certificates/1/domains — путь к коллекции: `RoutePath::ofCollection()`, у последнего звена id нет
+ *     // GET /certificates/1/domains — у узла домена id нет: запрошена коллекция
  *
- *     путь                                   результат пуст            доп. запросов
+ *     адрес                                  результат пуст            доп. запросов
  *     к ресурсу    (…/domains/2)             404                       0
  *     к коллекции, строки есть               —                         0
  *     к коллекции, пусто, цепочка есть       200, data: []             1
@@ -50,8 +50,10 @@ use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Resource\LogResource;
+use Ggs\JsonApiEngine\Parser\QuerySchemaChecker;
+use Ggs\JsonApiEngine\Schema\Schema;
+use Ggs\JsonApiEngine\Schema\SchemaLink;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -87,36 +89,45 @@ function getReaderTree(array $node, string $indent = ''): string
 }
 
 /**
- * Путь `/certificates/{certificate_id}/domains[/{domain_id}]`: с id домена — к ресурсу, без него — к коллекции.
+ * Схема адреса `/certificates/{id}/domains[/{id}]`: сертификат — предок, домен — запрошенный узел; под доменом
+ * разрешён `include=logs`. Есть id домена — запрошен один ресурс, нет — коллекция.
  */
-function getRoute(int $certificate_id, ?int $domain_id = null): RoutePath
+function getSchema(int $certificate_id, ?int $domain_id = null): Schema
 {
-    $segments = [
-        new RouteSegment(
-            resource: CertificateResource::class,
-            id: $certificate_id,
-        ),
-        new RouteSegment(
-            resource: DomainResource::class,
-            id: $domain_id,
-        ),
-    ];
-
-    return $domain_id === null ? RoutePath::ofCollection(segments: $segments) : RoutePath::ofResource(segments: $segments);
+    return new Schema(
+        resource: CertificateResource::class,
+        relationships: [
+            'domains' => new Schema(
+                resource: DomainResource::class,
+                relationships: [
+                    'logs' => new Schema(
+                        resource: LogResource::class,
+                    ),
+                ],
+                id: $domain_id,
+            ),
+        ],
+        id: $certificate_id,
+    );
 }
 
 /**
  * Один запрос через все стадии.
  *
- * @param RoutePath $route путь маршрута (стадия 0: роутинг — путь и значения из адреса собирает вызывающий)
+ * @param Schema $schema схема адреса (стадия 0: роутинг — схему и значения из адреса собирает вызывающий)
  */
-function request(ReaderBuilder $builder, string $url, RoutePath $route): void
+function request(ReaderBuilder $builder, string $url, Schema $schema): void
 {
+    // Запрошен домен: под сертификатом из адреса
+    $node = $schema->getNode(resource: DomainResource::class);
     echo "\n======== GET {$url}\n";
-    echo 'route: ', implode(' / ', array_map(
-        static fn(RouteSegment $segment): string => getShortName(class: $segment->resource) . ($segment->id === null ? '' : " {$segment->id}"),
-        $route->segments,
-    )), "\n";
+    echo 'address: ', implode(' / ', [
+        ...array_map(
+            static fn(SchemaLink $link): string => getShortName(class: $link->resource) . " {$link->id} ({$link->name})",
+            array_reverse($schema->getLinks(node: $node)),
+        ),
+        getShortName(class: $node->resource) . ($node->id === null ? '' : " {$node->id}"),
+    ]), "\n";
 
     // ---- Стадия 1. Параметры запроса: только include, fields, filter, sort. Маршрута здесь нет.
     parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
@@ -127,11 +138,12 @@ function request(ReaderBuilder $builder, string $url, RoutePath $route): void
         sort: $query['sort'] ?? null,
     );
 
-    // ---- Стадия 2. Проверка по запрашиваемому ресурсу (последнее звено пути) и дерево запроса.
-    $tree = new QueryParser()->parse(resource: $route->getResource(), query_request: $query_request);
+    // ---- Стадия 2. include — только по путям схемы; затем проверка по запрашиваемому ресурсу и дерево запроса.
+    new QuerySchemaChecker()->check(query_request: $query_request, resource: $node->resource, schema: $schema);
+    $tree = new QueryParser()->parse(resource: $node->resource, query_request: $query_request);
 
-    // ---- Стадия 3. План: путь маршрута с его значениями — предки становятся CTE запросов.
-    $plan = new SelectPlanner()->plan(tree: $tree, route: $route)['sql'];
+    // ---- Стадия 3. План: схема с её значениями — предки становятся CTE запросов.
+    $plan = new SelectPlanner()->plan(tree: $tree, schema: $schema)['sql'];
     echo "\n#### plan\n", SelectPlanPrinter::getTree(node: $plan), "\n", str_replace(
         ['Ggs\\\\JsonApiEngine\\\\Example\\\\Resource\\\\', 'Ggs\\JsonApiEngine\\Example\\Resource\\'],
         '',
@@ -165,14 +177,14 @@ $pdo->beginTransaction();
 $pdo->exec("insert into certificates (id, provider_id, code, nominal, currency, status, created_at) select 900, provider_id, 'EMPTY-900', nominal, currency, status, created_at from certificates where id = 1");
 
 // 1. Путь к ресурсу: домен 2 под сертификатом 1 — найден; проверяющего узла цепочки нет
-request(builder: $builder, url: '/certificates/1/domains/2?include=logs&fields[domain]=domain_name&fields[log]=log_level', route: getRoute(certificate_id: 1, domain_id: 2));
+request(builder: $builder, url: '/certificates/1/domains/2?include=logs&fields[domain]=domain_name&fields[log]=log_level', schema: getSchema(certificate_id: 1, domain_id: 2));
 // 2. Путь к ресурсу: домен 2 не под сертификатом 2 — 404 без дополнительного запроса
-request(builder: $builder, url: '/certificates/2/domains/2?fields[domain]=domain_name', route: getRoute(certificate_id: 2, domain_id: 2));
+request(builder: $builder, url: '/certificates/2/domains/2?fields[domain]=domain_name', schema: getSchema(certificate_id: 2, domain_id: 2));
 // 3. Коллекция со строками: запрос цепочки не выполняется
-request(builder: $builder, url: '/certificates/1/domains?fields[domain]=domain_name', route: getRoute(certificate_id: 1));
+request(builder: $builder, url: '/certificates/1/domains?fields[domain]=domain_name', schema: getSchema(certificate_id: 1));
 // 4. Коллекция пуста, сертификат есть: запрос цепочки, 200 и пустой список
-request(builder: $builder, url: '/certificates/900/domains?fields[domain]=domain_name', route: getRoute(certificate_id: 900));
+request(builder: $builder, url: '/certificates/900/domains?fields[domain]=domain_name', schema: getSchema(certificate_id: 900));
 // 5. Коллекция пуста, сертификата нет: запрос цепочки, 404
-request(builder: $builder, url: '/certificates/999/domains?fields[domain]=domain_name', route: getRoute(certificate_id: 999));
+request(builder: $builder, url: '/certificates/999/domains?fields[domain]=domain_name', schema: getSchema(certificate_id: 999));
 
 $pdo->rollBack();

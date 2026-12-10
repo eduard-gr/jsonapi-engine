@@ -29,8 +29,7 @@ use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
 use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use LogicException;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -63,7 +62,7 @@ final class InsertWriterTest extends TestCase
 
     public function testRelatedResourcesGetOwnerKey(): void
     {
-        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateResource::class)]), document: [
+        $statements = new InsertDocumentParser()->parse(schema: DeclaredSchema::of(resource: CertificateResource::class), document: [
             'data' => [
                 'type' => 'certificate',
                 'lid' => 'c1',
@@ -130,7 +129,7 @@ final class InsertWriterTest extends TestCase
 
     public function testModelOfTwoTablesSkipsEmptyLeftSide(): void
     {
-        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)]), document: ['data' => [
+        $statements = new InsertDocumentParser()->parse(schema: DeclaredSchema::of(resource: CertificateWithDetailResource::class), document: ['data' => [
             [
                 'type' => 'certificate',
                 'lid' => 'c1',

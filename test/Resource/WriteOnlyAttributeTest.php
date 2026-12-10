@@ -18,8 +18,7 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\DeviceResource;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\DevicesEntity;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\NeitherReadNorWriteResource;
@@ -113,7 +112,7 @@ final class WriteOnlyAttributeTest extends TestCase
     public function testAttributeIsWritten(): void
     {
         $update = new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DeviceResource::class, id: '17')]),
+            schema: DeclaredSchema::ofAddress(resource: DeviceResource::class, id: '17'),
             document: ['data' => ['type' => 'device', 'id' => '17', 'attributes' => ['username' => 'fm17-new', 'password' => 'changed']]],
         );
         // Ресурсу со своим кодом записи значение доступно как любое другое
@@ -125,7 +124,7 @@ final class WriteOnlyAttributeTest extends TestCase
         );
 
         $statements = new InsertDocumentParser()->parse(
-            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: DeviceResource::class)]),
+            schema: DeclaredSchema::of(resource: DeviceResource::class),
             document: ['data' => ['type' => 'device', 'attributes' => ['name' => 'FM-18', 'password' => 'first']]],
         );
         $this->execute(statements: $statements);
@@ -136,7 +135,7 @@ final class WriteOnlyAttributeTest extends TestCase
     {
         $this->expectException(InvalidDocumentException::class);
         new InsertDocumentParser()->parse(
-            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: DeviceResource::class)]),
+            schema: DeclaredSchema::of(resource: DeviceResource::class),
             document: ['data' => ['type' => 'device', 'attributes' => ['name' => 'FM-18']]],
         );
     }

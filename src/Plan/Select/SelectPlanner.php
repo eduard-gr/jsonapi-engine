@@ -8,8 +8,8 @@ use Generator;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Parser\QueryParser;
-use Ggs\JsonApiEngine\Route\RouteLink;
-use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Schema\SchemaLink;
+use Ggs\JsonApiEngine\Schema\Schema;
 
 /**
  * Планировщик select: дерево запроса (QueryParser) → дерево узлов плана → шаги преобразования → SQL.
@@ -45,15 +45,19 @@ use Ggs\JsonApiEngine\Route\RoutePath;
  * (sprintf, array_diff): у них аргументы позиционные. Вызовы pg_builder — позиционные, чтобы имена
  * параметров библиотеки не становились частью нашего кода.
  *
- * Маршрут парсер не разбирает — его получает планировщик (`plan()` с `route`): путь `Route\RoutePath`, звенья от
- * дальнего предка до запрашиваемого ресурса (корня дерева), у каждого звена — его id из адреса.
+ * Маршрут парсер не разбирает — его получает планировщик (`plan()` с `schema`): схема адреса (`Schema\Schema`) —
+ * узлы с id от дальнего предка до запрошенного ресурса. Запрошенный узел — тот узел адреса, чей ресурс — корень
+ * дерева запроса (`Schema::getNode()`); у него есть id — запрошен один ресурс, нет — коллекция.
  *
- *     GET /certificates/1/domains/2   RoutePath::ofResource([certificate 1, domain 2])
- *     GET /certificates/1/domains     RoutePath::ofCollection([certificate 1, domain])
- *     GET /domains/2                  RoutePath::ofResource([domain 2])
+ *     GET /certificates/1/domains/2   certificate 1 → domains: domain 2      дерево запроса — domain
+ *     GET /certificates/1/domains     certificate 1 → domains: domain        дерево запроса — domain
+ *     GET /certificates/1             та же схема                            дерево запроса — certificate
+ *     GET /domains/2                  domain 2
  *
- * Правила пути (id у предков, связь соседних звеньев, только сущности) проверяет сам `RoutePath`; планировщик берёт
- * готовые звенья (`RoutePath::getLinks()`). Значения лежат в плане, как значения фильтров: план строится на адрес.
+ * Правила адреса (id у предков, одна связь по владению между соседями, только сущности) проверяет сама `Schema`;
+ * планировщик берёт готовые звенья (`Schema::getLinks()`). Значения лежат в плане, как значения фильтров: план
+ * строится на адрес. Разрешённые `include` планировщик по схеме не проверяет — это делает
+ * `Parser\QuerySchemaChecker` до `QueryParser`.
  *
  * Что делает путь:
  *  - каждый предок — предок корневой строки: его запрос по id приходит в шаг sql начальной цепочкой
@@ -70,7 +74,7 @@ use Ggs\JsonApiEngine\Route\RoutePath;
  * Обёртка ставится только над результатом последнего шага (`sql`); деревья остальных шагов — без неё.
  *
  * Чего путь не делает: не называет звено, которое не сошлось. Запись описывает маршрут тем же объектом
- * (`Plan\Write\WritePlanner::plan()` с `route`), но родителя проверяет до первой записи.
+ * (`Plan\Write\WritePlanner::plan()` с `schema`), но родителя проверяет до первой записи.
  *
  * Ошибки: дерево запроса проверил парсер, поэтому несоответствие здесь — ошибка кода, LogicException.
  *
@@ -89,23 +93,22 @@ final class SelectPlanner
     private const array TREE_INCLUDE_KEYS = ['type', 'relation', 'resource'];
 
     /**
-     * @param TreeResource   $tree  дерево запроса от QueryParser
-     * @param RoutePath|null $route путь маршрута: звенья от дальнего предка до корня дерева с их id (см. описание
-     *                              класса); null — маршрута нет, обычная коллекция
+     * @param TreeResource $tree   дерево запроса от QueryParser
+     * @param Schema|null  $schema схема адреса: запрошенный ресурс — корень дерева — и его предки с их id (см.
+     *                             описание класса); null — адреса нет, обычная коллекция
      * @return array<string, ThrowIfNotFoundNode|EntityThrowIfRouteNotFoundNode|ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScanNode|JoinNode>
      *         название шага => дерево после него ('nodes' — дерево сразу после fromTree()); обёртка маршрута — только
      *         у 'sql'
-     * @throws \LogicException если путь ведёт не к корню дерева или его звенья не связаны (см. `RoutePath::getLinks()`)
+     * @throws \LogicException если адрес схемы ведёт не к корню дерева или схема нарушает правила адреса
      */
-    public function plan(array $tree, ?RoutePath $route = null): array
+    public function plan(array $tree, ?Schema $schema = null): array
     {
         $resource = $tree['resource'] ?? throw new \LogicException(message: 'Query tree resource is missing keys: resource');
-        if ($route !== null && $route->getResource() !== $resource) {
-            throw new \LogicException(message: "Route path leads to {$route->getResource()}, the query tree is of {$resource}");
-        }
-        $links = $route?->getLinks() ?? [];
+        // Запрошенный узел схемы — узел адреса с ресурсом корня дерева
+        $node = $schema?->getNode(resource: $resource);
+        $links = $node === null ? [] : $schema->getLinks(node: $node);
         $ancestors = array_map(self::getAncestor(...), $links);
-        $id = $route?->getId();
+        $id = $node?->id;
         if ($id !== null) {
             // Условие по первичному ключу — обычный фильтр корневого ресурса: объявлять его у ресурса не нужно
             $tree['filters'][] = self::getIdentityFilter(resource: $resource, id: $id);
@@ -134,7 +137,7 @@ final class SelectPlanner
         } elseif ($links !== []) {
             // Коллекция под предками: пустой результат проверяется запросом ближайшего предка с его предками
             if (!$plan instanceof EntityScanNode && !$plan instanceof JoinNode) {
-                throw new \LogicException(message: "Route path to {$resource}: the plan has no query to restrict");
+                throw new \LogicException(message: "Address of {$resource}: the plan has no query to restrict");
             }
             $plan = new EntityThrowIfRouteNotFoundNode(
                 resource: $links[0]->resource,
@@ -165,7 +168,7 @@ final class SelectPlanner
      *
      * @return Ancestor
      */
-    private static function getAncestor(RouteLink $link): array
+    private static function getAncestor(SchemaLink $link): array
     {
         $node = new ResourceNode(
             resource: $link->resource,

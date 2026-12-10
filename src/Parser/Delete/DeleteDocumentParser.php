@@ -9,17 +9,18 @@ use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
-use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Schema\Schema;
 use LogicException;
 
 /**
- * Парсер DELETE: путь маршрута → statement (`DeleteOperation`). Документа у DELETE нет (JSON:API тела не передаёт),
+ * Парсер DELETE: схема адреса → statement (`DeleteOperation`). Документа у DELETE нет (JSON:API тела не передаёт),
  * поэтому разбирать нечего: класс стоит в одном ряду с `InsertDocumentParser` и `UpdateDocumentParser`, чтобы у
  * трёх запросов записи был один и тот же первый шаг — `parse()`.
  *
- * Поток: путь маршрута к ресурсу (`RoutePath::ofResource()`) → корень дерева операций.
+ * Поток: схема адреса → корень дерева операций. Удаляется ресурс последнего узла схемы с `id`
+ * (`Schema::getResourceNode()`).
  *
- * Ресурс и его id — последнее звено пути. У ресурса нет `DELETE` в `AbstractResource::getMethods()` — 403 без
+ * Ресурс и его id — запрошенный узел схемы. У ресурса нет `DELETE` в `AbstractResource::getMethods()` — 403 без
  * указателя (документа нет). Что удаляется вместе с ресурсом, решает база (каскад, см. `DeleteEntityWriter`);
  * `getMethods()` потомков не проверяется.
  *
@@ -28,14 +29,15 @@ use LogicException;
 final class DeleteDocumentParser extends WriteDocumentParser
 {
     /**
-     * @param RoutePath $route путь к ресурсу (`RoutePath::ofResource()`); тот же объект получает планировщик
+     * @param Schema $schema схема адреса; тот же объект получает планировщик
      * @throws InvalidDocumentException
-     * @throws LogicException если путь ведёт к коллекции
+     * @throws LogicException если у корня схемы нет `id` — она ведёт к коллекции
      */
-    public function parse(RoutePath $route): DeleteOperation
+    public function parse(Schema $schema): DeleteOperation
     {
-        $resource = $route->getResource();
-        $id = self::getRouteId(route: $route);
+        $node = $schema->getResourceNode();
+        $resource = $node->resource;
+        $id = (int) $node->id;
         if (!$resource::isMethodAllowed(AbstractResource::DELETE)) {
             throw new InvalidDocumentException(
                 detail: "resource {$resource::getType()} can not be deleted",

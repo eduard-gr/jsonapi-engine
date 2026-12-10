@@ -12,8 +12,7 @@ use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\DistanceUnit;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\EngineVehicleResource;
 use Ggs\JsonApiEngine\Test\ValueClass\Fixture\LicenseEndAttribute;
@@ -166,7 +165,7 @@ final class ValueClassTest extends TestCase
         );
 
         $statements = new InsertDocumentParser()->parse(
-            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: EngineVehicleResource::class)]),
+            schema: DeclaredSchema::of(resource: EngineVehicleResource::class),
             document: ['data' => ['type' => 'engine-vehicle', 'attributes' => [
                 'name' => 'truck',
                 'vin' => self::VIN,
@@ -184,7 +183,7 @@ final class ValueClassTest extends TestCase
         // Плохое значение не доходит до базы: отказ при разборе
         try {
             new UpdateDocumentParser()->parse(
-                route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: EngineVehicleResource::class, id: '1')]),
+                schema: DeclaredSchema::ofAddress(resource: EngineVehicleResource::class, id: '1'),
                 document: ['data' => ['type' => 'engine-vehicle', 'id' => '1', 'attributes' => ['vin' => 'short']]],
             );
             self::fail('InvalidDocumentException expected');
@@ -233,7 +232,7 @@ final class ValueClassTest extends TestCase
     private static function getAttributes(string $resource, string $type, array $attributes): AttributeValues
     {
         return new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: $resource, id: '1')]),
+            schema: DeclaredSchema::ofAddress(resource: $resource, id: '1'),
             document: ['data' => ['type' => $type, 'id' => '1', 'attributes' => $attributes]],
         )->attributes;
     }

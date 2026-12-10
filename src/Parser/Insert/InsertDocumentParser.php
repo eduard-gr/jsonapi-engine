@@ -7,24 +7,25 @@ namespace Ggs\JsonApiEngine\Parser\Insert;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteDocumentParser;
-use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Schema\Schema;
 use LogicException;
 
 /**
  * Парсер POST: документ → список statement (`InsertOperation`), по одному на каждый новый ресурс `data`. Формат
  * документа, общие проверки и строгость — в докблоке `WriteDocumentParser`; здесь только то, что отличает POST.
  *
- * Поток: документ + путь маршрута к коллекции (`RoutePath::ofCollection()`) → корни дерева операций в порядке
- * `data`.
+ * Поток: документ + схема адреса → корни дерева операций в порядке `data`. Создаётся ресурс первого узла схемы без
+ * `id` (`Schema::getCollectionNode()`): узлы с `id` над ним — предки.
  *
  * `data` — ресурс или непустой список ресурсов, каждый — новый корень (метод `INSERT` в
- * `AbstractResource::getMethods()`, иначе 403): `type` — ресурс точки входа, то есть последнее звено пути (иначе
+ * `AbstractResource::getMethods()`, иначе 403): `type` — ресурс запрошенного узла схемы (иначе
  * 409), `id` нет (клиентский id не поддерживается — 403), `lid` не обязателен. POST — частный случай PATCH: у
  * потомков нового корня только `lid` (существующих детей у нового ресурса нет), замены нет.
  *
- * Из пути берётся только ресурс последнего звена. Предков вложенного маршрута (`POST /certificates/1/domains`)
- * парсер не трогает: колонку связи с родителем берёт из того же пути планировщик (`EntityRouteParentNode`),
- * существование родителя проверяет исполнитель (`EntityRouteParentWriter`).
+ * Из адреса берётся запрошенный узел схемы: его ресурс и связи, которые документ может прислать. Предков
+ * вложенного адреса (`POST /certificates/1/domains`) парсер не трогает: колонку связи с родителем берёт из того же
+ * адреса планировщик (`EntityRouteParentNode`), существование родителя проверяет исполнитель
+ * (`EntityRouteParentWriter`).
  *
  * Ответ (дело вызывающего): один ресурс — `201` + `Location` + `{data: {type, id}}`; список — `201` без
  * `Location`, `data` — идентификаторы в порядке запроса.
@@ -32,19 +33,17 @@ use LogicException;
 final class InsertDocumentParser extends WriteDocumentParser
 {
     /**
-     * @param mixed     $document тело запроса после `json_decode(…, true)`; не объект — 400
-     * @param RoutePath $route    путь к коллекции (`RoutePath::ofCollection()`; `POST /certificates` → коллекция
-     *                            сертификатов); тот же объект получает планировщик
+     * @param mixed  $document тело запроса после `json_decode(…, true)`; не объект — 400
+     * @param Schema $schema   схема адреса (`POST /certificates` — корень без `id`; `POST /certificates/1/domains` —
+     *                         сертификат 1 и под ним домен без `id`); тот же объект получает планировщик
      * @return list<InsertOperation> корни дерева операций в порядке `data`
      * @throws InvalidDocumentException
-     * @throws LogicException если путь ведёт к одному ресурсу, а не к коллекции
+     * @throws LogicException если в схеме нет узла без `id` — она ведёт к одному ресурсу, а не к коллекции
      */
-    public function parse(mixed $document, RoutePath $route): array
+    public function parse(mixed $document, Schema $schema): array
     {
-        $resource = $route->getResource();
-        if ($route->getId() !== null) {
-            throw new LogicException("Route path to the resource {$resource} {$route->getId()} names no collection to insert into");
-        }
+        $node = $schema->getCollectionNode();
+        $resource = $node->resource;
         self::checkDocument(document: $document);
         $data = $document['data'] ?? null;
         if (!is_array($data) || $data === []) {
@@ -96,7 +95,7 @@ final class InsertDocumentParser extends WriteDocumentParser
         $statements = array_map(
             fn(int $index): InsertOperation => $this->getInsertOperation(
                 item: $items[$index],
-                class: $resource,
+                schema: $node,
                 pointer: $pointers[$index],
             ),
             array_keys($items),

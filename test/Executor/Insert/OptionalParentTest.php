@@ -12,8 +12,7 @@ use Ggs\JsonApiEngine\Plan\Insert\InsertEntityNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertOptionalEntityNode;
 use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\Executor\Insert\Fixture\VoucherWithVendorResource;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -84,7 +83,7 @@ final class OptionalParentTest extends TestCase
      */
     private function insert(array $document): array
     {
-        $statements = new InsertDocumentParser()->parse(document: $document, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: VoucherWithVendorResource::class)]));
+        $statements = new InsertDocumentParser()->parse(document: $document, schema: DeclaredSchema::of(resource: VoucherWithVendorResource::class));
         $plan = new WritePlanner()->plan(resource: VoucherWithVendorResource::class, statements: $statements);
 
         return new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: [new VoucherWithVendorResource()]))->getRoot(plan: $plan, statements: $statements)->execute();

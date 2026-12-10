@@ -16,6 +16,7 @@ use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
+use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
 use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
@@ -26,8 +27,7 @@ use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingDomainResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingWithoutDeleteResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDomainedCertificateResource;
@@ -243,7 +243,7 @@ final class ManualWriteTest extends TestCase
 
         // POST /certificates/1/domains
         $statements = new InsertDocumentParser()->parse(
-            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: SelfWritingDomainResource::class)]),
+            schema: DeclaredSchema::of(resource: SelfWritingDomainResource::class),
             document: ['data' => ['type' => 'domain', 'attributes' => ['domain_name' => 'new.example.org']]],
         );
         $plan = self::getRoutePlan(statements: $statements, certificate_id: 1);
@@ -257,7 +257,7 @@ final class ManualWriteTest extends TestCase
 
         // PATCH /certificates/1/domains/5
         $statements = [new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingDomainResource::class, id: '5')]),
+            schema: DeclaredSchema::ofAddress(resource: SelfWritingDomainResource::class, id: '5'),
             document: ['data' => ['type' => 'domain', 'id' => '5', 'attributes' => ['domain_name' => 'renamed.example.org']]],
         )];
         $plan = self::getRoutePlan(statements: $statements, certificate_id: 1);
@@ -269,7 +269,7 @@ final class ManualWriteTest extends TestCase
         );
 
         // DELETE /certificates/1/domains/5
-        $statements = [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingDomainResource::class, id: '5')]))];
+        $statements = [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: SelfWritingDomainResource::class, id: '5'))];
         $plan = self::getRoutePlan(statements: $statements, certificate_id: 1);
         self::assertInstanceOf(WriteOperationNode::class, $plan->input);
         self::assertInstanceOf(ManualDeleteResourceNode::class, $plan->input->remove);
@@ -293,7 +293,7 @@ final class ManualWriteTest extends TestCase
     public function testMissingRouteParentIsNotFoundBeforeTheMethod(): void
     {
         $domain = new SelfWritingDomainResource();
-        $statements = [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingDomainResource::class, id: '5')]))];
+        $statements = [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: SelfWritingDomainResource::class, id: '5'))];
         $writer = self::getRouteWriter(
             domain: $domain,
             plan: self::getRoutePlan(statements: $statements, certificate_id: 999_999),
@@ -353,14 +353,14 @@ final class ManualWriteTest extends TestCase
     private static function getUpdate(string $id): WriteOperation
     {
         return new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingNoteResource::class, id: $id)]),
+            schema: DeclaredSchema::ofAddress(resource: SelfWritingNoteResource::class, id: $id),
             document: ['data' => ['type' => 'note', 'id' => $id, 'attributes' => ['text' => 'changed']]],
         );
     }
 
     private static function getDelete(string $id): WriteOperation
     {
-        return new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfWritingNoteResource::class, id: $id)]));
+        return new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: SelfWritingNoteResource::class, id: $id));
     }
 
     /**
@@ -372,7 +372,7 @@ final class ManualWriteTest extends TestCase
     private static function getParentUpdate(array $notes, array $included): WriteOperation
     {
         return new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfNotedCertificateResource::class, id: '1')]),
+            schema: DeclaredSchema::ofAddress(resource: SelfNotedCertificateResource::class, id: '1'),
             document: [
                 'data' => [
                     'type' => 'certificate',
@@ -394,17 +394,11 @@ final class ManualWriteTest extends TestCase
         return new WritePlanner()->plan(
             resource: SelfWritingDomainResource::class,
             statements: $statements,
-            route: RoutePath::ofCollection(
-                segments: [
-                    new RouteSegment(
-                        resource: SelfRoutedCertificateResource::class,
-                        id: $certificate_id,
-                    ),
-                    new RouteSegment(
-                        resource: SelfWritingDomainResource::class,
-                    ),
-                ],
-            ),
+            // Создание — узел домена без id; изменение и удаление — домен с id из операции, как в адресе
+            schema: DeclaredSchema::ofPath(steps: [
+                [SelfRoutedCertificateResource::class, $certificate_id],
+                [SelfWritingDomainResource::class, $statements[0] instanceof InsertOperation ? null : $statements[0]->identity->id],
+            ]),
         );
     }
 
@@ -433,7 +427,7 @@ final class ManualWriteTest extends TestCase
     private static function getDomainsReplacement(array $domains): WriteOperation
     {
         return new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfDomainedCertificateResource::class, id: '1')]),
+            schema: DeclaredSchema::ofAddress(resource: SelfDomainedCertificateResource::class, id: '1'),
             document: [
                 'data' => [
                     'type' => 'certificate',

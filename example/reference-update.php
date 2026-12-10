@@ -65,8 +65,7 @@ use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use LogicException;
 use PDO;
 use sad_spirit\pg_builder\nodes\expressions\NamedParameter;
@@ -621,7 +620,7 @@ $document = [
         ['type' => 'employee', 'id' => '1', 'attributes' => ['first_name' => 'Patched', 'last_name' => 'Name']],
     ],
 ];
-$route = RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountResource::class, id: '101')]);
+$route = DeclaredSchema::ofAddress(resource: AccountResource::class, id: '101');
 
 echo "== 1. document\n", json_encode($document), "\n\n";
 
@@ -632,7 +631,7 @@ echo "== 1. document\n", json_encode($document), "\n\n";
 
 echo "== 2. today's parser\n";
 try {
-    new UpdateDocumentParser()->parse(document: $document, route: $route);
+    new UpdateDocumentParser()->parse(document: $document, schema: $route);
     echo "accepted\n\n";
 } catch (InvalidDocumentException $exception) {
     echo json_encode($exception->toError()), "\n\n";

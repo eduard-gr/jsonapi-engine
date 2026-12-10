@@ -76,8 +76,7 @@ use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use PDO;
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -509,7 +508,7 @@ echo "\nPOST /assets/vehicles\n", json_encode($document, JSON_UNESCAPED_SLASHES)
 
 // Документ → дерево операций → план → дерево исполнения. У `vehicle` своя вставка — в ветви места
 // ManualInsertResourceNode, таблиц под ней нет
-$statements = new InsertDocumentParser()->parse(document: $document, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: VehicleResource::class)]));
+$statements = new InsertDocumentParser()->parse(document: $document, schema: DeclaredSchema::of(resource: VehicleResource::class));
 $plan = new WritePlanner()->plan(resource: VehicleResource::class, statements: $statements);
 $writer = new WriterBuilder(pdo: $pdo, lock: false, container: $container)->getRoot(plan: $plan, statements: $statements);
 
@@ -549,7 +548,7 @@ $document = [
 ];
 echo "\nPATCH /assets/1\n", json_encode($document, JSON_UNESCAPED_SLASHES), "\n";
 
-$statements = [new UpdateDocumentParser()->parse(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AssetResource::class, id: '1')]))];
+$statements = [new UpdateDocumentParser()->parse(document: $document, schema: DeclaredSchema::ofAddress(resource: AssetResource::class, id: '1'))];
 $plan = new WritePlanner()->plan(resource: AssetResource::class, statements: $statements);
 $writer = new WriterBuilder(pdo: $pdo, lock: false, container: $container)->getRoot(plan: $plan, statements: $statements);
 

@@ -15,8 +15,8 @@ use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\RelationshipOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
-use Ggs\JsonApiEngine\Route\RouteLink;
-use Ggs\JsonApiEngine\Route\RoutePath;
+use Ggs\JsonApiEngine\Schema\SchemaLink;
+use Ggs\JsonApiEngine\Schema\Schema;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteEntityNode;
 use Ggs\JsonApiEngine\Plan\Delete\DeleteForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
@@ -46,7 +46,8 @@ use LogicException;
  *
  * Поток: класс ресурса, корни дерева операций (+ путь вложенного маршрута) → `WriteRootNode` над
  * `WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode`. Корни — одно место (несколько корней POST — объединение).
- * Вложенный маршрут — путь `Route\RoutePath`, тот же объект, что у чтения: его предки с их id из адреса ложатся в план
+ * Вложенный маршрут — схема адреса (`Schema\Schema`), тот же объект, что у чтения и у парсера: её предки
+ * с их id из адреса ложатся в план
  * узлом `EntityRouteParentNode` (значения пути — единственные значения в плане записи; id и атрибутов операций в нём
  * по-прежнему нет). Своё у записи: родитель проверяется до первой записи, а не при пустом результате.
  *
@@ -130,20 +131,26 @@ final class WritePlanner
      * @param list<WriteOperation>           $statements разобранный запрос клиента — корни дерева операций:
      *                                                   результат `InsertDocumentParser::parse()` либо `[statement]` от
      *                                                   `UpdateDocumentParser` или `DeleteDocumentParser`
-     * @param RoutePath|null                 $route      путь маршрута, тот же объект, что у чтения
-     *                                                   (`Plan\Select\SelectPlanner::plan()`): звенья от дальнего предка
-     *                                                   до ресурса точки входа с их id; null — маршрут не вложенный.
-     *                                                   Из пути берутся только предки: id самого ресурса живёт
-     *                                                   в операции — парсер взял его из этого же пути
-     * @throws LogicException если путь ведёт не к ресурсу точки входа, его звенья не связаны (см.
-     *                        `RoutePath::getLinks()`) или колонка связи предка не в его главной таблице
+     * @param Schema|null                    $schema     схема адреса, тот же объект, что получил парсер (и что
+     *                                                   получает `Plan\Select\SelectPlanner::plan()` при чтении):
+     *                                                   ресурс точки входа и его предки с их id; null — маршрут не
+     *                                                   вложенный. Из схемы берутся только предки: id самого ресурса
+     *                                                   живёт в операции — парсер взял его из этой же схемы
+     * @throws LogicException если адрес схемы ведёт не к ресурсу точки входа, схема нарушает правила адреса или
+     *                        колонка связи предка не в его главной таблице
      */
-    public function plan(string $resource, array $statements, ?RoutePath $route = null): WriteRootNode
+    public function plan(string $resource, array $statements, ?Schema $schema = null): WriteRootNode
     {
-        if ($route !== null && $route->getResource() !== $resource) {
-            throw new LogicException("Route path leads to {$route->getResource()}, the entry point is {$resource}");
+        $links = [];
+        if ($schema !== null) {
+            // Тот же узел, что выбрал парсер: создание — первый узел без id, изменение и удаление — последний с id
+            $is_insert = array_all($statements, static fn(WriteOperation $statement): bool => $statement instanceof InsertOperation);
+            $node = $is_insert ? $schema->getCollectionNode() : $schema->getResourceNode();
+            if ($node->resource !== $resource) {
+                throw new LogicException("Schema of the address leads to {$node->resource}, the entry point is {$resource}");
+            }
+            $links = $schema->getLinks(node: $node);
         }
-        $links = $route?->getLinks() ?? [];
         self::checkRoute(links: $links);
 
         return new WriteRootNode(
@@ -162,7 +169,7 @@ final class WritePlanner
     /**
      * Предок проверяется запросом к главной таблице своего ребёнка по пути: колонка связи с предком должна быть в ней.
      *
-     * @param list<RouteLink> $links предки от ближайшего
+     * @param list<SchemaLink> $links предки от ближайшего
      * @throws LogicException если колонка связи лежит в другой таблице модели
      */
     private static function checkRoute(array $links): void
@@ -173,7 +180,7 @@ final class WritePlanner
             $entity = ModelTree::of($child)->getRootEntity();
             if ($entity === null || !isset($entity::getColumns()[$ancestor->column])) {
                 throw new LogicException(
-                    "Route path {$ancestor->resource} → {$child}: link column {$ancestor->column} is not in the main table of {$child}",
+                    "Address {$ancestor->resource} → {$child}: link column {$ancestor->column} is not in the main table of {$child}",
                 );
             }
         }

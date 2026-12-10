@@ -26,8 +26,8 @@ use Ggs\JsonApiEngine\Example\Resource\CertificateWithDetailResource;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
+use Ggs\JsonApiEngine\Schema\Schema;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -47,19 +47,12 @@ const JSON = <<<'JSON'
     JSON;
 
 // Адрес запроса: id приходит строкой из URL, не каноничный — 404 (ResourceNotFoundException)
-$route = RoutePath::ofResource(
-    segments: [
-        RouteSegment::ofAddress(
-            resource: CertificateWithDetailResource::class,
-            id: '1',
-        ),
-    ],
-);
+$route = DeclaredSchema::ofPath(steps: [[CertificateWithDetailResource::class, Schema::getCanonicalId(resource: CertificateWithDetailResource::class, id: '1')]]);
 
 // 1. parse: документ → statement (разобранный запрос клиента, дерево операций)
 $statement = new UpdateDocumentParser()->parse(
     document: json_decode(JSON, true, flags: JSON_THROW_ON_ERROR),
-    route: $route,
+    schema: $route,
 );
 
 echo "######## parse: ", $statement::class, "\n";
@@ -73,7 +66,7 @@ echo json_encode(
 
 // 2. plan: форма statement → план
 $plan = new WritePlanner()->plan(
-    resource: $route->getResource(),
+    resource: CertificateWithDetailResource::class,
     statements: [$statement],
 );
 

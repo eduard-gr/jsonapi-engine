@@ -15,8 +15,7 @@ use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\Relationship;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Schema\Schema;
 use LogicException;
 
 /**
@@ -36,8 +35,12 @@ use LogicException;
  * операции у элементов списка (`meta.op`) нет: документ с ней — 400. Связь to-one по владению — по форме: `{lid}` +
  * included — замена, `{id}` + included — изменение, `{id}` — проверка, `null` — удаление текущего.
  *
- * Поток: документ + путь маршрута (`Route\RoutePath`; ресурс точки входа — его последнее звено) → корни дерева
- * операций. Ресурс с данными —
+ * Поток: документ + схема адреса (`Schema\Schema`; ресурс точки входа — запрошенный узел схемы) → корни
+ * дерева операций. Связи документа — только те, что названы в узле схемы ресурса (`Schema\Schema`): связи, не
+ * названной в схеме, на этом адресе не существует, хотя ресурс её и объявляет, — прислать её нельзя (400), и её
+ * `required` не действует; описание названной связи (вид, колонки, `required`) берётся из ресурса. Узел схемы с `id`
+ * у связи-ссылки — цель назначил адрес: клиент её не присылает (400), в операции она лежит в `references`.
+ * Ресурс с данными —
  * `InsertOperation` или `UpdateOperation` (атрибуты, связи по внешнему ключу `references`, связи по владению
  * `relationships`); идентификатор без ресурса — `KeepOperation` или `DeleteOperation`; связь по владению —
  * `RelationshipOperation` (to-one — тот же список из одной операции или пустой), дети уже в порядке выполнения
@@ -45,9 +48,9 @@ use LogicException;
  * идут; место в документе (JSON Pointer) разбор знает сам и в дерево не кладёт.
  *
  * Три парсера, общее ядро:
- *  - `InsertDocumentParser::parse(document, route)` — путь к коллекции, результат — список `InsertOperation`;
- *  - `UpdateDocumentParser::parse(document, route)` — путь к ресурсу, результат — один `UpdateOperation`;
- *  - `DeleteDocumentParser::parse(route)` — путь к ресурсу, документа нет, результат — один `DeleteOperation`.
+ *  - `InsertDocumentParser::parse(document, schema)` — запрошен первый узел схемы без `id`, результат — список `InsertOperation`;
+ *  - `UpdateDocumentParser::parse(document, schema)` — запрошен последний узел схемы с `id`, результат — один `UpdateOperation`;
+ *  - `DeleteDocumentParser::parse(schema)` — запрошен последний узел схемы с `id`, документа нет, результат — один `DeleteOperation`.
  * Что проверяет каждый на своём входе (корень, `type`, `id`, метод ресурса) и какой ответ ждёт клиент — в их
  * докблоках.
  *
@@ -77,11 +80,11 @@ use LogicException;
  * многие. Создать или удалить цель через такую связь нельзя.
  *
  * Строгость, которая защищает данные (враждебные запросы 2026-11-28):
- *  - любой id — в канонической записи (`RouteSegment::isCanonicalId()`): строка цифр без ведущих нулей, не больше
+ *  - любой id — в канонической записи (`Schema::isCanonicalId()`): строка цифр без ведущих нулей, не больше
  *    `PHP_INT_MAX`. Дальше id становится целым, и без проверки `" 1"`, `"1.0"`, `"1 OR 1=1"`, `"01"` адресовали бы
  *    ресурс 1, а число длиннее 64 бит — ресурс с id `PHP_INT_MAX`; `"1"` и `"001"` в одном документе были бы
  *    разными ключами одного ресурса, и проверка повторов обходилась бы. id в документе (идентификатор связи, цель
- *    внешнего ключа) — 400; id из адреса проверяет тем же правилом `RouteSegment::ofAddress()` — там это
+ *    внешнего ключа) — 400; id из адреса проверяет тем же правилом `Schema::getCanonicalId()` — там это
  *    `ResourceNotFoundException` (404), до парсера;
  *  - `lid` — непустая строка (400) везде, где он назван: у корня, в `included`, в идентификаторе связи; список
  *    или объект на его месте в ключ не превратить;
@@ -113,17 +116,6 @@ abstract class WriteDocumentParser
 
     /** @var array<string, true> использованные ресурсы included */
     private array $used = [];
-
-    /**
-     * id ресурса из пути: изменить и удалить можно только ресурс, названный в адресе.
-     *
-     * @throws LogicException если путь ведёт к коллекции
-     */
-    protected static function getRouteId(RoutePath $route): int
-    {
-        return $route->getId()
-            ?? throw new LogicException("Route path to the collection of {$route->getResource()} names no resource to update or delete");
-    }
 
     /**
      * @param class-string<AbstractResource> $resource
@@ -205,13 +197,14 @@ abstract class WriteDocumentParser
     }
 
     /**
-     * Новый ресурс места `$class` (корень POST или ресурс `included` с `lid`) → `InsertOperation`. У ресурса нет
+     * Новый ресурс узла схемы (корень POST или ресурс `included` с `lid`) → `InsertOperation`. У ресурса нет
      * `INSERT` в `getMethods()` — 403.
      *
-     * @param class-string<AbstractResource> $class
+     * @param Schema $schema узел схемы этого ресурса: его ресурс и связи, которые документ может прислать
      */
-    protected function getInsertOperation(array $item, string $class, string $pointer): InsertOperation
+    protected function getInsertOperation(array $item, Schema $schema, string $pointer): InsertOperation
     {
+        $class = $schema->resource;
         self::type(item: $item, class: $class, pointer: $pointer);
         if (!$class::isMethodAllowed(AbstractResource::INSERT)) {
             throw new InvalidDocumentException(
@@ -220,7 +213,7 @@ abstract class WriteDocumentParser
                 status: '403',
             );
         }
-        $content = $this->getContent(item: $item, class: $class, pointer: $pointer, owner_is_new: true);
+        $content = $this->getContent(item: $item, schema: $schema, pointer: $pointer, owner_is_new: true);
 
         return new InsertOperation(
             resource: $class,
@@ -241,13 +234,14 @@ abstract class WriteDocumentParser
     }
 
     /**
-     * Существующий ресурс места `$class` (корень PATCH или ресурс `included` с `id`) → `UpdateOperation`. У ресурса нет
+     * Существующий ресурс узла схемы (корень PATCH или ресурс `included` с `id`) → `UpdateOperation`. У ресурса нет
      * `UPDATE` в `getMethods()` — 403, даже если меняются только связи.
      *
-     * @param class-string<AbstractResource> $class
+     * @param Schema $schema узел схемы этого ресурса: его ресурс и связи, которые документ может прислать
      */
-    protected function getUpdateOperation(array $item, string $class, string $pointer): UpdateOperation
+    protected function getUpdateOperation(array $item, Schema $schema, string $pointer): UpdateOperation
     {
+        $class = $schema->resource;
         self::type(item: $item, class: $class, pointer: $pointer);
         if (!$class::isMethodAllowed(AbstractResource::UPDATE)) {
             throw new InvalidDocumentException(
@@ -256,7 +250,7 @@ abstract class WriteDocumentParser
                 status: '403',
             );
         }
-        $content = $this->getContent(item: $item, class: $class, pointer: $pointer, owner_is_new: false);
+        $content = $this->getContent(item: $item, schema: $schema, pointer: $pointer, owner_is_new: false);
 
         return new UpdateOperation(
             resource: $class,
@@ -289,10 +283,13 @@ abstract class WriteDocumentParser
     }
 
     /**
-     * Данные ресурса места `$class`: присланные атрибуты, связи по внешнему ключу и разобранные связи по владению.
+     * Данные ресурса узла схемы: присланные атрибуты, связи по внешнему ключу и разобранные связи по владению.
+     * Связи — только названные в узле схемы: связи, которой в схеме нет, на этом адресе не существует (400), даже
+     * если ресурс её объявляет; связь, цель которой схема задала идентификатором, клиент не присылает (400) — она
+     * попадает в `references` из схемы.
      *
-     * @param class-string<AbstractResource> $class
-     * @param bool                   $owner_is_new ресурс вставляется: у его связей только новые дети и нет замены
+     * @param Schema $schema       узел схемы этого ресурса
+     * @param bool   $owner_is_new ресурс вставляется: у его связей только новые дети и нет замены
      * @return array{
      *     attributes: array<string, mixed>,
      *     objects: array<string, object>,
@@ -300,8 +297,9 @@ abstract class WriteDocumentParser
      *     relationships: array<string, RelationshipOperation>,
      * }
      */
-    private function getContent(array $item, string $class, string $pointer, bool $owner_is_new): array
+    private function getContent(array $item, Schema $schema, string $pointer, bool $owner_is_new): array
     {
+        $class = $schema->resource;
         foreach (['attributes', 'relationships'] as $member) {
             $value = $item[$member] ?? [];
             if (!is_array($value) || ($value !== [] && array_is_list($value))) {
@@ -386,6 +384,22 @@ abstract class WriteDocumentParser
                     status: '400',
                 );
             }
+            // Связи, не названной в схеме, на этом адресе нет — что бы ни объявлял ресурс
+            $node = $schema->relationships[$name] ?? null;
+            if ($node === null) {
+                throw new InvalidDocumentException(
+                    detail: "relationship {$name} of {$class::getType()} is not in the schema of this address",
+                    pointer: $relationship_pointer,
+                    status: '400',
+                );
+            }
+            if ($node->id !== null) {
+                throw new InvalidDocumentException(
+                    detail: "relationship {$name} of {$class::getType()} is set by the address",
+                    pointer: $relationship_pointer,
+                    status: '400',
+                );
+            }
             if (!is_array($value) || !array_key_exists('data', $value)) {
                 throw new InvalidDocumentException(
                     detail: 'data is required',
@@ -396,7 +410,7 @@ abstract class WriteDocumentParser
             $owner_side = $relationship->relation[0] === $class::getPrimaryKeyColumnName();
             $target_update = $class::getForeignRelationship($name) === null || $owner_is_new
                 ? null
-                : $this->getReferenceUpdate(class: $class, relationship: $relationship, value: $value['data'], pointer: $relationship_pointer);
+                : $this->getReferenceUpdate(class: $class, relationship: $relationship, schema: $node, value: $value['data'], pointer: $relationship_pointer);
             if ($target_update !== null) {
                 // Ссылка `OneToOne` с ресурсом цели в included — изменение цели: сама ссылка не записывается
                 $relationships[$name] = $target_update;
@@ -409,14 +423,14 @@ abstract class WriteDocumentParser
                 );
             } elseif ($relationship instanceof OneToMany && $owner_side) {
                 $relationships[$name] = $this->getChildren(
-                    target: $relationship->resource,
+                    schema: $node,
                     value: $value,
                     pointer: $relationship_pointer,
                     parent_is_new: $owner_is_new,
                 );
             } elseif ($relationship instanceof OneToOne && $owner_side) {
                 $relationships[$name] = $this->getChild(
-                    target: $relationship->resource,
+                    schema: $node,
                     value: $value,
                     pointer: $relationship_pointer,
                     parent_is_new: $owner_is_new,
@@ -430,9 +444,22 @@ abstract class WriteDocumentParser
             }
         }
 
+        // Цель связи назначена схемой (идентификатор из адреса): ссылка записывается как присланная
+        foreach ($schema->relationships as $name => $node) {
+            if ($node->id === null) {
+                continue;
+            }
+            if ($class::getForeignRelationship((string) $name) === null) {
+                throw new LogicException("Schema sets the id of {$class}::{$name}, which is not a foreign key relationship");
+            }
+            $references[(string) $name] = new PersistentIdentity(
+                id: $node->id,
+            );
+        }
+
         self::checkRequired(
             item: $item,
-            class: $class,
+            schema: $schema,
             pointer: $pointer,
             method: $owner_is_new ? AbstractResource::INSERT : AbstractResource::UPDATE,
             attributes: $attributes,
@@ -455,7 +482,8 @@ abstract class WriteDocumentParser
      * после запроса. Проверка по форме документа, без запросов в базу;
      * указатель ошибки — на ближайший существующий член документа.
      *
-     * @param class-string<AbstractResource>                   $class
+     * @param Schema                                   $schema        узел схемы ресурса: обязательны только
+     *                                                                названные в нём связи
      * @param array<string, mixed>                     $attributes
      * @param array<string, PersistentIdentity|null>   $references
      * @param array<string, RelationshipOperation>     $relationships
@@ -463,13 +491,14 @@ abstract class WriteDocumentParser
      */
     private static function checkRequired(
         array $item,
-        string $class,
+        Schema $schema,
         string $pointer,
         int $method,
         array $attributes,
         array $references,
         array $relationships,
     ): void {
+        $class = $schema->resource;
         foreach ($class::getAttributeMap() as $name => $attribute) {
             if (($attribute->required & $method) === 0) {
                 continue;
@@ -492,7 +521,8 @@ abstract class WriteDocumentParser
         }
         foreach ($class::getRelationships() as $name => $relationship) {
             $name = (string) $name;
-            if (($relationship->required & $method) === 0) {
+            // Связи, не названной в схеме, на этом адресе нет — и требовать её не с кого
+            if (!isset($schema->relationships[$name]) || ($relationship->required & $method) === 0) {
                 continue;
             }
             if (!array_key_exists($name, $references) && !isset($relationships[$name])) {
@@ -528,14 +558,14 @@ abstract class WriteDocumentParser
      *
      * @param class-string<AbstractResource> $class ресурс места — владелец ссылки
      */
-    private function getReferenceUpdate(string $class, Relationship $relationship, mixed $value, string $pointer): ?RelationshipOperation
+    private function getReferenceUpdate(string $class, Relationship $relationship, Schema $schema, mixed $value, string $pointer): ?RelationshipOperation
     {
         $target = $relationship->resource;
         if (!$relationship instanceof OneToOne || !is_array($value) || ($value['type'] ?? null) !== $target::getType()) {
             return null;
         }
         $id = $value['id'] ?? null;
-        if (isset($value['lid']) || !is_string($id) || !RouteSegment::isCanonicalId(id: $id)) {
+        if (isset($value['lid']) || !is_string($id) || !Schema::isCanonicalId(id: $id)) {
             return null;
         }
         $key = "{$target::getType()}:id:{$id}";
@@ -550,7 +580,7 @@ abstract class WriteDocumentParser
             children: [
                 $this->getUpdateOperation(
                     item: $included['resource'],
-                    class: $target,
+                    schema: $schema,
                     pointer: $included['pointer'],
                 ),
             ],
@@ -576,7 +606,7 @@ abstract class WriteDocumentParser
             );
         }
         $id = $value['id'] ?? null;
-        if (isset($value['lid']) || !is_string($id) || !RouteSegment::isCanonicalId(id: $id)) {
+        if (isset($value['lid']) || !is_string($id) || !Schema::isCanonicalId(id: $id)) {
             throw new InvalidDocumentException(
                 detail: "{$name} refers to an existing resource: {type, id} or null",
                 pointer: "{$pointer}/data",
@@ -597,8 +627,9 @@ abstract class WriteDocumentParser
      *
      * @param class-string<AbstractResource> $target
      */
-    private function getChildren(string $target, mixed $value, string $pointer, bool $parent_is_new): RelationshipOperation
+    private function getChildren(Schema $schema, mixed $value, string $pointer, bool $parent_is_new): RelationshipOperation
     {
+        $target = $schema->resource;
         $identifiers = is_array($value) ? ($value['data'] ?? null) : null;
         if (!is_array($identifiers) || !array_is_list($identifiers)) {
             throw new InvalidDocumentException(
@@ -642,7 +673,7 @@ abstract class WriteDocumentParser
                 $this->markUsed(key: $key, pointer: $identifier_pointer);
                 $children[] = $this->getInsertOperation(
                     item: $included['resource'],
-                    class: $target,
+                    schema: $schema,
                     pointer: $included['pointer'],
                 );
                 continue;
@@ -663,7 +694,7 @@ abstract class WriteDocumentParser
                 $this->markUsed(key: $key, pointer: $identifier_pointer);
                 $children[] = $this->getUpdateOperation(
                     item: $included['resource'],
-                    class: $target,
+                    schema: $schema,
                     pointer: $included['pointer'],
                 );
                 continue;
@@ -717,8 +748,9 @@ abstract class WriteDocumentParser
      *
      * @param class-string<AbstractResource> $target
      */
-    private function getChild(string $target, mixed $value, string $pointer, bool $parent_is_new): RelationshipOperation
+    private function getChild(Schema $schema, mixed $value, string $pointer, bool $parent_is_new): RelationshipOperation
     {
+        $target = $schema->resource;
         $is_list = is_array($value) && is_array($value['data'] ?? null) && array_is_list($value['data']);
         if (!is_array($value) || !array_key_exists('data', $value) || ($is_list && $value['data'] !== [])) {
             throw new InvalidDocumentException(
@@ -776,7 +808,7 @@ abstract class WriteDocumentParser
                 children: [
                     $this->getInsertOperation(
                         item: $included['resource'],
-                        class: $target,
+                        schema: $schema,
                         pointer: $included['pointer'],
                     ),
                 ],
@@ -798,7 +830,7 @@ abstract class WriteDocumentParser
                 children: [
                     $this->getUpdateOperation(
                         item: $included['resource'],
-                        class: $target,
+                        schema: $schema,
                         pointer: $included['pointer'],
                     ),
                 ],
@@ -890,7 +922,7 @@ abstract class WriteDocumentParser
     /**
      * Ключ ресурса в документе (`type:id:…` или `type:lid:…`) — по нему ищутся повторы и ресурсы `included`. Ключ
      * сравнивается как строка, поэтому у одного ресурса запись должна быть одна: `id` — каноническая
-     * (`RouteSegment::isCanonicalId()`), `lid` — непустая строка (список или объект в ключ не превратить).
+     * (`Schema::isCanonicalId()`), `lid` — непустая строка (список или объект в ключ не превратить).
      *
      * @throws InvalidDocumentException
      */
@@ -904,7 +936,7 @@ abstract class WriteDocumentParser
             );
         }
         if (isset($item['id'])) {
-            if (!is_string($item['id']) || !RouteSegment::isCanonicalId(id: $item['id'])) {
+            if (!is_string($item['id']) || !Schema::isCanonicalId(id: $item['id'])) {
                 throw new InvalidDocumentException(
                     detail: 'id must be a string of digits without leading zeros, not greater than ' . PHP_INT_MAX,
                     pointer: "{$pointer}/id",

@@ -19,8 +19,7 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\AccountLogResource;
 use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\AccountResource;
 use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\ActiveAccountsEntity;
@@ -125,7 +124,7 @@ final class NullConditionTest extends TestCase
     public function testDeletedRowCanNotBeUpdatedOrDeleted(): void
     {
         $update = new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountResource::class, id: '3')]),
+            schema: DeclaredSchema::ofAddress(resource: AccountResource::class, id: '3'),
             document: ['data' => ['type' => 'account', 'id' => '3', 'attributes' => ['login' => 'changed']]],
         );
         try {
@@ -136,7 +135,7 @@ final class NullConditionTest extends TestCase
         try {
             $this->execute(
                 resource: AccountResource::class,
-                statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountResource::class, id: '3')]))],
+                statements: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: AccountResource::class, id: '3'))],
             );
             self::fail('a deleted row must not be found');
         } catch (WriteNotFoundException) {
@@ -148,7 +147,7 @@ final class NullConditionTest extends TestCase
 
         // Действующая строка пишется как обычно
         $this->execute(resource: AccountResource::class, statements: [new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountResource::class, id: '1')]),
+            schema: DeclaredSchema::ofAddress(resource: AccountResource::class, id: '1'),
             document: ['data' => ['type' => 'account', 'id' => '1', 'attributes' => ['login' => 'anna-2']]],
         )]);
         self::assertSame([['login' => 'anna-2']], $this->getRows('select login from accounts where id = 1'));
@@ -157,7 +156,7 @@ final class NullConditionTest extends TestCase
     public function testInsertLeavesConditionColumnToDatabase(): void
     {
         $statements = new InsertDocumentParser()->parse(
-            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: AccountResource::class)]),
+            schema: DeclaredSchema::of(resource: AccountResource::class),
             document: ['data' => ['type' => 'account', 'attributes' => ['login' => 'dmitry']]],
         );
         $this->execute(resource: AccountResource::class, statements: $statements);
@@ -191,7 +190,7 @@ final class NullConditionTest extends TestCase
         try {
             $this->execute(
                 resource: ListedAccountResource::class,
-                statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ListedAccountResource::class, id: '1')]))],
+                statements: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: ListedAccountResource::class, id: '1'))],
             );
             self::fail('a row outside the entity must not be found');
         } catch (WriteNotFoundException) {
@@ -200,7 +199,7 @@ final class NullConditionTest extends TestCase
 
         $this->execute(
             resource: ListedAccountResource::class,
-            statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ListedAccountResource::class, id: '2')]))],
+            statements: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: ListedAccountResource::class, id: '2'))],
         );
         self::assertSame([['id' => 1], ['id' => 3]], $this->getRows('select id from accounts order by id'));
     }

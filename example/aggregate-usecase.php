@@ -63,8 +63,7 @@ use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use PDO;
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -624,7 +623,7 @@ function run(string $title, array $document, bool $explain = false): void
     $pdo->beginTransaction();
     try {
         // Движок: весь документ проверен до первого запроса — форма, типы, lid, getMethods(), required
-        $statements = new InsertDocumentParser()->parse(document: $document, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: StationResource::class)]));
+        $statements = new InsertDocumentParser()->parse(document: $document, schema: DeclaredSchema::of(resource: StationResource::class));
         // Дерево агрегата: лист с методом корня, узлов связей нет — детей движок не вставляет
         $writer = new WriteRootWriter(
             root: new WriteOperationWriter(

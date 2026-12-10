@@ -19,8 +19,7 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\EntityScanNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\MapComponentEntity;
 use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\MapResource;
 use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\ProfileResource;
@@ -120,7 +119,7 @@ final class EntityConditionTest extends TestCase
     {
         // Профилю 2 назначается новая карта: связь 1-1 заменяется целиком — прежняя карта удаляется, новая вставляется
         $statements = [new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ProfileResource::class, id: '2')]),
+            schema: DeclaredSchema::ofAddress(resource: ProfileResource::class, id: '2'),
             document: [
                 'data' => [
                     'type' => 'profile',
@@ -143,7 +142,7 @@ final class EntityConditionTest extends TestCase
     public function testUpdateAndDeleteTouchOnlyRowsOfTheirKind(): void
     {
         $this->execute(resource: MapResource::class, statements: [new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '1')]),
+            schema: DeclaredSchema::ofAddress(resource: MapResource::class, id: '1'),
             document: ['data' => ['type' => 'map', 'id' => '1', 'attributes' => ['data' => 'changed']]],
         )]);
         self::assertSame(
@@ -151,7 +150,7 @@ final class EntityConditionTest extends TestCase
             $this->getRows('select component_id, data from components where user_profile_id = 1 order by component_id'),
         );
 
-        $this->execute(resource: MapResource::class, statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '1')]))]);
+        $this->execute(resource: MapResource::class, statements: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: MapResource::class, id: '1'))]);
         self::assertSame(
             [['component_id' => 1200]],
             $this->getRows('select component_id from components where user_profile_id = 1'),
@@ -162,7 +161,7 @@ final class EntityConditionTest extends TestCase
     {
         // У профиля 2 есть только трекинг (1200): карты (70) с таким id нет, хотя строка в таблице есть
         $statements = [new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '2')]),
+            schema: DeclaredSchema::ofAddress(resource: MapResource::class, id: '2'),
             document: ['data' => ['type' => 'map', 'id' => '2', 'attributes' => ['data' => 'changed']]],
         )];
 
@@ -179,7 +178,7 @@ final class EntityConditionTest extends TestCase
         // Движок колонку условия не закрывает: её закрывает описание — атрибут `kind` объявлен `mode: self::READ`
         $this->expectException(InvalidDocumentException::class);
         new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: MapResource::class, id: '1')]),
+            schema: DeclaredSchema::ofAddress(resource: MapResource::class, id: '1'),
             document: ['data' => ['type' => 'map', 'id' => '1', 'attributes' => ['kind' => 1200]]],
         );
     }

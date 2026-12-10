@@ -27,8 +27,7 @@ use Ggs\JsonApiEngine\Example\Resource\DomainResource;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -46,25 +45,15 @@ const DOCUMENT = [
 $pdo = getPDO();
 
 // Один путь на парсер и планировщик: парсер берёт из него ресурс коллекции, планировщик — родителя
-$route = RoutePath::ofCollection(
-    segments: [
-        new RouteSegment(
-            resource: CertificateResource::class,
-            id: CERTIFICATE_ID,
-        ),
-        new RouteSegment(
-            resource: DomainResource::class,
-        ),
-    ],
-);
+$route = DeclaredSchema::ofPath(steps: [[CertificateResource::class, CERTIFICATE_ID], [DomainResource::class, null]]);
 $statements = new InsertDocumentParser()->parse(
     document: DOCUMENT,
-    route: $route,
+    schema: $route,
 );
 $plan = new WritePlanner()->plan(
     resource: DomainResource::class,
     statements: $statements,
-    route: $route,
+    schema: $route,
 );
 // lock — FOR KEY SHARE в проверке родителя: в PostgreSQL true; SQLite примера такой конструкции не знает
 $insert = new WriterBuilder(pdo: $pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()))->getRoot(

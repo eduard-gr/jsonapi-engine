@@ -16,8 +16,7 @@ use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\AccountMapComponentEntity;
 use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\AccountMapComponentResource;
 use Ggs\JsonApiEngine\Test\EntityCondition\Fixture\AccountProfileResource;
@@ -90,7 +89,7 @@ final class CompositeKeyTest extends TestCase
     public function testUpdateTouchesOnlyRowOfItsComponent(): void
     {
         $this->execute(resource: AccountMapComponentResource::class, statements: [new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '101')]),
+            schema: DeclaredSchema::ofAddress(resource: AccountMapComponentResource::class, id: '101'),
             document: ['data' => ['type' => 'map-component', 'id' => '101', 'attributes' => ['settings' => ['map' => 'google', 'refresh' => 30]]]],
         )]);
 
@@ -109,7 +108,7 @@ final class CompositeKeyTest extends TestCase
         // У аккаунта 102 строка в таблице есть, но это трекинг: карты с id 102 нет
         try {
             $this->execute(resource: AccountMapComponentResource::class, statements: [new UpdateDocumentParser()->parse(
-                route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '102')]),
+                schema: DeclaredSchema::ofAddress(resource: AccountMapComponentResource::class, id: '102'),
                 document: ['data' => ['type' => 'map-component', 'id' => '102', 'attributes' => ['settings' => ['map' => 'google']]]],
             )]);
             self::fail('a row of another component must not be found');
@@ -129,7 +128,7 @@ final class CompositeKeyTest extends TestCase
     public function testComponentIsCreatedThroughItsAccount(): void
     {
         $this->execute(resource: AccountProfileResource::class, statements: [new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountProfileResource::class, id: '102')]),
+            schema: DeclaredSchema::ofAddress(resource: AccountProfileResource::class, id: '102'),
             document: [
                 'data' => [
                     'type' => 'account',
@@ -154,7 +153,7 @@ final class CompositeKeyTest extends TestCase
     {
         $this->execute(
             resource: AccountMapComponentResource::class,
-            statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: AccountMapComponentResource::class, id: '101')]))],
+            statements: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: AccountMapComponentResource::class, id: '101'))],
         );
 
         self::assertSame([['pbcom_id' => 1200]], $this->getRows('select pbcom_id from pb_user_component where pbup_id = 101'));
@@ -169,14 +168,7 @@ final class CompositeKeyTest extends TestCase
             tree: new QueryParser()->parse(resource: AccountProfileResource::class, query_request: new QueryRequest(
                 include: 'map-component',
             )),
-            route: RoutePath::ofResource(
-                segments: [
-                    new RouteSegment(
-                        resource: AccountProfileResource::class,
-                        id: $id,
-                    ),
-                ],
-            ),
+            schema: DeclaredSchema::ofPath(steps: [[AccountProfileResource::class, $id]]),
         )['sql'];
         $builder = new ReaderBuilder(
             pdo: $this->pdo,

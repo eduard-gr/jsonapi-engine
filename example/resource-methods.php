@@ -69,8 +69,7 @@ use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use InvalidArgumentException;
 use PDO;
 
@@ -369,17 +368,11 @@ function run(PDO $pdo, WriterBuilder $builder, string $title, string $resource, 
         resource: $resource,
         statements: $statements,
         // Путь маршрута `/certificates/{id}/domains…`: связь сертификата с ресурсом находится по классам
-        route: RoutePath::ofCollection(
-            segments: [
-                new RouteSegment(
-                    resource: CertificateResource::class,
-                    id: CERTIFICATE_ID,
-                ),
-                new RouteSegment(
-                    resource: $resource,
-                ),
-            ],
-        ),
+        // Создание — узел домена без id; изменение и удаление — домен с id из операции, как в адресе
+        schema: DeclaredSchema::ofPath(steps: [
+            [CertificateResource::class, CERTIFICATE_ID],
+            [$resource, $statements[0] instanceof InsertOperation ? null : $statements[0]->identity->id],
+        ]),
     );
     printPlan(plan: $plan);
     // Значения операций — корни; id родителя из адреса уже в плане
@@ -501,8 +494,8 @@ compare(
     pdo: $pdo,
     builder: $builder,
     request: 'POST /certificates/1/domains',
-    own: new InsertDocumentParser()->parse(document: POST_DOCUMENT, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: DomainResource::class)])),
-    direct: new InsertDocumentParser()->parse(document: POST_DOCUMENT, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: DirectDomainResource::class)])),
+    own: new InsertDocumentParser()->parse(document: POST_DOCUMENT, schema: DeclaredSchema::of(resource: DomainResource::class)),
+    direct: new InsertDocumentParser()->parse(document: POST_DOCUMENT, schema: DeclaredSchema::of(resource: DirectDomainResource::class)),
 );
 
 echo "\n", json_encode(PATCH_DOCUMENT, JSON_UNESCAPED_SLASHES), "\n";
@@ -510,14 +503,14 @@ compare(
     pdo: $pdo,
     builder: $builder,
     request: 'PATCH /certificates/1/domains/2',
-    own: [new UpdateDocumentParser()->parse(document: PATCH_DOCUMENT, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '2')]))],
-    direct: [new UpdateDocumentParser()->parse(document: PATCH_DOCUMENT, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DirectDomainResource::class, id: '2')]))],
+    own: [new UpdateDocumentParser()->parse(document: PATCH_DOCUMENT, schema: DeclaredSchema::ofAddress(resource: DomainResource::class, id: '2'))],
+    direct: [new UpdateDocumentParser()->parse(document: PATCH_DOCUMENT, schema: DeclaredSchema::ofAddress(resource: DirectDomainResource::class, id: '2'))],
 );
 
 compare(
     pdo: $pdo,
     builder: $builder,
     request: 'DELETE /certificates/1/domains/3',
-    own: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '3')]))],
-    direct: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DirectDomainResource::class, id: '3')]))],
+    own: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: DomainResource::class, id: '3'))],
+    direct: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: DirectDomainResource::class, id: '3'))],
 );

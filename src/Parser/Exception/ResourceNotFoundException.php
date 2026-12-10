@@ -9,7 +9,7 @@ use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
 
 /**
  * Ресурс, заданный параметрами маршрута, не найден: решение принято при разборе, без запроса в базу. Превращается
- * в документ ошибки JSON:API со статусом 404. Бросает `Route\RouteSegment::ofAddress()`, когда id из адреса не в
+ * в документ ошибки JSON:API со статусом 404. Бросает `Schema\Schema::getCanonicalId()`, когда id из адреса не в
  * канонической записи (такого ресурса быть не может).
  *
  * Ресурс, которого не оказалось в базе при записи, — другое исключение: `Executor\Exception\WriteNotFoundException`.

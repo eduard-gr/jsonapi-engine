@@ -28,8 +28,7 @@ use Ggs\JsonApiEngine\Example\Resource\CertificateWithDetailResource;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -59,7 +58,7 @@ const DOCUMENT = [
 
 $pdo = getPDO();
 
-$statements = new InsertDocumentParser()->parse(document: DOCUMENT, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)]));
+$statements = new InsertDocumentParser()->parse(document: DOCUMENT, schema: DeclaredSchema::of(resource: CertificateWithDetailResource::class));
 $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: $statements);
 // lock — FOR KEY SHARE в проверках существования: в PostgreSQL true; SQLite примера такой конструкции не знает
 $insert = new WriterBuilder(pdo: $pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()))->getRoot(plan: $plan, statements: $statements);

@@ -77,8 +77,7 @@ use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use LogicException;
 use PDO;
 use Psr\Container\ContainerInterface;
@@ -862,7 +861,7 @@ write(
     resource: NoteResource::class,
     statements: new InsertDocumentParser()->parse(
         document: ['data' => ['type' => 'note', 'attributes' => ['text' => 'Новая заметка', 'pinned' => false]]],
-        route: RoutePath::ofCollection(segments: [new RouteSegment(resource: NoteResource::class)]),
+        schema: DeclaredSchema::of(resource: NoteResource::class),
     ),
     arguments: ['certificate_id' => 3],
     source: NotesSource::class,
@@ -876,7 +875,7 @@ write(
     statements: [
         new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'note', 'id' => '2', 'attributes' => ['pinned' => true]]],
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NoteResource::class, id: '2')]),
+            schema: DeclaredSchema::ofAddress(resource: NoteResource::class, id: '2'),
         ),
     ],
     arguments: [],
@@ -891,7 +890,7 @@ write(
     statements: [
         new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'note', 'id' => '2', 'attributes' => ['pinned' => true]]],
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NoteResource::class, id: '2')]),
+            schema: DeclaredSchema::ofAddress(resource: NoteResource::class, id: '2'),
         ),
     ],
     arguments: ['certificate_id' => 3],
@@ -903,7 +902,7 @@ write(
     pdo: $pdo,
     title: '8. DELETE /notes/4',
     resource: NoteResource::class,
-    statements: [new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: NoteResource::class, id: '4')]))],
+    statements: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: NoteResource::class, id: '4'))],
     arguments: [],
     source: NotesSource::class,
 );
@@ -932,7 +931,7 @@ write(
                 ],
             ],
         ],
-        route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateCardResource::class)]),
+        schema: DeclaredSchema::of(resource: CertificateCardResource::class),
     ),
     arguments: [],
     source: NotesSource::class,
@@ -944,7 +943,7 @@ echo "\n######## 10. POST /ratings (read-only source)\n\n";
 try {
     new InsertDocumentParser()->parse(
         document: ['data' => ['type' => 'rating', 'attributes' => ['score' => 50]]],
-        route: RoutePath::ofCollection(segments: [new RouteSegment(resource: RatingResource::class)]),
+        schema: DeclaredSchema::of(resource: RatingResource::class),
     );
 } catch (InvalidDocumentException $exception) {
     echo "#### response\n", json(['errors' => [$exception->toError()]]), "\n";

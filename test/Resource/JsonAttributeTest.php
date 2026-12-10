@@ -16,8 +16,7 @@ use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\ComponentResource;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\ComponentsEntity;
 use Ggs\JsonApiEngine\Test\Resource\Fixture\JsonFilteredResource;
@@ -87,7 +86,7 @@ final class JsonAttributeTest extends TestCase
     public function testValueIsEncodedOnWrite(): void
     {
         $update = new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ComponentResource::class, id: '70')]),
+            schema: DeclaredSchema::ofAddress(resource: ComponentResource::class, id: '70'),
             document: ['data' => ['type' => 'component', 'id' => '70', 'attributes' => [
                 'settings' => ['map' => 'google', 'title' => 'Карта/1'],
             ]]],
@@ -104,13 +103,13 @@ final class JsonAttributeTest extends TestCase
 
         // null — NULL колонки, а не JSON null
         $this->execute(statements: [new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ComponentResource::class, id: '70')]),
+            schema: DeclaredSchema::ofAddress(resource: ComponentResource::class, id: '70'),
             document: ['data' => ['type' => 'component', 'id' => '70', 'attributes' => ['settings' => null]]],
         )]);
         self::assertNull($this->getData(id: 70));
 
         $statements = new InsertDocumentParser()->parse(
-            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: ComponentResource::class)]),
+            schema: DeclaredSchema::of(resource: ComponentResource::class),
             document: ['data' => ['type' => 'component', 'attributes' => ['name' => 'new', 'settings' => ['a', 'b']]]],
         );
         $this->execute(statements: $statements);
@@ -121,7 +120,7 @@ final class JsonAttributeTest extends TestCase
     {
         $this->expectException(InvalidDocumentException::class);
         new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: ComponentResource::class, id: '70')]),
+            schema: DeclaredSchema::ofAddress(resource: ComponentResource::class, id: '70'),
             document: ['data' => ['type' => 'component', 'id' => '70', 'attributes' => ['name' => ['first' => 'map']]]],
         );
     }

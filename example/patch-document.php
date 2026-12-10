@@ -57,8 +57,8 @@ use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
+use Ggs\JsonApiEngine\Schema\Schema;
 use LogicException;
 use PDO;
 
@@ -173,19 +173,9 @@ function planTree(object $node, string $indent = '', string $role = ''): string
 /**
  * Путь маршрута `/certificates/{id}/domains`.
  */
-function getDomainsRoute(int $certificate_id): RoutePath
+function getDomainsRoute(int $certificate_id): Schema
 {
-    return RoutePath::ofCollection(
-        segments: [
-            new RouteSegment(
-                resource: CertificateResource::class,
-                id: $certificate_id,
-            ),
-            new RouteSegment(
-                resource: DomainResource::class,
-            ),
-        ],
-    );
+    return DeclaredSchema::ofPath(steps: [[CertificateResource::class, $certificate_id], [DomainResource::class, null]]);
 }
 
 /**
@@ -279,7 +269,7 @@ echo "######## 1. PATCH /certificates/1\n", json($certificate_document), "\n\n";
 
 $pdo->beginTransaction();
 try {
-    $certificate_statement = new UpdateDocumentParser()->parse(document: $certificate_document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
+    $certificate_statement = new UpdateDocumentParser()->parse(document: $certificate_document, schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'));
     echo "######## operation tree\n", operations(operation: $certificate_statement), "\n";
     $certificate_plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$certificate_statement]);
     echo "######## plan\n", planTree($certificate_plan), "\n";
@@ -306,7 +296,7 @@ try {
     echo "######## 2. PATCH /certificates/{$detail_id} (no certificate_details row)\n\n";
     foreach (detailDocuments(id: $detail_id) as $detail_document) {
         echo "######## document\n", json($detail_document), "\n";
-        $detail_statement = new UpdateDocumentParser()->parse(document: $detail_document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: $detail_id)]));
+        $detail_statement = new UpdateDocumentParser()->parse(document: $detail_document, schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: $detail_id));
         $detail_plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$detail_statement]);
         echo "######## plan\n", planTree($detail_plan);
         $detail_writer = new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $detail_plan, statements: [$detail_statement]);
@@ -349,7 +339,7 @@ echo "\n######## 3. POST /certificates\n", json($post_document), "\n\n";
 
 $pdo->beginTransaction();
 try {
-    $post_statements = new InsertDocumentParser()->parse(document: $post_document, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)]));
+    $post_statements = new InsertDocumentParser()->parse(document: $post_document, schema: DeclaredSchema::of(resource: CertificateWithDetailResource::class));
     echo "######## operation tree\n";
     echo implode('', array_map(static fn(WriteOperation $statement): string => operations(operation: $statement), $post_statements)), "\n";
     $post_plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: $post_statements);
@@ -380,13 +370,13 @@ echo "\n######## 4. POST /certificates/1/domains\n", json($route_document), "\n\
 
 $pdo->beginTransaction();
 try {
-    $route_statements = new InsertDocumentParser()->parse(document: $route_document, route: getDomainsRoute(certificate_id: 1));
+    $route_statements = new InsertDocumentParser()->parse(document: $route_document, schema: getDomainsRoute(certificate_id: 1));
     echo "######## operation tree\n";
     echo implode('', array_map(static fn(WriteOperation $statement): string => operations(operation: $statement), $route_statements)), "\n";
     $route_plan = new WritePlanner()->plan(
         resource: DomainResource::class,
         statements: $route_statements,
-        route: getDomainsRoute(certificate_id: 1),
+        schema: getDomainsRoute(certificate_id: 1),
     );
     echo "######## plan\n", planTree($route_plan), "\n";
     $route_writer = new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $route_plan, statements: $route_statements);
@@ -412,7 +402,7 @@ try {
     $missing_plan = new WritePlanner()->plan(
         resource: DomainResource::class,
         statements: $route_statements,
-        route: getDomainsRoute(certificate_id: 999),
+        schema: getDomainsRoute(certificate_id: 999),
     );
     new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $missing_plan, statements: $route_statements)->execute();
 } catch (InvalidDocumentException|WriteNotFoundException $exception) {
@@ -432,7 +422,7 @@ $domain_ids = implode(', ', $pdo->query('select id from domains where certificat
 
 $pdo->beginTransaction();
 try {
-    $delete_statement = new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
+    $delete_statement = new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'));
     echo "######## operation tree\n", operations(operation: $delete_statement), "\n";
     $delete_plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$delete_statement]);
     echo "######## plan\n", planTree($delete_plan), "\n";
@@ -454,7 +444,7 @@ try {
 echo "\n######## 7. DELETE /certificates/999 (same plan)\n";
 $pdo->beginTransaction();
 try {
-    $missing_statement = new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '999')]));
+    $missing_statement = new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '999'));
     new WriterBuilder(pdo: $pdo, lock: $lock, container: $container)->getRoot(plan: $delete_plan, statements: [$missing_statement])->execute();
 } catch (InvalidDocumentException|WriteNotFoundException $exception) {
     echo "######## response\n", json(['errors' => [$exception->toError()]]), "\n";
@@ -482,7 +472,7 @@ $replace_document = [
 echo "\n######## 8. PATCH /certificates/1 (full replacement of domains)\n", json($replace_document), "\n\n";
 $pdo->beginTransaction();
 try {
-    $replace_statement = new UpdateDocumentParser()->parse(document: $replace_document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
+    $replace_statement = new UpdateDocumentParser()->parse(document: $replace_document, schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'));
     echo "######## operation tree\n", operations(operation: $replace_statement), "\n";
     $replace_plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$replace_statement]);
     echo "######## plan\n", planTree($replace_plan), "\n";
@@ -513,7 +503,7 @@ $empty_document = [
 echo "\n######## 9. PATCH /certificates/1 (replacement by empty: delivery null, domains [])\n", json($empty_document), "\n\n";
 $pdo->beginTransaction();
 try {
-    $empty_statement = new UpdateDocumentParser()->parse(document: $empty_document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
+    $empty_statement = new UpdateDocumentParser()->parse(document: $empty_document, schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'));
     echo "######## operation tree\n", operations(operation: $empty_statement), "\n";
     $empty_plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$empty_statement]);
     echo "######## plan\n", planTree($empty_plan), "\n";

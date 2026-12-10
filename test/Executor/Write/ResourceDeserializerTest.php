@@ -19,8 +19,7 @@ use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\Executor\Select\Fixture\VoucherResource;
 use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\BrokenDeserializeResource;
 use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\DatedCertificateResource;
@@ -148,7 +147,7 @@ final class ResourceDeserializerTest extends TestCase
                 'id' => '1',
                 'attributes' => ['price' => 'abc'],
             ]],
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: PricedCertificateResource::class, id: '1')]),
+            schema: DeclaredSchema::ofAddress(resource: PricedCertificateResource::class, id: '1'),
         );
         $plan = new WritePlanner()->plan(resource: PricedCertificateResource::class, statements: [$statement]);
         $writer = new WriterBuilder(
@@ -264,7 +263,7 @@ final class ResourceDeserializerTest extends TestCase
                 'id' => '1',
                 'attributes' => ['price' => ['amount' => '777.00', 'currency' => 'EUR']],
             ]],
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: PricedCertificateResource::class, id: '1')]),
+            schema: DeclaredSchema::ofAddress(resource: PricedCertificateResource::class, id: '1'),
         );
         $plan = new WritePlanner()->plan(resource: PricedCertificateResource::class, statements: [$statement]);
         $builder = new WriterBuilder(
@@ -373,7 +372,7 @@ final class ResourceDeserializerTest extends TestCase
                 'id' => '1',
                 'attributes' => ['price' => ['amount' => '777.00', 'currency' => 'EUR']],
             ]],
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: SelfUpdatedCertificateResource::class, id: '1')]),
+            schema: DeclaredSchema::ofAddress(resource: SelfUpdatedCertificateResource::class, id: '1'),
         );
         self::assertSame(['amount' => '777.00', 'currency' => 'EUR'], $operation->attributes->getArray('price'));
     }

@@ -6,7 +6,7 @@ namespace Ggs\JsonApiEngine\Executor\Write;
 
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Model\ModelTree;
-use Ggs\JsonApiEngine\Route\RouteLink;
+use Ggs\JsonApiEngine\Schema\SchemaLink;
 use LogicException;
 use PDO;
 use sad_spirit\pg_builder\Select;
@@ -43,7 +43,7 @@ use sad_spirit\pg_builder\nodes\range\RelationReference;
 final readonly class EntityRouteParentWriter
 {
     /**
-     * @param non-empty-list<RouteLink> $links предки от ближайшего: первый — родитель
+     * @param non-empty-list<SchemaLink> $links предки от ближайшего: первый — родитель
      * @param bool                      $lock  блокировать строку родителя (`FOR KEY SHARE`)
      */
     public function __construct(
@@ -119,7 +119,7 @@ final readonly class EntityRouteParentWriter
             'id' => $parent->id,
             'lock' => $this->lock,
             'ancestors' => array_map(
-                static fn(RouteLink $link): array => ['parent' => $link->resource, 'relation' => [$link->key, $link->column], 'id' => $link->id],
+                static fn(SchemaLink $link): array => ['parent' => $link->resource, 'relation' => [$link->key, $link->column], 'id' => $link->id],
                 \array_slice($this->links, 1),
             ),
         ];

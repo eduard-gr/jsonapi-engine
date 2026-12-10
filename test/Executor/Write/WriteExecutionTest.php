@@ -22,8 +22,7 @@ use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -176,7 +175,7 @@ final class WriteExecutionTest extends TestCase
                 ['type' => 'domain', 'id' => '2'],
                 ['type' => 'domain', 'id' => '3'],
             ]]]]],
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
+            schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'),
         );
         $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$statement]);
         $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
@@ -219,7 +218,7 @@ final class WriteExecutionTest extends TestCase
             ]],
             'included' => [['type' => 'delivery', 'id' => '2', 'attributes' => ['delivery_channel' => 'SMS']]],
         ];
-        $statement = new UpdateDocumentParser()->parse(document: $document, route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
+        $statement = new UpdateDocumentParser()->parse(document: $document, schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'));
         $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$statement]);
         $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
 
@@ -252,7 +251,7 @@ final class WriteExecutionTest extends TestCase
 
     public function testPostInsertsTree(): void
     {
-        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)]), document: [
+        $statements = new InsertDocumentParser()->parse(schema: DeclaredSchema::of(resource: CertificateWithDetailResource::class), document: [
             'data' => [
                 'type' => 'certificate',
                 'attributes' => ['code' => 'W-1', 'nominal' => '10.00', 'buyer_email' => 'b@t.test'],
@@ -293,7 +292,7 @@ final class WriteExecutionTest extends TestCase
     public function testNestedRouteLinksEveryRootAndChecksParentOnce(): void
     {
         // POST /certificates/3/domains: certificate_id — из маршрута, не из документа
-        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: DomainResource::class)]), document: ['data' => [
+        $statements = new InsertDocumentParser()->parse(schema: DeclaredSchema::of(resource: DomainResource::class), document: ['data' => [
             ['type' => 'domain', 'lid' => 'd1', 'attributes' => ['domain_name' => 'r1.test']],
             ['type' => 'domain', 'lid' => 'd2', 'attributes' => ['domain_name' => 'r2.test']],
         ]]);
@@ -320,7 +319,7 @@ final class WriteExecutionTest extends TestCase
 
     public function testDeleteRemovesRowAndDatabaseCascades(): void
     {
-        $statement = new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
+        $statement = new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'));
         $keys = $this->execute(resource: CertificateWithDetailResource::class, statements: [$statement]);
 
         self::assertSame([['id' => 1]], $keys);
@@ -331,7 +330,7 @@ final class WriteExecutionTest extends TestCase
 
     public function testDeleteOfMissingResourceIsNotFound(): void
     {
-        $statement = new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '999')]));
+        $statement = new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '999'));
 
         $this->expectException(WriteNotFoundException::class);
         $this->execute(resource: CertificateWithDetailResource::class, statements: [$statement]);
@@ -358,7 +357,7 @@ final class WriteExecutionTest extends TestCase
 
     public function testInsertWithMissingForeignKeyTargetIsNotFound(): void
     {
-        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)]), document: [
+        $statements = new InsertDocumentParser()->parse(schema: DeclaredSchema::of(resource: CertificateWithDetailResource::class), document: [
             'data' => [
                 'type' => 'certificate',
                 'lid' => 'c1',
@@ -382,7 +381,7 @@ final class WriteExecutionTest extends TestCase
         // Таблица, которая ссылается на сертификат без каскада (DDL в SQLite откатывается вместе с транзакцией теста)
         $this->pdo->exec('create table certificate_audit (certificate_id integer not null references certificates(id))');
         $this->pdo->exec('insert into certificate_audit (certificate_id) values (1)');
-        $statement = new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]));
+        $statement = new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'));
 
         try {
             $this->execute(resource: CertificateWithDetailResource::class, statements: [$statement]);
@@ -475,7 +474,7 @@ final class WriteExecutionTest extends TestCase
     {
         $statement = new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'certificate', 'id' => $id, ...$data], 'included' => $included],
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: $id)]),
+            schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: $id),
         );
 
         return $this->execute(resource: CertificateWithDetailResource::class, statements: [$statement])[0];
@@ -512,17 +511,7 @@ final class WriteExecutionTest extends TestCase
         return new WritePlanner()->plan(
             resource: DomainResource::class,
             statements: $statements,
-            route: RoutePath::ofCollection(
-                segments: [
-                    new RouteSegment(
-                        resource: CertificateResource::class,
-                        id: $certificate_id,
-                    ),
-                    new RouteSegment(
-                        resource: DomainResource::class,
-                    ),
-                ],
-            ),
+            schema: DeclaredSchema::ofPath(steps: [[CertificateResource::class, $certificate_id], [DomainResource::class, null]]),
         );
     }
 }

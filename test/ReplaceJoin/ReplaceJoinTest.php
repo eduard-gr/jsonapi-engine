@@ -19,8 +19,8 @@ use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
+use Ggs\JsonApiEngine\Schema\Schema;
 use Ggs\JsonApiEngine\Test\ReplaceJoin\Fixture\RecordedStatement;
 use Ggs\JsonApiEngine\Test\ReplaceJoin\Fixture\StoreAccountResource;
 use Ggs\JsonApiEngine\Test\ReplaceJoin\Fixture\StoreAccountsEntity;
@@ -366,9 +366,9 @@ final class ReplaceJoinTest extends TestCase
         )];
     }
 
-    private static function getRoute(string $id): RoutePath
+    private static function getRoute(string $id): Schema
     {
-        return RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: StoreAccountResource::class, id: $id)]);
+        return DeclaredSchema::ofAddress(resource: StoreAccountResource::class, id: $id);
     }
 
     /**
@@ -377,7 +377,7 @@ final class ReplaceJoinTest extends TestCase
     private static function getStatement(array $relationships, array $included = [], string $id = '103'): UpdateOperation
     {
         return new UpdateDocumentParser()->parse(
-            route: self::getRoute(id: $id),
+            schema: self::getRoute(id: $id),
             document: [
                 'data' => [
                     'type' => 'store-account',

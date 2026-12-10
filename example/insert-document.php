@@ -42,8 +42,7 @@ use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/db/connection.php';
@@ -172,7 +171,7 @@ $insert = new WriteRootWriter(
             remove: null,
         ),
     ),
-    statements: new InsertDocumentParser()->parse(document: DOCUMENT, route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)])),
+    statements: new InsertDocumentParser()->parse(document: DOCUMENT, schema: DeclaredSchema::of(resource: CertificateWithDetailResource::class)),
     route: null,
 );
 

@@ -34,9 +34,8 @@ use Ggs\JsonApiEngine\Plan\Write\WriteLinkedKeyNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
-use Ggs\JsonApiEngine\Route\RouteLink;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Schema\SchemaLink;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\BrokenLinkResource;
 use LogicException;
 use PHPUnit\Framework\TestCase;
@@ -188,7 +187,7 @@ final class WritePlannerTest extends TestCase
 
     public function testRelationshipsAreUnitedOverRoots(): void
     {
-        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CertificateWithDetailResource::class)]), document: [
+        $statements = new InsertDocumentParser()->parse(schema: DeclaredSchema::of(resource: CertificateWithDetailResource::class), document: [
             'data' => [
                 ['type' => 'certificate', 'attributes' => ['code' => 'A']],
                 [
@@ -212,7 +211,7 @@ final class WritePlannerTest extends TestCase
 
     public function testDeletePlanHasOnlyRemoveBranch(): void
     {
-        $statement = new DeleteDocumentParser()->parse(route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: DomainResource::class, id: '1')]));
+        $statement = new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: DomainResource::class, id: '1'));
         $plan = new WritePlanner()->plan(resource: DomainResource::class, statements: [$statement]);
 
         self::assertEquals(self::getPlace(DomainResource::class, remove: true), $plan->input);
@@ -220,32 +219,23 @@ final class WritePlannerTest extends TestCase
 
     public function testNestedRouteGivesRouteParentNode(): void
     {
-        $statements = new InsertDocumentParser()->parse(route: RoutePath::ofCollection(segments: [new RouteSegment(resource: DomainResource::class)]), document: [
+        $statements = new InsertDocumentParser()->parse(schema: DeclaredSchema::of(resource: DomainResource::class), document: [
             'data' => ['type' => 'domain', 'attributes' => ['domain_name' => 'r.test']],
         ]);
         $plan = new WritePlanner()->plan(
             resource: DomainResource::class,
             statements: $statements,
-            route: RoutePath::ofCollection(
-                segments: [
-                    new RouteSegment(
-                        resource: CertificateResource::class,
-                        id: 7,
-                    ),
-                    new RouteSegment(
-                        resource: DomainResource::class,
-                    ),
-                ],
-            ),
+            schema: DeclaredSchema::ofPath(steps: [[CertificateResource::class, 7], [DomainResource::class, null]]),
         );
 
         // Родитель с его id из адреса и колонки связи
         self::assertEquals(
             new EntityRouteParentNode(
                 links: [
-                    new RouteLink(
+                    new SchemaLink(
                         resource: CertificateResource::class,
                         id: 7,
+                        name: 'domains',
                         key: self::RELATION[0],
                         column: self::RELATION[1],
                     ),
@@ -261,17 +251,7 @@ final class WritePlannerTest extends TestCase
         new WritePlanner()->plan(
             resource: ProviderResource::class,
             statements: [],
-            route: RoutePath::ofCollection(
-                segments: [
-                    new RouteSegment(
-                        resource: CertificateResource::class,
-                        id: 7,
-                    ),
-                    new RouteSegment(
-                        resource: ProviderResource::class,
-                    ),
-                ],
-            ),
+            schema: DeclaredSchema::ofPath(steps: [[CertificateResource::class, 7], [ProviderResource::class, null]]),
         );
     }
 
@@ -300,7 +280,7 @@ final class WritePlannerTest extends TestCase
     {
         $statement = new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'certificate', 'id' => '1', ...$data], 'included' => $included],
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: CertificateWithDetailResource::class, id: '1')]),
+            schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'),
         );
 
         return new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$statement]);

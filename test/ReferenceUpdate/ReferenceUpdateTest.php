@@ -16,8 +16,8 @@ use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
+use Ggs\JsonApiEngine\Schema\Schema;
 use Ggs\JsonApiEngine\Test\ReferenceUpdate\Fixture\PortalAccountResource;
 use Ggs\JsonApiEngine\Test\ReferenceUpdate\Fixture\PortalAccountsEntity;
 use Ggs\JsonApiEngine\Test\ReferenceUpdate\Fixture\PortalCredentialsEntity;
@@ -111,7 +111,7 @@ final class ReferenceUpdateTest extends TestCase
     public function testDocumentWithoutTheRelationshipHasNoCheck(): void
     {
         $statement = new UpdateDocumentParser()->parse(
-            route: self::getRoute(resource: PortalAccountResource::class),
+            schema: self::getRoute(resource: PortalAccountResource::class),
             document: ['data' => ['type' => 'portal-account', 'id' => '101', 'attributes' => ['week_start' => 3]]],
         );
 
@@ -215,7 +215,7 @@ final class ReferenceUpdateTest extends TestCase
     public function testReferenceWithoutIncludedIsStillAReference(): void
     {
         $statement = new UpdateDocumentParser()->parse(
-            route: self::getRoute(resource: PortalAccountResource::class),
+            schema: self::getRoute(resource: PortalAccountResource::class),
             document: [
                 'data' => [
                     'type' => 'portal-account',
@@ -244,7 +244,7 @@ final class ReferenceUpdateTest extends TestCase
         $this->expectException(InvalidDocumentException::class);
         $this->expectExceptionMessage('resource portal-department:id:7 is not referenced from data');
         new UpdateDocumentParser()->parse(
-            route: RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: PortalEmployeeResource::class, id: '1')]),
+            schema: DeclaredSchema::ofAddress(resource: PortalEmployeeResource::class, id: '1'),
             document: [
                 'data' => [
                     'type' => 'portal-employee',
@@ -259,9 +259,9 @@ final class ReferenceUpdateTest extends TestCase
     /**
      * @param class-string<AbstractResource> $resource
      */
-    private static function getRoute(string $resource, string $id = '101'): RoutePath
+    private static function getRoute(string $resource, string $id = '101'): Schema
     {
-        return RoutePath::ofResource(segments: [RouteSegment::ofAddress(resource: $resource, id: $id)]);
+        return DeclaredSchema::ofAddress(resource: $resource, id: $id);
     }
 
     /**
@@ -272,7 +272,7 @@ final class ReferenceUpdateTest extends TestCase
     private static function getStatement(string $resource, string $employee, string $employee_id, string $id = '101'): UpdateOperation
     {
         return new UpdateDocumentParser()->parse(
-            route: self::getRoute(resource: $resource, id: $id),
+            schema: self::getRoute(resource: $resource, id: $id),
             document: [
                 'data' => [
                     'type' => $resource::getType(),

@@ -14,8 +14,7 @@ use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\Model\Fixture\Source\RatingsSource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfInsertingScoreResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfInsertingWithoutPostResource;
@@ -111,7 +110,7 @@ final class ManualInsertTest extends TestCase
     private static function getInsert(): array
     {
         return new InsertDocumentParser()->parse(
-            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: SelfInsertingScoreResource::class)]),
+            schema: DeclaredSchema::of(resource: SelfInsertingScoreResource::class),
             document: [
                 'data' => [
                     ['type' => 'score', 'attributes' => ['score' => 5]],

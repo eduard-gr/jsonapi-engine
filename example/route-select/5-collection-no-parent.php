@@ -5,7 +5,7 @@
  *
  *     GET /certificates/999/domains?fields[domain]=domain_name
  *
- *     RoutePath::ofCollection([certificate 999, domain])
+ *     схема адреса: certificate 999 → domains: domain (без id)
  *
  * Коллекция под цепочкой предков. Детей отбирает сам запрос доменов (сертификат — CTE `p1`). Пустой список законен
  * (у сертификата может не быть доменов), поэтому над потоком стоит `EntityThrowIfRouteNotFoundReader`: он пропускает ресурсы

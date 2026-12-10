@@ -39,7 +39,7 @@ final class BuildSqlPass implements PassInterface
 {
     /**
      * @param list<Ancestor> $ancestors цепочка предков корня плана, от ближайшего: предки пути маршрута
-     *                                  (`SelectPlanner::plan()` с `route`). Корневая строка и все запросы под ней
+     *                                  (`SelectPlanner::plan()` с `schema`). Корневая строка и все запросы под ней
      *                                  получают её как свою дальнюю часть; пусто — корень читается без предков
      */
     public function __construct(

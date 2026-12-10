@@ -11,8 +11,7 @@ use Ggs\JsonApiEngine\Executor\Write\WriteRootWriter;
 use Ggs\JsonApiEngine\Model\RowLock;
 use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\EntityLock\Fixture\CalibrationResource;
 use Ggs\JsonApiEngine\Test\EntityLock\Fixture\CalibrationsEntity;
 use Ggs\JsonApiEngine\Test\EntityLock\Fixture\EntityOnForeignSource;
@@ -104,23 +103,13 @@ final class EntityLockTest extends TestCase
     private function getCalibrationsWriter(bool $lock, int $sensor_id): WriteRootWriter
     {
         $statements = new InsertDocumentParser()->parse(
-            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: CalibrationResource::class)]),
+            schema: DeclaredSchema::of(resource: CalibrationResource::class),
             document: ['data' => ['type' => 'calibration', 'attributes' => ['value' => 7]]],
         );
         $plan = new WritePlanner()->plan(
             resource: CalibrationResource::class,
             statements: $statements,
-            route: RoutePath::ofCollection(
-                segments: [
-                    new RouteSegment(
-                        resource: SensorResource::class,
-                        id: $sensor_id,
-                    ),
-                    new RouteSegment(
-                        resource: CalibrationResource::class,
-                    ),
-                ],
-            ),
+            schema: DeclaredSchema::ofPath(steps: [[SensorResource::class, $sensor_id], [CalibrationResource::class, null]]),
         );
 
         return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, statements: $statements);
@@ -129,23 +118,13 @@ final class EntityLockTest extends TestCase
     private function getPointsWriter(bool $lock): WriteRootWriter
     {
         $statements = new InsertDocumentParser()->parse(
-            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: PointResource::class)]),
+            schema: DeclaredSchema::of(resource: PointResource::class),
             document: ['data' => ['type' => 'point', 'attributes' => ['level' => 3]]],
         );
         $plan = new WritePlanner()->plan(
             resource: PointResource::class,
             statements: $statements,
-            route: RoutePath::ofCollection(
-                segments: [
-                    new RouteSegment(
-                        resource: CalibrationResource::class,
-                        id: 50,
-                    ),
-                    new RouteSegment(
-                        resource: PointResource::class,
-                    ),
-                ],
-            ),
+            schema: DeclaredSchema::ofPath(steps: [[CalibrationResource::class, 50], [PointResource::class, null]]),
         );
 
         return $this->getBuilder(lock: $lock)->getRoot(plan: $plan, statements: $statements);

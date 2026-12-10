@@ -118,7 +118,7 @@ final class ForeignDataScanNode
 
     /**
      * Условия в колонках, все через И: условия клиента и, если ресурс запрошен по адресу
-     * (`SelectPlanner::plan()` с `route`), условие по его id.
+     * (`SelectPlanner::plan()` с `schema`), условие по его id.
      *
      * @return list<array{column: string, operator: Operator, value: mixed}>
      */

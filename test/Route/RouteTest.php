@@ -14,8 +14,8 @@ use Ggs\JsonApiEngine\Plan\Select\EntityThrowIfRouteNotFoundNode;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
 use Ggs\JsonApiEngine\Plan\Select\ThrowIfNotFoundNode;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
+use Ggs\JsonApiEngine\Schema\Schema;
 use Ggs\JsonApiEngine\Test\Route\Fixture\AssetResource;
 use Ggs\JsonApiEngine\Test\Route\Fixture\AssetsEntity;
 use Ggs\JsonApiEngine\Test\Route\Fixture\AssetTagResource;
@@ -28,7 +28,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Маршрут при чтении: путь (`Route\RoutePath`) со звеньями и их id получает планировщик (`plan()` с `route`). Путь к
+ * Маршрут при чтении: схему адреса (`Schema\Schema`) с предками и их id получает планировщик (`plan()` с `schema`). Путь к
  * ресурсу (`GET /assets/2`, `…/tags/12`) — `data`-объект, пустой результат — 404 без запроса проверки; путь к
  * коллекции под предками (`GET /assets/1/tags`) — дети по связи, пустой список — 200, если предок есть, и 404, если
  * его нет. Объекты 1 и 2 с метками (10, 11 у первого, 12 у второго; заметки у меток 10 и 12), объект 3 без меток.
@@ -72,7 +72,7 @@ final class RouteTest extends TestCase
             tree: new QueryParser()->parse(resource: AssetResource::class, query_request: new QueryRequest(
                 include: 'tags',
             )),
-            route: self::getRoute(ids: [2], resources: [AssetResource::class]),
+            schema: self::getRoute(ids: [2], resources: [AssetResource::class]),
         )['sql'];
         self::assertInstanceOf(ThrowIfNotFoundNode::class, $plan);
         self::assertStringStartsWith("ThrowIfNotFoundNode AssetResource 2\n", SelectPlanPrinter::getTree(node: $plan));
@@ -98,7 +98,7 @@ final class RouteTest extends TestCase
     {
         $plan = new SelectPlanner()->plan(
             tree: new QueryParser()->parse(resource: AssetResource::class, query_request: new QueryRequest()),
-            route: self::getRoute(ids: [999], resources: [AssetResource::class]),
+            schema: self::getRoute(ids: [999], resources: [AssetResource::class]),
         )['sql'];
 
         try {
@@ -181,7 +181,7 @@ final class RouteTest extends TestCase
     {
         $plan = new SelectPlanner()->plan(
             tree: new QueryParser()->parse(resource: AssetTagResource::class, query_request: new QueryRequest()),
-            route: self::getRoute(ids: [$asset_id, $tag_id], resources: [AssetResource::class, AssetTagResource::class]),
+            schema: self::getRoute(ids: [$asset_id, $tag_id], resources: [AssetResource::class, AssetTagResource::class]),
         )['sql'];
         // Путь к ресурсу: проверяющего узла цепочки нет, предок стоит в самом запросе
         self::assertInstanceOf(ThrowIfNotFoundNode::class, $plan);
@@ -216,7 +216,7 @@ final class RouteTest extends TestCase
     {
         $plan = new SelectPlanner()->plan(
             tree: new QueryParser()->parse(resource: TagNoteResource::class, query_request: new QueryRequest()),
-            route: self::getRoute(
+            schema: self::getRoute(
                 ids: [$asset_id, $tag_id, $note_id],
                 resources: [AssetResource::class, AssetTagResource::class, TagNoteResource::class],
             ),
@@ -255,10 +255,11 @@ final class RouteTest extends TestCase
     public function testRouteMustLeadToTheRootOfTheTree(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('the query tree is of ' . AssetTagResource::class);
+        // Адрес «объект 1 → tags» ведёт к объекту 1 либо к его меткам — но не к заметкам
+        $this->expectExceptionMessage('not to ' . TagNoteResource::class);
         new SelectPlanner()->plan(
-            tree: new QueryParser()->parse(resource: AssetTagResource::class, query_request: new QueryRequest()),
-            route: self::getRoute(ids: [1], resources: [AssetResource::class]),
+            tree: new QueryParser()->parse(resource: TagNoteResource::class, query_request: new QueryRequest()),
+            schema: self::getRoute(ids: [1], resources: [AssetResource::class]),
         );
     }
 
@@ -267,7 +268,7 @@ final class RouteTest extends TestCase
         $tree = new QueryParser()->parse(resource: AssetTagResource::class, query_request: new QueryRequest());
         // Нет пути и путь к коллекции без предков — одно и то же: обычная коллекция без обёрток
         foreach ([null, self::getRoute(ids: [], resources: [AssetTagResource::class])] as $route) {
-            $plan = new SelectPlanner()->plan(tree: $tree, route: $route)['sql'];
+            $plan = new SelectPlanner()->plan(tree: $tree, schema: $route)['sql'];
             self::assertStringNotContainsString('with', SelectPlanPrinter::getQueries(node: $plan));
             self::assertSame(['10', '11', '12'], array_column($this->getDocument(plan: $plan)['data'], 'id'));
         }
@@ -279,20 +280,19 @@ final class RouteTest extends TestCase
      * @param list<int>          $ids
      * @param list<class-string> $resources
      */
-    private static function getRoute(array $ids, array $resources): RoutePath
+    private static function getRoute(array $ids, array $resources): Schema
     {
-        $segments = array_map(
-            static fn(string $resource, ?int $id): RouteSegment => new RouteSegment(
-                resource: $resource,
-                id: $id,
+        $schema = DeclaredSchema::ofPath(
+            steps: array_map(
+                static fn(string $resource, ?int $id): array => [$resource, $id],
+                $resources,
+                array_pad($ids, \count($resources), null),
             ),
-            $resources,
-            array_pad($ids, \count($resources), null),
         );
 
         return \count($ids) === \count($resources)
-            ? RoutePath::ofResource(segments: $segments)
-            : RoutePath::ofCollection(segments: $segments);
+            ? $schema
+            : $schema;
     }
 
     /**
@@ -302,7 +302,7 @@ final class RouteTest extends TestCase
     {
         return new SelectPlanner()->plan(
             tree: new QueryParser()->parse(resource: AssetTagResource::class, query_request: $query_request),
-            route: self::getRoute(ids: [$asset_id], resources: [AssetResource::class, AssetTagResource::class]),
+            schema: self::getRoute(ids: [$asset_id], resources: [AssetResource::class, AssetTagResource::class]),
         )['sql'];
     }
 
@@ -313,7 +313,7 @@ final class RouteTest extends TestCase
     {
         return new SelectPlanner()->plan(
             tree: new QueryParser()->parse(resource: TagNoteResource::class, query_request: new QueryRequest()),
-            route: self::getRoute(
+            schema: self::getRoute(
                 ids: [$asset_id, $tag_id],
                 resources: [AssetResource::class, AssetTagResource::class, TagNoteResource::class],
             ),

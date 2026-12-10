@@ -122,7 +122,7 @@ use Psr\Container\ContainerInterface;
  * контейнера по классу из плана; аргументы маршрута (`$arguments` у `getRoot()` и `build()`) — значения одного
  * выполнения, в плане их нет — передаёт каждому такому исполнителю как есть. Вид источника сборщик не выясняет:
  * это сделал `WritePlanner`.
- * Id ресурсов пути вложенного маршрута (`WritePlanner::plan()` с `route`) в `$arguments` не входят: они уже лежат
+ * Id ресурсов пути вложенного маршрута (`WritePlanner::plan()` с `schema`) в `$arguments` не входят: они уже лежат
  * в плане (`EntityRouteParentNode`).
  */
 final readonly class WriterBuilder

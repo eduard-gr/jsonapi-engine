@@ -20,9 +20,9 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Write\EntityRouteParentNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
-use Ggs\JsonApiEngine\Route\RouteLink;
-use Ggs\JsonApiEngine\Route\RoutePath;
-use Ggs\JsonApiEngine\Route\RouteSegment;
+use Ggs\JsonApiEngine\Schema\SchemaLink;
+use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
+use Ggs\JsonApiEngine\Schema\Schema;
 use Ggs\JsonApiEngine\Test\EntityLock\Fixture\CalibrationResource;
 use Ggs\JsonApiEngine\Test\EntityLock\Fixture\PointResource;
 use Ggs\JsonApiEngine\Test\EntityLock\Fixture\SensorResource;
@@ -34,7 +34,7 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/../../example/db/connection.php';
 
 /**
- * Маршрут при записи: тот же путь (`Route\RoutePath`), что у чтения, получает `WritePlanner::plan()` с `route`.
+ * Маршрут при записи: ту же схему адреса (`Schema\Schema`), что у чтения, получает `WritePlanner::plan()` с `schema`.
  * Путь из нескольких предков проверяется одним запросом до первой записи; id самого ресурса парсер берёт из того же
  * пути (`UpdateDocumentParser`, `DeleteDocumentParser`), поэтому id операции и id адреса разойтись не могут.
  *
@@ -67,15 +67,17 @@ final class WriteRouteTest extends TestCase
         self::assertEquals(
             new EntityRouteParentNode(
                 links: [
-                    new RouteLink(
+                    new SchemaLink(
                         resource: CalibrationResource::class,
                         id: 50,
+                        name: 'points',
                         key: 'id',
                         column: 'calibration_id',
                     ),
-                    new RouteLink(
+                    new SchemaLink(
                         resource: SensorResource::class,
                         id: 5,
+                        name: 'calibrations',
                         key: 'id',
                         column: 'sensor_id',
                     ),
@@ -129,13 +131,7 @@ final class WriteRouteTest extends TestCase
         new WritePlanner()->plan(
             resource: PointResource::class,
             statements: [],
-            route: RoutePath::ofCollection(
-                segments: [
-                    new RouteSegment(
-                        resource: CalibrationResource::class,
-                    ),
-                ],
-            ),
+            schema: DeclaredSchema::ofPath(steps: [[CalibrationResource::class, null]]),
         );
     }
 
@@ -154,9 +150,9 @@ final class WriteRouteTest extends TestCase
 
             // DELETE /certificates/2/domains/2: домен 2 принадлежит сертификату 1 — по этому адресу его нет
             $route = self::getDomainRoute(certificate_id: 2, domain_id: 2);
-            $statements = [new DeleteDocumentParser()->parse(route: $route)];
+            $statements = [new DeleteDocumentParser()->parse(schema: $route)];
             try {
-                $builder->getRoot(plan: new WritePlanner()->plan(resource: DomainResource::class, statements: $statements, route: $route), statements: $statements)->execute();
+                $builder->getRoot(plan: new WritePlanner()->plan(resource: DomainResource::class, statements: $statements, schema: $route), statements: $statements)->execute();
                 self::fail('WriteNotFoundException expected');
             } catch (WriteNotFoundException $exception) {
                 self::assertSame(['type' => 'domain', 'id' => '2'], $exception->toError()['meta']);
@@ -164,9 +160,9 @@ final class WriteRouteTest extends TestCase
 
             // DELETE /certificates/1/domains/2: id ресурса парсер взял из пути, предка — планировщик
             $route = self::getDomainRoute(certificate_id: 1, domain_id: 2);
-            $statements = [new DeleteDocumentParser()->parse(route: $route)];
+            $statements = [new DeleteDocumentParser()->parse(schema: $route)];
             self::assertSame(2, $statements[0]->identity->id);
-            $builder->getRoot(plan: new WritePlanner()->plan(resource: DomainResource::class, statements: $statements, route: $route), statements: $statements)->execute();
+            $builder->getRoot(plan: new WritePlanner()->plan(resource: DomainResource::class, statements: $statements, schema: $route), statements: $statements)->execute();
             self::assertSame([1, 3], $pdo->query('select id from domains where certificate_id = 1 order by id')->fetchAll(PDO::FETCH_COLUMN));
         } finally {
             $pdo->rollBack();
@@ -178,7 +174,7 @@ final class WriteRouteTest extends TestCase
         $route = self::getDomainRoute(certificate_id: 1, domain_id: 2);
         $operation = new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'domain', 'id' => '2', 'attributes' => ['is_primary' => true]]],
-            route: $route,
+            schema: $route,
         );
         self::assertSame(DomainResource::class, $operation->resource);
         self::assertSame(2, $operation->identity->id);
@@ -187,7 +183,7 @@ final class WriteRouteTest extends TestCase
         try {
             new UpdateDocumentParser()->parse(
                 document: ['data' => ['type' => 'domain', 'id' => '3', 'attributes' => ['is_primary' => true]]],
-                route: $route,
+                schema: $route,
             );
             self::fail('InvalidDocumentException expected');
         } catch (InvalidDocumentException $exception) {
@@ -195,18 +191,12 @@ final class WriteRouteTest extends TestCase
         }
     }
 
-    public function testPathToCollectionNamesNoResourceToChange(): void
+    public function testSchemaWithoutRootIdNamesNoResourceToChange(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('names no resource to update or delete');
+        $this->expectExceptionMessage('needs the id of ' . DomainResource::class);
         new DeleteDocumentParser()->parse(
-            route: RoutePath::ofCollection(
-                segments: [
-                    new RouteSegment(
-                        resource: DomainResource::class,
-                    ),
-                ],
-            ),
+            schema: DeclaredSchema::ofPath(steps: [[DomainResource::class, null]]),
         );
     }
 
@@ -216,7 +206,7 @@ final class WriteRouteTest extends TestCase
     private static function getPoint(): array
     {
         return new InsertDocumentParser()->parse(
-            route: RoutePath::ofCollection(segments: [new RouteSegment(resource: PointResource::class)]),
+            schema: DeclaredSchema::of(resource: PointResource::class),
             document: ['data' => ['type' => 'point', 'attributes' => ['level' => 3]]],
         );
     }
@@ -229,21 +219,7 @@ final class WriteRouteTest extends TestCase
         return new WritePlanner()->plan(
             resource: PointResource::class,
             statements: self::getPoint(),
-            route: RoutePath::ofCollection(
-                segments: [
-                    new RouteSegment(
-                        resource: SensorResource::class,
-                        id: $sensor_id,
-                    ),
-                    new RouteSegment(
-                        resource: CalibrationResource::class,
-                        id: $calibration_id,
-                    ),
-                    new RouteSegment(
-                        resource: PointResource::class,
-                    ),
-                ],
-            ),
+            schema: DeclaredSchema::ofPath(steps: [[SensorResource::class, $sensor_id], [CalibrationResource::class, $calibration_id], [PointResource::class, null]]),
         );
     }
 
@@ -261,19 +237,8 @@ final class WriteRouteTest extends TestCase
     /**
      * Путь `/certificates/{certificate_id}/domains/{domain_id}`.
      */
-    private static function getDomainRoute(int $certificate_id, int $domain_id): RoutePath
+    private static function getDomainRoute(int $certificate_id, int $domain_id): Schema
     {
-        return RoutePath::ofResource(
-            segments: [
-                new RouteSegment(
-                    resource: CertificateResource::class,
-                    id: $certificate_id,
-                ),
-                new RouteSegment(
-                    resource: DomainResource::class,
-                    id: $domain_id,
-                ),
-            ],
-        );
+        return DeclaredSchema::ofPath(steps: [[CertificateResource::class, $certificate_id], [DomainResource::class, $domain_id]]);
     }
 }
