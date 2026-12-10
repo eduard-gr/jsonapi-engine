@@ -56,7 +56,8 @@ use Ggs\JsonApiEngine\Schema\Schema;
  *
  * Правила адреса (id у предков, одна связь по владению между соседями, только сущности) проверяет сама `Schema`;
  * планировщик берёт готовые звенья (`Schema::getLinks()`). Значения лежат в плане, как значения фильтров: план
- * строится на адрес. Разрешённые `include` планировщик по схеме не проверяет — это делает
+ * строится на адрес. Со схемой чтение не уходит глубже её узлов (`getTreeInSchema()`): подключить можно только
+ * названную связь, а ссылка по внешнему ключу, которой в схеме нет, из ответа убирается. Разрешённые `include` планировщик по схеме не проверяет — это делает
  * `Parser\QuerySchemaChecker` до `QueryParser`.
  *
  * Что делает путь:
@@ -109,6 +110,10 @@ final class SelectPlanner
         $links = $node === null ? [] : $schema->getLinks(node: $node);
         $ancestors = array_map(self::getAncestor(...), $links);
         $id = $node?->id;
+        if ($node !== null) {
+            // Дерево запроса не уходит глубже схемы: связи — только названные в её узлах
+            $tree = self::getTreeInSchema(tree: $tree, node: $node);
+        }
         if ($id !== null) {
             // Условие по первичному ключу — обычный фильтр корневого ресурса: объявлять его у ресурса не нужно
             $tree['filters'][] = self::getIdentityFilter(resource: $resource, id: $id);
@@ -149,6 +154,39 @@ final class SelectPlanner
         $result['sql'] = $plan;
 
         return $result;
+    }
+
+    /**
+     * Дерево запроса в границах схемы адреса. Из ресурса схема берёт только описание названной связи; куда идти
+     * дальше, решают её узлы — глубже описанного чтение не уходит, хотя ресурс и объявляет связи дальше:
+     *  - подключённая связь (`includes`), которой нет в узле схемы, — `LogicException`: клиенту на это отвечает
+     *    `Parser\QuerySchemaChecker` (400) до парсера, сюда такое дерево попадает только при забытой сверке. Фильтр
+     *    наличия связи требует её подключения, поэтому закрыт этим же правилом;
+     *  - связь-ссылка по внешнему ключу, которой нет в узле схемы, убирается из полей ресурса: `QueryParser` кладёт
+     *    её в поля по умолчанию, как атрибут, а на этом адресе её нет — идентификатор цели клиент не получает.
+     *
+     * @param TreeResource $tree
+     * @param Schema       $node узел схемы ресурса этого дерева
+     * @return TreeResource копия дерева; исходное не меняется
+     */
+    private static function getTreeInSchema(array $tree, Schema $node): array
+    {
+        $resource = $node->resource;
+        $tree['fields'] = array_values(array_filter(
+            $tree['fields'] ?? [],
+            static fn(string $name): bool => $resource::getForeignRelationship($name) === null || isset($node->relationships[$name]),
+        ));
+        foreach ($tree['includes'] ?? [] as $name => $include) {
+            $child = $node->relationships[$name] ?? null;
+            if ($child === null) {
+                throw new \LogicException(
+                    message: "Query tree includes {$resource}::{$name}, which is not in the schema of this address: check the query with QuerySchemaChecker",
+                );
+            }
+            $tree['includes'][$name]['resource'] = self::getTreeInSchema(tree: $include['resource'], node: $child);
+        }
+
+        return $tree;
     }
 
     /**

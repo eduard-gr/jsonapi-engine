@@ -11,9 +11,12 @@ use Ggs\JsonApiEngine\Example\Resource\ProviderResource;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
+use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\QuerySchemaChecker;
 use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
+use Ggs\JsonApiEngine\Plan\Select\ResourceNode;
+use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Schema\Schema;
 use Ggs\JsonApiEngine\Test\Parser\Write\Fixture\RequiredPumpResource;
 use Ggs\JsonApiEngine\Test\Parser\Write\Fixture\RequiredStationResource;
@@ -24,7 +27,8 @@ use PHPUnit\Framework\TestCase;
 /**
  * Схема адреса в разборе: документ записи может нести только связи, названные в узле схемы; неназванной связи на
  * адресе нет — ни прислать её, ни потребовать; цель связи-ссылки с `id` в схеме назначает адрес. При чтении —
- * разрешённые `include` (`QuerySchemaChecker`).
+ * `include`, фильтр наличия связи и поле-ссылка только по узлам схемы (`QuerySchemaChecker`), и планировщик глубже
+ * схемы не уходит.
  *
  * Ресурс `station` объявляет две связи, обе обязательные при создании: ссылку `provider` и детей `pumps`.
  */
@@ -228,6 +232,100 @@ final class SchemaDocumentTest extends TestCase
             self::assertSame('include provider: relationship provider of certificate is not in the schema of this address', $exception->getMessage());
             self::assertSame('include', $exception->parameter);
         }
+    }
+
+    /**
+     * `fields`: связь-ссылка запрашивается как поле — и тоже должна быть названа в схеме.
+     */
+    public function testReferenceFieldOutsideTheSchemaIsRejected(): void
+    {
+        try {
+            new QuerySchemaChecker()->check(
+                query_request: new QueryRequest(
+                    fields: ['certificate' => 'code,provider'],
+                ),
+                resource: CertificateResource::class,
+                schema: self::getCertificateSchema(),
+            );
+            self::fail('The query must be rejected');
+        } catch (InvalidQueryException $exception) {
+            self::assertSame('fields provider: relationship provider of certificate is not in the schema of this address', $exception->getMessage());
+            self::assertSame('fields[certificate]', $exception->parameter);
+        }
+    }
+
+    /**
+     * Фильтр по наличию связи идёт по тем же узлам схемы, что и `include`.
+     */
+    public function testExistsFilterOutsideTheSchemaIsRejected(): void
+    {
+        try {
+            new QuerySchemaChecker()->check(
+                query_request: new QueryRequest(
+                    filter: ['detail' => ['exists' => 'true']],
+                ),
+                resource: CertificateResource::class,
+                schema: self::getCertificateSchema(),
+            );
+            self::fail('The query must be rejected');
+        } catch (InvalidQueryException $exception) {
+            self::assertSame('filter detail: relationship detail of certificate is not in the schema of this address', $exception->getMessage());
+            self::assertSame('filter[detail]', $exception->parameter);
+        }
+    }
+
+    /**
+     * Планировщик глубже схемы не уходит и без сверки: подключённая связь, которой в схеме нет, — ошибка программы.
+     */
+    public function testPlannerDoesNotGoDeeperThanTheSchema(): void
+    {
+        // Схема называет домены сертификата, но не их журнал
+        $schema = new Schema(
+            resource: CertificateResource::class,
+            relationships: [
+                'domains' => new Schema(
+                    resource: DomainResource::class,
+                ),
+            ],
+            id: 1,
+        );
+        $tree = new QueryParser()->parse(
+            resource: CertificateResource::class,
+            query_request: new QueryRequest(
+                include: 'domains.logs',
+            ),
+        );
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage(DomainResource::class . '::logs, which is not in the schema of this address');
+        new SelectPlanner()->plan(tree: $tree, schema: $schema);
+    }
+
+    /**
+     * Ссылка по внешнему ключу, которой нет в схеме, из полей ресурса убирается: `QueryParser` кладёт `provider` в
+     * поля сертификата по умолчанию, со схемой без него план его не несёт. Названная ссылка остаётся.
+     */
+    public function testReferenceOutsideTheSchemaIsNotRead(): void
+    {
+        $tree = new QueryParser()->parse(resource: CertificateResource::class, query_request: new QueryRequest());
+        self::assertContains('provider', $tree['fields']);
+
+        $plan = new SelectPlanner()->plan(tree: $tree, schema: self::getCertificateSchema())['nodes'];
+        self::assertInstanceOf(ResourceNode::class, $plan);
+        self::assertNotContains('provider', $plan->fields);
+        self::assertContains('code', $plan->fields);
+
+        $named = new Schema(
+            resource: CertificateResource::class,
+            relationships: [
+                'provider' => new Schema(
+                    resource: ProviderResource::class,
+                ),
+            ],
+        );
+        $plan = new SelectPlanner()->plan(tree: $tree, schema: $named)['nodes'];
+        self::assertInstanceOf(ResourceNode::class, $plan);
+        self::assertContains('provider', $plan->fields);
     }
 
     /**
