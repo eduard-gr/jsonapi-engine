@@ -32,4 +32,15 @@ abstract readonly class WriteOperation
     {
         return null;
     }
+
+    /**
+     * Есть ли у операции дети в связи `name` — операции связанных ресурсов: новые, изменяемые, оставленные
+     * (`KeepOperation`) дети по владению либо цель ссылки, которую документ изменяет через владельца. Связи нет в
+     * документе или она прислана пустой (пустой список, `null` у связи «к одному») — детей нет; ссылка на
+     * существующий ресурс (`references`) — не ребёнок. У `KeepOperation` и `DeleteOperation` детей не бывает.
+     */
+    public function hasChildren(string $name): bool
+    {
+        return ($this->getRelationship(name: $name)?->children ?? []) !== [];
+    }
 }
