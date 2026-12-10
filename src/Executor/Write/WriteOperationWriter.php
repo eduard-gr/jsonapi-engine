@@ -6,6 +6,7 @@ namespace Ggs\JsonApiEngine\Executor\Write;
 
 use Ggs\JsonApiEngine\Executor\Exception\WriteConstraintException;
 use Ggs\JsonApiEngine\Executor\Exception\WriteInvalidAttributeException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteInvalidOperationException;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\PushExecutorInterface;
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
@@ -15,6 +16,7 @@ use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidOperationException;
 use LogicException;
 
 /**
@@ -34,6 +36,11 @@ use LogicException;
  * `Resource\Exception\InvalidAttributeException` — развилка превращает его в `WriteInvalidAttributeException` (400) с типом и
  * именем ресурса (`id` или `lid`): ресурс знает только атрибут, а место — единственное, где известна и операция,
  * и то, что ветвь пишет именно её ресурс (детей пишет `WriteJoinWriter` выше).
+ *
+ * Отказ операции: метод своей записи ресурса — `insert()`, `update()`, `delete()` — бросил
+ * `Resource\Exception\InvalidOperationException` (правило ресурса, обычно над несколькими ресурсами документа: метод
+ * владельца видит операцию со всем поддеревом и выполняется раньше записи детей) — развилка так же превращает его в
+ * `WriteInvalidOperationException` (400) с типом и именем ресурса.
  *
  * Ограничение базы: запрос ветви нарушил внешний ключ, уникальность или `NOT NULL` (`WriteConstraintException` от
  * `StatementRunner` или `InsertEntityWriter`) — развилка по той же причине
@@ -64,6 +71,14 @@ final readonly class WriteOperationWriter implements PushExecutorInterface
                 type: $operation->resource::getType(),
                 identity: self::getIdentityMeta(operation: $operation),
                 attribute: $exception->attribute,
+                detail: $exception->getMessage(),
+                previous: $exception,
+            );
+        } catch (InvalidOperationException $exception) {
+            // Операцию отклонил insert(), update() или delete() ресурса: правило ресурса, а не значение атрибута
+            throw new WriteInvalidOperationException(
+                type: $operation->resource::getType(),
+                identity: self::getIdentityMeta(operation: $operation),
                 detail: $exception->getMessage(),
                 previous: $exception,
             );

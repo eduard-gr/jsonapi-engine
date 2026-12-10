@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Resource;
 
 use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidOperationException;
 
 /**
  * Ручное удаление: ресурс сам удаляет свою модель — метод `delete()` вместо записи движка. Реализуют наследники
@@ -51,6 +52,7 @@ interface DeleteInterface
      *                                        это условие принадлежности, проверить его — дело метода
      * @return array<string, mixed> ключи удалённой строки, колонка модели → значение: первичный ключ; пусто —
      *                              ресурса нет или он принадлежит другому родителю (наверху это 404)
+     * @throws InvalidOperationException удаление нарушает правило ресурса — 400
      */
     public function delete(DeleteOperation $operation, array $link): array;
 }

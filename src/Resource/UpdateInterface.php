@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Resource;
 
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidOperationException;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 
 /**
@@ -49,6 +50,8 @@ interface UpdateInterface
      *                              привязываются дети ресурса; пусто — ресурса нет или он принадлежит другому
      *                              родителю (наверху это 404)
      * @throws InvalidAttributeException значение атрибута не принято — 400 с именем атрибута
+     * @throws InvalidOperationException операция нарушает правило ресурса — 400. Метод видит документ (операцию с её
+     *                                   поддеревом), а не базу: что уже записано у ресурса, он узнаёт своим запросом
      */
     public function update(UpdateOperation $operation, array $link): array;
 }

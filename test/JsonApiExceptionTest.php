@@ -8,12 +8,14 @@ use Ggs\JsonApiEngine\Exception\ErrorReason;
 use Ggs\JsonApiEngine\Executor\Exception\SelectNotFoundException;
 use Ggs\JsonApiEngine\Executor\Exception\WriteConstraintException;
 use Ggs\JsonApiEngine\Executor\Exception\WriteInvalidAttributeException;
+use Ggs\JsonApiEngine\Executor\Exception\WriteInvalidOperationException;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidQueryException;
 use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidOperationException;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -69,6 +71,15 @@ final class JsonApiExceptionTest extends TestCase
                 previous: new InvalidAttributeException(attribute: 'vin', detail: 'vin must be 17 characters'),
             ),
             400, ErrorReason::InvalidAttribute, 'vin',
+        ];
+        yield 'write: operation refused by the resource' => [
+            new WriteInvalidOperationException(
+                type: 'asset',
+                identity: [],
+                detail: 'an asset has exactly one kind',
+                previous: new InvalidOperationException(detail: 'an asset has exactly one kind'),
+            ),
+            400, ErrorReason::InvalidDocument, null,
         ];
         yield 'write: related resource is missing' => [
             new WriteConstraintException(constraint: WriteConstraintException::FOREIGN_KEY, status: '404', detail: 'd', previous: $pdo_exception),

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Resource;
 
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
+use Ggs\JsonApiEngine\Resource\Exception\InvalidOperationException;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 
 /**
@@ -33,6 +34,13 @@ use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
  * Чужой источник (`Model\ForeignDataSource`) тоже пишет сам, но на уровне модели и получает строку в колонках; здесь —
  * уровень ресурса и операция JSON:API.
  *
+ * Правило над несколькими ресурсами документа живёт здесь же: метод получает операцию со всем поддеревом — дети
+ * лежат в её связях (`WriteOperation::hasChildren()`, `getRelationship()`) — и выполняется раньше записи детей.
+ * Нарушено правило («у объекта ровно один вид») — метод бросает `Exception\InvalidOperationException`: клиент получает
+ * 400, ни один ребёнок не записан. Так правило проходит любой адрес, который пишет этот ресурс. Полиморфный ресурс —
+ * тот, чей вид определяется тем, какая из его частей пришла (объект — машина либо станция; аккаунт — с логином либо
+ * временный), — проверяет состав при создании именно здесь.
+ *
  * Метод вызывается на каждую вставку ресурса — корневую, вложенную в документ родителя и на вложенном маршруте — на
  * экземпляре ресурса из контейнера зависимостей: ему доступны зависимости конструктора. Один объект служит всем
  * операциям — состояние между вызовами хранить нельзя.
@@ -47,6 +55,7 @@ interface InsertInterface
      * @return array<string, mixed> ключи созданной строки, колонка модели → значение: первичный ключ и колонки, по
      *                              которым привязываются дети ресурса
      * @throws InvalidAttributeException значение атрибута не принято — 400 с именем атрибута
+     * @throws InvalidOperationException операция нарушает правило ресурса — 400
      */
     public function insert(InsertOperation $operation, array $link): array;
 }
