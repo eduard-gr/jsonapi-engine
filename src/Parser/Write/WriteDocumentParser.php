@@ -67,8 +67,17 @@ use LogicException;
  * каждого ресурса по его операции (`required` — маска `AbstractResource::INSERT`/`UPDATE`, см. `checkRequired()`). Ошибки —
  * `InvalidDocumentException` 400/403/409 с JSON Pointer.
  *
- * Правило области запроса: создаются только корень и его потомки по владению; связи по внешнему ключу — только на
- * существующие ресурсы (`{type, id}`). Перенос существующего ребёнка к другому родителю не поддерживается.
+ * Правило области запроса: создаются корень, его потомки по владению и новые цели ссылок `OneToOne` новых ресурсов
+ * (см. ниже); остальные связи по внешнему ключу — только на существующие ресурсы (`{type, id}`). Перенос
+ * существующего ребёнка к другому родителю не поддерживается.
+ *
+ * Создание цели ссылки вместе с ресурсом (только в НОВОМ ресурсе — корень POST, ресурс `included` с `lid`): связь по
+ * внешнему ключу класса `OneToOne`, цель которой названа `{type, lid}` и лежит в `included`, — не ссылка, а создание
+ * цели: в дереве операций она в `relationships` (`InsertOperation` цели, `replace: false`), в `references` её нет
+ * (`getReferenceInsert()`). Так `POST /accounts` создаёт аккаунт вместе с новым сотрудником, хотя ключ сотрудника
+ * лежит на стороне аккаунта: исполнение пишет цель раньше ресурса и отдаёт ему её идентификатор обычной ссылкой
+ * (`Plan\Insert\InsertReferenceJoinNode`). Связь `ManyToOne` новую цель не принимает (`lid` — 400): на справочник
+ * ссылаются многие. В изменяемом ресурсе `lid` у ссылки — 400: прежняя цель осталась бы без владельца.
  *
  * Изменение цели ссылки через владельца (только в изменяемом ресурсе, не в новом): связь по внешнему ключу класса
  * `OneToOne`, цель которой названа `{type, id}` и лежит в `included`, — не ссылка, а изменение цели: в дереве операций
@@ -77,7 +86,7 @@ use LogicException;
  * лежит в таблице-посреднике. Что названная цель — цель именно этого ресурса, проверяет исполнение, до первого
  * изменения (`Plan\Update\EntityThrowIfNotRelatedNode`). Без ресурса в `included` это по-прежнему ссылка; связь
  * `ManyToOne` — всегда ссылка (ресурс цели в `included` остаётся неиспользованным, 400): на справочник ссылаются
- * многие. Создать или удалить цель через такую связь нельзя.
+ * многие. Удалить цель через такую связь нельзя, создать — только вместе с новым владельцем (см. выше).
  *
  * Строгость, которая защищает данные (враждебные запросы 2026-11-28):
  *  - любой id — в канонической записи (`Schema::isCanonicalId()`): строка цифр без ведущих нулей, не больше
@@ -408,12 +417,16 @@ abstract class WriteDocumentParser
                 );
             }
             $owner_side = $relationship->relation[0] === $class::getPrimaryKeyColumnName();
-            $target_update = $class::getForeignRelationship($name) === null || $owner_is_new
-                ? null
-                : $this->getReferenceUpdate(class: $class, relationship: $relationship, schema: $node, value: $value['data'], pointer: $relationship_pointer);
-            if ($target_update !== null) {
-                // Ссылка `OneToOne` с ресурсом цели в included — изменение цели: сама ссылка не записывается
-                $relationships[$name] = $target_update;
+            $target_operation = null;
+            if ($class::getForeignRelationship($name) !== null) {
+                $target_operation = $owner_is_new
+                    ? $this->getReferenceInsert(relationship: $relationship, schema: $node, value: $value['data'], pointer: $relationship_pointer)
+                    : $this->getReferenceUpdate(class: $class, relationship: $relationship, schema: $node, value: $value['data'], pointer: $relationship_pointer);
+            }
+            if ($target_operation !== null) {
+                // Ссылка `OneToOne` с ресурсом цели в included — операция над целью (изменение, а у нового ресурса —
+                // создание): в `references` её нет
+                $relationships[$name] = $target_operation;
             } elseif ($class::getForeignRelationship($name) !== null) {
                 $references[$name] = self::getReference(
                     name: $name,
@@ -588,8 +601,53 @@ abstract class WriteDocumentParser
     }
 
     /**
-     * Связь по внешнему ключу: `{type, id}` нужного типа → цель, `null` → null (без связи). `lid` недопустим: цель —
-     * только существующий ресурс.
+     * Связь по внешнему ключу класса `OneToOne` у НОВОГО ресурса, цель которой названа `{type, lid}` и лежит в
+     * `included`: документ создаёт цель вместе с ресурсом — `InsertOperation` цели в связи (как у ребёнка по
+     * владению), а не ссылка. `null` — это обычная ссылка, её разбирает `getReference()`: связь `ManyToOne` (на цель
+     * ссылаются многие — создавать её попутно через одного из них нельзя; `lid` там — 400), идентификатор без `lid`
+     * или другого типа.
+     *
+     * Цель пишется раньше ресурса, и её идентификатор приходит ему обычной ссылкой
+     * (`Executor\Insert\InsertReferenceJoinWriter`). `lid`, которого нет в `included`, — 400; у цели нет `INSERT` в
+     * `getMethods()` — 403.
+     */
+    private function getReferenceInsert(Relationship $relationship, Schema $schema, mixed $value, string $pointer): ?RelationshipOperation
+    {
+        $target = $relationship->resource;
+        if (!$relationship instanceof OneToOne || !is_array($value) || !isset($value['lid'])) {
+            return null;
+        }
+        if (($value['type'] ?? null) !== $target::getType()) {
+            return null;
+        }
+        $identifier_pointer = "{$pointer}/data";
+        $key = self::getIdentity(item: $value, pointer: $identifier_pointer);
+        self::throwIfMarked(identifier: $value, pointer: $identifier_pointer);
+        $included = $this->included[$key] ?? null;
+        if ($included === null) {
+            throw new InvalidDocumentException(
+                detail: "{$key} is not in included",
+                pointer: $identifier_pointer,
+                status: '400',
+            );
+        }
+        $this->markUsed(key: $key, pointer: $identifier_pointer);
+
+        return new RelationshipOperation(
+            replace: false,
+            children: [
+                $this->getInsertOperation(
+                    item: $included['resource'],
+                    schema: $schema,
+                    pointer: $included['pointer'],
+                ),
+            ],
+        );
+    }
+
+    /**
+     * Связь по внешнему ключу: `{type, id}` нужного типа → цель, `null` → null (без связи). `lid` здесь недопустим:
+     * новую цель принимает только связь `OneToOne` нового ресурса (`getReferenceInsert()`).
      *
      * @param class-string<AbstractResource> $target
      */

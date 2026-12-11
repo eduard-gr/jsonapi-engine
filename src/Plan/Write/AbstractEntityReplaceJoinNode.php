@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Write;
 
+use Ggs\JsonApiEngine\Plan\Insert\InsertReferenceJoinNode;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
 
@@ -48,7 +49,7 @@ abstract readonly class AbstractEntityReplaceJoinNode
         public string $name,
         public array $relation,
         public string $resource,
-        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode $parent,
-        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|null $child,
+        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $parent,
+        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode|null $child,
     ) {}
 }

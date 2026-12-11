@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Write;
 
+use Ggs\JsonApiEngine\Plan\Insert\InsertReferenceJoinNode;
 use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
 
 /**
@@ -22,7 +23,7 @@ use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
 final readonly class WriteRootNode
 {
     public function __construct(
-        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode $input,
+        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $input,
         public ?EntityRouteParentNode $route,
     ) {}
 }

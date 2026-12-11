@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Executor\Write;
 
+use Ggs\JsonApiEngine\Plan\Insert\InsertReferenceJoinNode;
 use Ggs\JsonApiEngine\Executor\Delete\DeleteEntityWriter;
 use Ggs\JsonApiEngine\Executor\Delete\ManualDeleteResourceWriter;
 use Ggs\JsonApiEngine\Executor\Insert\InsertOptionalEntityWriter;
+use Ggs\JsonApiEngine\Executor\Insert\InsertReferenceJoinWriter;
 use Ggs\JsonApiEngine\Executor\Insert\InsertResourceWriter;
 use Ggs\JsonApiEngine\Executor\Insert\ManualInsertResourceWriter;
 use Ggs\JsonApiEngine\Executor\Insert\InsertEntityJoinWriter;
@@ -80,7 +82,8 @@ use Psr\Container\ContainerInterface;
  * `EntityReplaceJoinNode` → `EntityReplaceJoinWriter`, `EntityManualReplaceJoinNode` → `EntityManualReplaceJoinWriter`,
  * `EntityThrowIfUnlistedJoinNode` → `EntityThrowIfUnlistedJoinWriter` (места детей у них может не быть),
  * `Plan\Update\EntityThrowIfNotRelatedNode` → `EntityThrowIfNotRelatedWriter` над `UpdateReferenceJoinWriter` (его
- * узел `UpdateReferenceJoinNode` стоит только под проверкой), `EntityReplaceNode` (замена связи «к одному») →
+ * узел `UpdateReferenceJoinNode` стоит только под проверкой), `Plan\Insert\InsertReferenceJoinNode` (новая цель
+ * ссылки вместе с её владельцем) → `InsertReferenceJoinWriter`, `EntityReplaceNode` (замена связи «к одному») →
  * `EntityReplaceWriter` (его наследник `EntityManualReplaceNode` → `EntityManualReplaceWriter` с объектом ресурса
  * ребёнка из контейнера), `WriteOperationNode` → `WriteOperationWriter`; ветви места — `InsertResourceNode` →
  * `InsertResourceWriter`, `ManualInsertResourceNode` → `ManualInsertResourceWriter`, `UpdateResourceNode` →
@@ -180,7 +183,7 @@ final readonly class WriterBuilder
      *
      * @param array<string, mixed> $arguments аргументы маршрута для чужих источников
      */
-    public function build(WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode $plan, array $arguments = []): PushExecutorInterface
+    public function build(WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $plan, array $arguments = []): PushExecutorInterface
     {
         if ($plan instanceof EntityThrowIfNotRelatedNode) {
             return new EntityThrowIfNotRelatedWriter(
@@ -194,6 +197,14 @@ final readonly class WriterBuilder
                     owner: $this->build(plan: $plan->input->owner, arguments: $arguments),
                     target: $this->build(plan: $plan->input->target, arguments: $arguments),
                 ),
+            );
+        }
+        if ($plan instanceof InsertReferenceJoinNode) {
+            return new InsertReferenceJoinWriter(
+                name: $plan->name,
+                relation: $plan->relation,
+                owner: $this->build(plan: $plan->owner, arguments: $arguments),
+                target: $this->build(plan: $plan->target, arguments: $arguments),
             );
         }
         if ($plan instanceof WriteJoinNode) {

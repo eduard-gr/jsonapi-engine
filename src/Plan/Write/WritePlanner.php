@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Write;
 
+use Ggs\JsonApiEngine\Plan\Insert\InsertReferenceJoinNode;
 use Ggs\JsonApiEngine\Model\DeleteForeignDataInterface;
 use Ggs\JsonApiEngine\Model\ForeignDataSource;
 use Ggs\JsonApiEngine\Model\InsertForeignDataInterface;
@@ -45,7 +46,7 @@ use LogicException;
  * `Executor\Write\WriterBuilder`.
  *
  * Поток: класс ресурса, корни дерева операций (+ путь вложенного маршрута) → `WriteRootNode` над
- * `WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode`. Корни — одно место (несколько корней POST — объединение).
+ * `WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode`. Корни — одно место (несколько корней POST — объединение).
  * Вложенный маршрут — схема адреса (`Schema\Schema`), тот же объект, что у чтения и у парсера: её предки
  * с их id из адреса ложатся в план
  * узлом `EntityRouteParentNode` (значения пути — единственные значения в плане записи; id и атрибутов операций в нём
@@ -80,7 +81,15 @@ use LogicException;
  *    всем собранным под ним, target: место цели без колонок связи)`. Порядок выполнения: проверка связи одним
  *    `SELECT` — ресурс места — цель. Ключ такой связи лежит у ресурса места, поэтому `WriteJoinNode` здесь не
  *    годится: он потребовал бы от `update()` ресурса вернуть колонку ссылки. Связь не `OneToOne`, операция цели не
- *    изменение, ресурс места над чужим источником — `LogicException`.
+ *    изменение, ресурс места над чужим источником — `LogicException`;
+ *  - создание цели связи-ссылки `OneToOne` вместе с её владельцем (в операции нового ресурса цель лежит в связи по
+ *    внешнему ключу вставкой — так её кладёт парсер, когда цель названа `lid`) — узел под эту операцию:
+ *    `Plan\Insert\InsertReferenceJoinNode(owner: место ресурса со всем собранным под ним, target: место цели без
+ *    колонок связи)`. Порядок выполнения обратный связи по владению: цель со своими детьми, затем ресурс места —
+ *    ключ связи лежит у ресурса места, и идентификатор цели он получает обычной ссылкой в операции. Узел встаёт в
+ *    цепочку места там, где связь объявлена; порядок от этого не зависит — цель всегда пишется раньше всего, что
+ *    под узлом. Связь не `OneToOne`, замена, новая цель у ресурса, который не вставляется, — `LogicException`;
+ *    вставки и изменения цели одной связи в одном месте вместе не планируются (`LogicException`).
  *
  * Колонки связи: место ребёнка получит от родителя `relation[1]` связи (корень под вложенным маршрутом — колонку
  * маршрута). Планировщик проверяет их один раз: для ветви `update` — колонка модели ресурса, для `keep` и `remove` —
@@ -200,7 +209,7 @@ final class WritePlanner
         array $operations,
         array $link_columns,
         bool $is_removed = false,
-    ): WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode {
+    ): WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode {
         $inserts = array_any(
             $operations,
             static fn(WriteOperation $operation): bool => $operation instanceof InsertOperation,
@@ -291,6 +300,29 @@ final class WritePlanner
                 $present,
                 static fn(RelationshipOperation $present_relationship): bool => $present_relationship->replace,
             );
+            // Связь по внешнему ключу среди операций, все операции цели — вставки: документ создаёт цель ссылки
+            // вместе с её владельцем (парсер кладёт сюда только новую цель связи `OneToOne` нового ресурса). Ключ
+            // связи лежит у ресурса места, поэтому цель пишется раньше него и отдаёт ему идентификатор ссылкой
+            $inserts_target = $children !== [] && !array_any(
+                $children,
+                static fn(WriteOperation $child): bool => !$child instanceof InsertOperation,
+            );
+            if ($resource::getForeignRelationship($name) !== null && $inserts_target) {
+                $node = self::getReferenceInsert(
+                    resource: $resource,
+                    name: $name,
+                    relationship: $relationship,
+                    operations: $operations,
+                    is_replaced: $replaces,
+                    owner: $node,
+                    target: $this->getPlace(
+                        resource: $relationship->resource,
+                        operations: $children,
+                        link_columns: [],
+                    ),
+                );
+                continue;
+            }
             // Связь по внешнему ключу среди операций — документ изменяет цель ссылки через её владельца (парсер
             // кладёт сюда только изменение цели связи `OneToOne`). Ключ связи лежит у ресурса места, поэтому привязкой
             // её не проверить: над местом встаёт проверка связи, под ней — два изменения без привязки
@@ -379,7 +411,7 @@ final class WritePlanner
         string $name,
         Relationship $relationship,
         array $children,
-        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode $parent,
+        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $parent,
     ): AbstractEntityReplaceJoinNode {
         $child_resource = $relationship->resource;
         /** @var array{0: string, 1: string} $relation */
@@ -450,8 +482,8 @@ final class WritePlanner
         Relationship $relationship,
         array $children,
         bool $is_replaced,
-        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode $owner,
-        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|null $target,
+        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $owner,
+        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode|null $target,
     ): EntityThrowIfNotRelatedNode {
         if (!$relationship instanceof OneToOne) {
             throw new LogicException("{$resource}::{$name}: a reference target is changed only through OneToOne");
@@ -476,6 +508,45 @@ final class WritePlanner
                 owner: $owner,
                 target: $target,
             ),
+        );
+    }
+
+    /**
+     * Создание цели связи-ссылки вместе с её владельцем: `InsertReferenceJoinNode` (цель, затем ресурс места).
+     *
+     * @param class-string<AbstractResource> $resource   ресурс места
+     * @param list<WriteOperation>           $operations операции места
+     * @throws LogicException если связь не `OneToOne`, связь заменяется или новая цель названа у ресурса, который
+     *                        не вставляется
+     */
+    private static function getReferenceInsert(
+        string $resource,
+        string $name,
+        Relationship $relationship,
+        array $operations,
+        bool $is_replaced,
+        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $owner,
+        WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $target,
+    ): InsertReferenceJoinNode {
+        if (!$relationship instanceof OneToOne) {
+            throw new LogicException("{$resource}::{$name}: a reference target is created only through OneToOne");
+        }
+        $is_owner_new = !array_any(
+            $operations,
+            static fn(WriteOperation $operation): bool => !$operation instanceof InsertOperation
+                && ($operation->getRelationship(name: $name)?->children ?? []) !== [],
+        );
+        if ($is_replaced || !$is_owner_new) {
+            throw new LogicException("{$resource}::{$name}: a reference target is created only together with its owner");
+        }
+        /** @var array{0: string, 1: string} $relation */
+        $relation = $relationship->relation;
+
+        return new InsertReferenceJoinNode(
+            name: $name,
+            relation: $relation,
+            owner: $owner,
+            target: $target,
         );
     }
 
