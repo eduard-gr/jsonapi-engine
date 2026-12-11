@@ -40,7 +40,7 @@ use sad_spirit\pg_builder\nodes\ScalarExpression;
  * описанием, иначе клиент изменит значение, и строка выйдет из сущности.
  *
  * Параметры всей таблицы — необязательный атрибут над классом `#[Entity(lock: RowLock::None)]` (см. `Entity`):
- * сейчас это блокировка строки при проверке её существования (`getLock()`).
+ * сейчас это блокировка строк таблицы при чтении перед записью (`getLock()`).
  *
  * Сущности верят: она — источник истины о таблице, и с БД её никто не сверяет. `validate()` проверяет только
  * согласованность самих констант. Тихий отказ: если таблица разошлась с сущностью (миграция без правки
@@ -64,10 +64,11 @@ abstract class DatabaseEntitySource extends DataSource
     private static array $entity_parameters = [];
 
     /**
-     * Блокировка строки, когда движок проверяет её существование перед записью зависящих строк (родитель вложенного
-     * маршрута, `Executor\Write\EntityRouteParentWriter`): параметр `lock` атрибута `#[Entity]`, без атрибута —
-     * `RowLock::KeyShare`. Блокирует ли движок вообще, решает ещё и `WriterBuilder` (`lock: false` — база без
-     * блокировок строк).
+     * Блокирует ли движок строки таблицы, когда читает их перед записью: параметр `lock` атрибута `#[Entity]`, без
+     * атрибута — `RowLock::ForUpdate`. Спрашивают два запроса: проверка родителя вложенного маршрута
+     * (`Executor\Write\EntityRouteParentWriter`, `FOR KEY SHARE`; там блокировку выключает ещё и `WriterBuilder`,
+     * `lock: false` — база без блокировок строк) и чтение детей владельца при записи списка связи «один ко многим»
+     * (`Executor\Write\AbstractEntityReplaceJoinWriter`, `FOR UPDATE`).
      */
     public static function getLock(): RowLock
     {

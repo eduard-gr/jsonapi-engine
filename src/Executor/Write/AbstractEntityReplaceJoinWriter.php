@@ -9,6 +9,7 @@ use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\PushExecutorInterface;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
 use Ggs\JsonApiEngine\Model\ModelTree;
+use Ggs\JsonApiEngine\Model\RowLock;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
 use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
@@ -52,8 +53,13 @@ use sad_spirit\pg_builder\nodes\range\RelationReference;
  * Существующих детей у нового владельца парсер не допускает.
  *
  * Строки детей владельца читаются с `FOR UPDATE` и остаются заблокированными до конца транзакции: другой запрос не
- * изменит и не удалит их, пока узел сверяет список и пишет. Параметра для выключения нет — целевая база PostgreSQL;
- * SQLite в тестах получает запрос через обёртку, которая блокировку вырезает (`Example\Database\SqlitePdo`).
+ * изменит и не удалит их, пока узел сверяет список и пишет. В PostgreSQL для этого роли нужно право `UPDATE` на
+ * таблицу детей, а под RLS запрос видит только строки, проходящие политику изменения. Сущность детей, у роли на
+ * таблицу которой такого права нет, объявляет `#[Entity(lock: RowLock::None)]` (`Model\RowLock`): дети читаются
+ * обычным `SELECT`, сверка списка, удаление неназванных и отказы — те же; но другой запрос может изменить или удалить
+ * ребёнка между чтением и записью, и тогда отказ (404 названного ребёнка) придёт уже посреди записи. У сборщика
+ * выключателя нет — целевая база PostgreSQL; SQLite в тестах получает запрос через обёртку, которая блокировку
+ * вырезает (`Example\Database\SqlitePdo`).
  *
  * Ограничения: главная таблица ребёнка — сущность (`DatabaseEntitySource`) с колонкой связи; ребёнка над чужим
  * источником план сюда не ставит. Читаются ВСЕ дети владельца: при полном списке это столько же id, сколько прислал
@@ -155,8 +161,9 @@ abstract readonly class AbstractEntityReplaceJoinWriter implements PushExecutorI
 
     /**
      * Первичные ключи всех детей владельца по возрастанию: один `SELECT <pk> FROM <главная таблица ребёнка> WHERE
-     * <relation[1]> = :parent_key ORDER BY <pk> FOR UPDATE` с условием сущности (`getCondition()`). Список клиента в
-     * запрос не уходит: текст запроса один при любой длине списка.
+     * <relation[1]> = :parent_key ORDER BY <pk> FOR UPDATE` с условием сущности (`getCondition()`); без `FOR UPDATE`,
+     * если сущность детей объявила `RowLock::None`. Список клиента в запрос не уходит: текст запроса один при любой
+     * длине списка.
      *
      * @return list<int>
      */
@@ -177,7 +184,9 @@ abstract readonly class AbstractEntityReplaceJoinWriter implements PushExecutorI
             $select->where->and($condition);
         }
         $select->order[] = new OrderByElement(new ColumnReference($primary));
-        $select->locking[] = new LockingElement(LockingStrength::UPDATE);
+        if ($entity::getLock() === RowLock::ForUpdate) {
+            $select->locking[] = new LockingElement(LockingStrength::UPDATE);
+        }
 
         return array_map(
             static fn(array $row): int => (int) $row[$primary],
