@@ -7,7 +7,6 @@ namespace Ggs\JsonApiEngine\Parser\Write;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\AttributeObjectBuilder;
-use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\OneToMany;
@@ -58,10 +57,11 @@ use LogicException;
  * `""` на корень, вызывающий передаёт результат `json_decode()` как есть); форма `attributes`/`relationships` (объекты), атрибут известен,
  * не первичный ключ, не `mode` READ, `null` только у `nullable`; связь известна и у неё есть `data`; по внешнему
  * ключу — `{type, id}` нужного типа или null; по владению — to-many (список) и to-one (ресурс или null); тип и
- * отсутствие `meta.op` у элементов; методы ресурсов (`AbstractResource::getMethods()`, 403): вставка — `INSERT`,
- * изменение (корень PATCH, ребёнок `{id}` + included; изменение связи по внешнему ключу — изменение владельца) —
- * `UPDATE`, удаление и замена to-one (`lid`, `null`) — `DELETE` у цели (по форме документа). Список to-many над
- * детьми без `DELETE` парсер не отклоняет: удалит ли он кого-нибудь, видно только по базе — неполный список
+ * отсутствие `meta.op` у элементов; разрешения ресурсов — интерфейсы записи (`AbstractResource::isMethodAllowed()`,
+ * 403): вставка — `Resource\InsertInterface`, изменение (корень PATCH, ребёнок `{id}` + included; изменение связи по
+ * внешнему ключу — изменение владельца) — `UpdateInterface`, удаление и замена to-one (`lid`, `null`) —
+ * `DeleteInterface` у цели (по форме документа). Список to-many над
+ * детьми без `DeleteInterface` парсер не отклоняет: удалит ли он кого-нибудь, видно только по базе — неполный список
  * отклоняет исполнение (`Executor\Write\EntityThrowIfUnlistedJoinWriter`, 403); у нового ресурса — только новые дети;
  * повторы; каждый ресурс `included` использован ровно один раз (дерево, циклов нет); обязательные атрибуты и связи
  * каждого ресурса по его операции (`required` — маска `AbstractResource::INSERT`/`UPDATE`, см. `checkRequired()`). Ошибки —
@@ -99,9 +99,10 @@ use LogicException;
  *    или объект на его месте в ключ не превратить;
  *  - пометка элемента связи `meta.op` — 400 при любом значении, `meta` не объектом — тоже (`throwIfMarked()`):
  *    документ старого формата с частичным списком нельзя молча принять за полный состав связи;
- *  - значение атрибута — скаляр или `null` (400), если его раскладывает по колонкам движок. Составное значение
- *    (список, объект) принимается только у ресурса со своим кодом для этой операции: `DeserializeInterface`, а при
- *    вставке и изменении — `InsertInterface` и `UpdateInterface` соответственно, — и у атрибута типа `json`.
+ *  - форму значения атрибута парсер НЕ проверяет: скаляр, список или объект уходит в операцию как прислан. В базу
+ *    значение пишет метод ресурса, и читает он его методами `AttributeValues` (`getString()`, `getInt()`,
+ *    `getArray()`…) — они проверяют тип и бросают `InvalidAttributeException` (400 при выполнении). Метод, который
+ *    берёт значение без проверки (`getValue()`, `toArray()`), отвечает за него сам.
  *
  * Класс значения: если у атрибута объявлен `class` (`#[ResourceAttribute(…, class: VinAttribute::class)]`),
  * парсер строит из присланного значения объект этого класса (`Resource\AttributeObjectBuilder`: значение
@@ -109,7 +110,7 @@ use LogicException;
  * (`getObject()`). Значение, которое класс не принял, — 400 с указателем на атрибут, как любая ошибка разбора.
  * Для `null` объект не строится.
  *
- * Не проверяет: типы скалярных значений атрибутов (строка в числовой колонке — ошибка базы); размер документа; то,
+ * Не проверяет: типы и форму значений атрибутов (их проверяет метод ресурса, см. выше); размер документа; то,
  * что цель связи по внешнему ключу «своя» (ресурс можно связать с целью другого владельца — это правило
  * приложения). Три вещи знает только база, и они становятся `Executor\Exception\WriteConstraintException` при
  * выполнении: атрибут без `required`, которому база значения не даст (`NOT NULL` без значения по умолчанию, 400),
@@ -206,8 +207,8 @@ abstract class WriteDocumentParser
     }
 
     /**
-     * Новый ресурс узла схемы (корень POST или ресурс `included` с `lid`) → `InsertOperation`. У ресурса нет
-     * `INSERT` в `getMethods()` — 403.
+     * Новый ресурс узла схемы (корень POST или ресурс `included` с `lid`) → `InsertOperation`. Ресурс не реализует
+     * `Resource\InsertInterface` — 403.
      *
      * @param Schema $schema узел схемы этого ресурса: его ресурс и связи, которые документ может прислать
      */
@@ -243,8 +244,8 @@ abstract class WriteDocumentParser
     }
 
     /**
-     * Существующий ресурс узла схемы (корень PATCH или ресурс `included` с `id`) → `UpdateOperation`. У ресурса нет
-     * `UPDATE` в `getMethods()` — 403, даже если меняются только связи.
+     * Существующий ресурс узла схемы (корень PATCH или ресурс `included` с `id`) → `UpdateOperation`. Ресурс не
+     * реализует `Resource\UpdateInterface` — 403, даже если меняются только связи.
      *
      * @param Schema $schema узел схемы этого ресурса: его ресурс и связи, которые документ может прислать
      */
@@ -322,9 +323,6 @@ abstract class WriteDocumentParser
 
         /** @var array<string, mixed> $attributes */
         $attributes = $item['attributes'] ?? [];
-        // Значения атрибутов разбирает сам ресурс: `deserialize()` или своя запись этой операции
-        $own_values = is_a($class, DeserializeInterface::class, true)
-            || is_a($class, $owner_is_new ? InsertInterface::class : UpdateInterface::class, true);
         $objects = [];
         foreach (array_keys($attributes) as $name) {
             if ($class::getAttribute($name) === null) {
@@ -338,17 +336,6 @@ abstract class WriteDocumentParser
             if ($name === $class::getPrimaryAttribute() || $read_only) {
                 throw new InvalidDocumentException(
                     detail: "attribute {$name} is read-only",
-                    pointer: "{$pointer}/attributes/{$name}",
-                    status: '400',
-                );
-            }
-            // Значение раскладывает по колонкам движок — оно обязано быть скаляром: массив дошёл бы до базы строкой
-            // `Array`. Составное значение принимает только ресурс со своим кодом для этой операции и атрибут типа
-            // `json`: его движок пишет в колонку текстом JSON
-            $is_json = $class::getAttributeType($name) === AbstractResource::JSON;
-            if (!is_scalar($attributes[$name]) && $attributes[$name] !== null && !$own_values && !$is_json) {
-                throw new InvalidDocumentException(
-                    detail: "attribute {$name} must be a string, a number, a boolean or null",
                     pointer: "{$pointer}/attributes/{$name}",
                     status: '400',
                 );
@@ -567,7 +554,7 @@ abstract class WriteDocumentParser
      * SQL по его модели), идентификатор не `{type, id}` нужного типа.
      *
      * Что названная цель — цель именно этого ресурса, проверяется при выполнении, до первого изменения
-     * (`Executor\Update\EntityThrowIfNotRelatedWriter`). У цели нет `UPDATE` в `getMethods()` — 403.
+     * (`Executor\Update\EntityThrowIfNotRelatedWriter`). Цель не реализует `Resource\UpdateInterface` — 403.
      *
      * @param class-string<AbstractResource> $class ресурс места — владелец ссылки
      */
@@ -608,8 +595,8 @@ abstract class WriteDocumentParser
      * или другого типа.
      *
      * Цель пишется раньше ресурса, и её идентификатор приходит ему обычной ссылкой
-     * (`Executor\Insert\InsertReferenceJoinWriter`). `lid`, которого нет в `included`, — 400; у цели нет `INSERT` в
-     * `getMethods()` — 403.
+     * (`Executor\Insert\InsertReferenceJoinWriter`). `lid`, которого нет в `included`, — 400; цель не реализует
+     * `Resource\InsertInterface` — 403.
      */
     private function getReferenceInsert(Relationship $relationship, Schema $schema, mixed $value, string $pointer): ?RelationshipOperation
     {
@@ -800,8 +787,8 @@ abstract class WriteDocumentParser
      *     {type, id}                        KeepOperation: только проверка, что это текущий ребёнок
      *     null                              замена без нового: текущий ребёнок удаляется (его нет — не ошибка)
      *
-     * У нового родителя: `{lid}` — вставка, `null` — ничего, `{id}` — 400. Замена исполняется тем же
-     * `EntityReplaceWriter`, что и полная замена to-many: `DELETE … WHERE <колонка связи> = родитель` без названных id,
+     * У нового родителя: `{lid}` — вставка, `null` — ничего, `{id}` — 400. Замену исполняет
+     * `EntityManualReplaceWriter`: текущего ребёнка находит запрос библиотеки, удаляет метод `delete()` его ресурса,
      * потом вставка (`WriteJoinWriter`).
      *
      * @param class-string<AbstractResource> $target
@@ -909,7 +896,7 @@ abstract class WriteDocumentParser
     }
 
     /**
-     * Документ может удалить ресурсы цели связи — у цели должен быть `DELETE` в `getMethods()`, иначе 403.
+     * Документ может удалить ресурсы цели связи — цель должна реализовать `Resource\DeleteInterface`, иначе 403.
      *
      * @param class-string<AbstractResource> $target
      */

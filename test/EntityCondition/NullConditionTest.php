@@ -275,7 +275,7 @@ final class NullConditionTest extends TestCase
     {
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
 
         return json_decode((string) json_encode($builder->execute(plan: self::getPlan(resource: $resource, query_request: $query_request))), true);
@@ -290,20 +290,20 @@ final class NullConditionTest extends TestCase
         $builder = new WriterBuilder(
             pdo: $this->pdo,
             lock: false,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
         $builder->getRoot(plan: new WritePlanner()->plan(resource: $resource, statements: $statements), statements: $statements)->execute();
     }
 
-    private static function getContainer(): ArrayContainer
+    private function getContainer(): ArrayContainer
     {
         return new ArrayContainer(
             services: [
-                new AccountResource(),
+                new AccountResource(pdo: $this->pdo),
                 new CredentialResource(),
                 new RevokedAccountResource(),
                 new AccountLogResource(),
-                new ListedAccountResource(),
+                new ListedAccountResource(pdo: $this->pdo),
             ],
         );
     }

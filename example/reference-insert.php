@@ -182,12 +182,6 @@ final class EmployeeResource extends AbstractResource implements InsertInterface
     }
 
     #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
-    }
-
-    #[\Override]
     public static function getRelationships(): array
     {
         return [
@@ -231,12 +225,6 @@ final class DriverResource extends AbstractResource implements InsertInterface
         return 'driver';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
-    }
-
     public static function getModel(): string
     {
         return DriverEntity::class;
@@ -273,12 +261,6 @@ final class AccountResource extends AbstractResource implements InsertInterface
     public static function getType(): string
     {
         return 'account';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     #[\Override]
@@ -348,12 +330,6 @@ final class CredentialResource extends AbstractResource implements InsertInterfa
     public static function getType(): string
     {
         return 'credential';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     public static function getModel(): string

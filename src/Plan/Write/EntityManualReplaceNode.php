@@ -4,24 +4,45 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Write;
 
+use Ggs\JsonApiEngine\AbstractResource;
+use Ggs\JsonApiEngine\Plan\Insert\InsertReferenceJoinNode;
+use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
+use Ggs\JsonApiEngine\Resource\DeleteInterface;
+
 /**
- * Узел плана записи: замена ребёнка связи по владению «к одному», когда ребёнок удаляет себя сам
- * (`Resource\DeleteInterface`). Делает одно — удаляет текущего ребёнка владельца методом `delete()` ресурса.
- * Исполнитель — `Executor\Write\EntityManualReplaceWriter`: текущего ребёнка выбирает запросом и передаёт в метод,
- * а не удаляет строку своим `DELETE` мимо метода.
+ * Узел плана записи: замена ребёнка связи по владению «к одному» `name` (`certificate.delivery`). Делает одно —
+ * удаляет текущего ребёнка владельца методом `delete()` его ресурса (`Resource\DeleteInterface`). Исполнитель —
+ * `Executor\Write\EntityManualReplaceWriter`: текущего ребёнка выбирает запросом и передаёт в метод.
  *
- * Наследник `EntityReplaceNode` без своих свойств: когда ставится (`{type, lid}` — под `WriteJoinNode` той же
- * связи, `null` — без него), единственный вход и правило «для какого владельца выполнять» — те же.
+ * Когда ставится. Документ PATCH заменяет ребёнка хотя бы у одного владельца места:
+ *  - `{type, lid}` — заменить новым: узел стоит под `WriteJoinNode` той же связи как его `parent`; порядок выполнения —
+ *    владелец, удаление текущего ребёнка, вставка нового;
+ *  - `null` — удалить: детей нет, передавать нечего, поэтому узел стоит без узла связи над собой.
+ * Ребёнок назван `{type, id}` (оставить или изменить) — узла нет, только `WriteJoinNode`. У POST узла не бывает: у
+ * нового владельца удалять нечего.
  *
- * Какой из двух узлов нужен связи, видно по классу ресурса ребёнка, поэтому выбирает `WritePlanner`, а не проверка
- * в исполнителе. Ребёнок над чужим источником (`Model\ForeignDataSource`) не планируется ни тем, ни другим узлом:
- * ребёнка находит SQL по таблице.
+ * Один вход — владелец (`input`). Для какого именно владельца места выполнять удаление, говорят данные:
+ * `RelationshipOperation::$replace` в дереве операций (как класс операции для ветвей `WriteOperationNode`).
  *
- * Не путать с `EntityManualReplaceJoinNode` — узлом связи «один ко многим» над детьми со своим `delete()`: тот
- * ведёт всю связь и отправляет операции удаления в место детей; этот только удаляет ребёнка связи «к одному».
+ * Ребёнок над чужим источником (`Model\ForeignDataSource`) этим узлом не планируется: ребёнка находит SQL по
+ * таблице. Своим запросом библиотека ребёнка не удаляет — записи мимо методов ресурсов в ней нет.
+ *
+ * Не путать с `EntityManualReplaceJoinNode` — узлом связи «один ко многим»: тот ведёт всю связь (читает детей
+ * владельца, сверяет список, отправляет операции удаления в место детей); этот только удаляет ребёнка связи «к
+ * одному» и стоит рядом с обычным узлом связи.
  *
  * Неизменяемый, без состояния.
  */
-final readonly class EntityManualReplaceNode extends EntityReplaceNode
+final readonly class EntityManualReplaceNode
 {
+    /**
+     * @param array{0: string, 1: string}                    $relation       [колонка владельца, колонка ребёнка]
+     * @param class-string<AbstractResource&DeleteInterface> $child_resource
+     */
+    public function __construct(
+        public string $name,
+        public array $relation,
+        public string $child_resource,
+        public WriteJoinNode|EntityManualReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $input,
+    ) {}
 }

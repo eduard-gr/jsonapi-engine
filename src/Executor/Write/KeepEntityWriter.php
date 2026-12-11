@@ -23,9 +23,9 @@ use sad_spirit\pg_builder\nodes\range\RelationReference;
 
 /**
  * Только ищет ресурс: ничего не меняет. Ветвь `keep` места (`WriteOperationWriter`), строит `WriterBuilder` по
- * `KeepEntityNode`. Исполняет `KeepOperation`; другая операция — LogicException. Пара к `UpdateResourceWriter`
- * (тот меняет) и `DeleteEntityWriter` (тот удаляет); как и удаление, работает с главной таблицей сам, без уровня
- * таблиц.
+ * `KeepEntityNode`. Исполняет `KeepOperation`; другая операция — LogicException. Единственная ветвь места,
+ * которую выполняет запрос библиотеки: вставку, изменение и удаление делают методы ресурса
+ * (`Manual…ResourceWriter`), а оставленного ребёнка метод ресурса не касается.
  *
  * Поток: `KeepOperation` (`identity->id`) + `$link` → `SELECT <pk> FROM <главная таблица> WHERE <pk> = :key_id AND
  * <колонки связи>` → `[pk => id]`; пусто — ресурса нет или он принадлежит другому родителю (наверху это 404).

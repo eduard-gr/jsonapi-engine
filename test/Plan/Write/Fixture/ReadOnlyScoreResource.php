@@ -9,8 +9,8 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Test\Model\Fixture\Source\RatingsSource;
 
 /**
- * Ошибка описания для ForeignDataWriteTest: ресурс разрешает `INSERT` (`getMethods()`), а его чужой источник
- * (`RatingsSource`) вставку не реализует. Планировщик записи обязан отказать при построении плана.
+ * Ресурс «только чтение» над чужим источником (`RatingsSource`): интерфейсов записи у него нет, и планировщик записи
+ * обязан отказать — записать такой ресурс нечем.
  */
 #[ResourceAttribute('id', column: RatingsSource::CERTIFICATE_ID)]
 #[ResourceAttribute('score', column: RatingsSource::SCORE)]
@@ -20,12 +20,6 @@ final class ReadOnlyScoreResource extends AbstractResource
     public static function getType(): string
     {
         return 'score';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     public static function getModel(): string

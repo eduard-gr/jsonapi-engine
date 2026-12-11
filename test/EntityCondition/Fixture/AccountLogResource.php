@@ -23,12 +23,6 @@ final class AccountLogResource extends AbstractResource
         return 'account-log';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return AllAccountsEntity::class;

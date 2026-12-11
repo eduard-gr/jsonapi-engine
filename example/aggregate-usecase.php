@@ -25,7 +25,7 @@ declare(strict_types=1);
  *
  * Что остаётся движку:
  *  - разбор документа (`WriteDocumentParser`): форма, типы ресурсов, известные атрибуты и связи, `lid` и `included`
- *    (каждый ресурс использован ровно один раз), разрешения (`getMethods()`) и полнота (`required`) — у каждого ресурса
+ *    (каждый ресурс использован ровно один раз), разрешения (интерфейсы записи) и полнота (`required`) — у каждого ресурса
  *    агрегата, до первого запроса и до вызова UseCase. Ресурсы частей агрегата нужны как описания: своей записи у
  *    них нет;
  *  - превращение отказа UseCase в ошибку JSON:API (400) и ключи корня для ответа.
@@ -46,6 +46,8 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Example\AggregateUseCase;
 
+use Ggs\JsonApiEngine\Example\Database\InsertsMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
 use DomainException;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Executor\Exception\WriteInvalidAttributeException;
@@ -348,12 +350,6 @@ final class StationResource extends AbstractResource implements InsertAggregateI
         return 'station';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
-    }
-
     public function __construct(
         private readonly RegisterStationUseCase $register_station,
     ) {}
@@ -445,18 +441,15 @@ final class StationResource extends AbstractResource implements InsertAggregateI
 /** `address` — часть агрегата: только описание, своей записи нет. */
 #[ResourceAttribute('id', column: StationAddressesEntity::STATION_ID)]
 #[ResourceAttribute('city', column: StationAddressesEntity::CITY, required: self::INSERT)]
-final class AddressResource extends AbstractResource
+final class AddressResource extends AbstractResource implements InsertInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'address';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     public static function getModel(): string
@@ -470,18 +463,15 @@ final class AddressResource extends AbstractResource
 #[ResourceAttribute('number', column: TanksEntity::NUMBER, required: self::INSERT)]
 #[ResourceAttribute('fuel_type', column: TanksEntity::FUEL_TYPE, required: self::INSERT)]
 #[ResourceAttribute('capacity', column: TanksEntity::CAPACITY, required: self::INSERT)]
-final class TankResource extends AbstractResource
+final class TankResource extends AbstractResource implements InsertInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'tank';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     public static function getModel(): string
@@ -493,18 +483,15 @@ final class TankResource extends AbstractResource
 /** `pump` — часть агрегата: только описание; у колонки должен быть хотя бы один пистолет. */
 #[ResourceAttribute('id', column: PumpsEntity::ID)]
 #[ResourceAttribute('number', column: PumpsEntity::NUMBER, required: self::INSERT)]
-final class PumpResource extends AbstractResource
+final class PumpResource extends AbstractResource implements InsertInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'pump';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     #[\Override]
@@ -533,18 +520,15 @@ final class PumpResource extends AbstractResource
 #[ResourceAttribute('id', column: NozzlesEntity::ID)]
 #[ResourceAttribute('fuel_type', column: NozzlesEntity::FUEL_TYPE, required: self::INSERT)]
 #[ResourceAttribute('tank_number', column: NozzlesEntity::TANK_ID, required: self::INSERT)]
-final class NozzleResource extends AbstractResource
+final class NozzleResource extends AbstractResource implements InsertInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'nozzle';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     public static function getModel(): string
@@ -622,7 +606,7 @@ function run(string $title, array $document, bool $explain = false): void
 
     $pdo->beginTransaction();
     try {
-        // Движок: весь документ проверен до первого запроса — форма, типы, lid, getMethods(), required
+        // Библиотека: весь документ проверен до первого запроса — форма, типы, lid, интерфейсы записи, required
         $statements = new InsertDocumentParser()->parse(document: $document, schema: DeclaredSchema::of(resource: StationResource::class));
         // Дерево агрегата: лист с методом корня, узлов связей нет — детей движок не вставляет
         $writer = new WriteRootWriter(

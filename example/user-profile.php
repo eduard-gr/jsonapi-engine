@@ -11,11 +11,11 @@ declare(strict_types=1);
  * Здесь то же самое:
  *  - профиль — обычный ресурс над таблицей (`UserProfilesEntity`);
  *  - каждый компонент — ресурс над своей сущностью общей таблицы `user_components`. Вид компонента — условие
- *    сущности (`getCondition()` возвращает `component_id = 70` выражением pg_builder): условие объявляет описание, а
- *    в запросы его ставит движок — при чтении, изменении и удалении. Вставка условие не применяет: вид новой
- *    строки пишет сам ресурс в `deserialize()` (у одной таблицы на три вида значение по умолчанию в базе одно);
- *  - атрибуты компонента лежат в JSON-колонке `data`: их раскладывает и собирает сам ресурс методами `serialize()` и
- *    `deserialize()` (`SerializeInterface`, `DeserializeInterface`);
+ *    сущности (`getCondition()` возвращает `component_id = 70` выражением pg_builder): условие объявляет описание,
+ *    библиотека ставит его в свои запросы — чтение и поиск детей при записи; при изменении и удалении его применяет
+ *    метод ресурса (здесь — через `Example\Database\MainTableWriter`). Вид новой строки пишет `insert()` ресурса;
+ *  - атрибуты компонента лежат в JSON-колонке `data`: их раскладывает `serialize()` (`SerializeInterface`) и собирает
+ *    запись ресурса — его `insert()` и `update()` (`InsertInterface`, `UpdateInterface`);
  *  - связь профиля с компонентом — 1:1 по владению (`OneToOne`), id компонента — id профиля. Профиль и все его
  *    компоненты читаются одним SQL-запросом: три `LEFT JOIN` одной таблицы, каждый со своим видом.
  *
@@ -38,11 +38,19 @@ declare(strict_types=1);
  *
  * База — SQLite в памяти, создаётся здесь же. Всё в одном файле.
  *
- * Запуск: php example/user-profile.php 2>sql.log   (SQL записи — в stderr)
+ * Запуск: php example/user-profile.php
  */
 
 namespace Ggs\JsonApiEngine\Example\UserProfile;
 
+use Ggs\JsonApiEngine\Example\Database\DeletesMainTable;
+use Ggs\JsonApiEngine\Example\Database\MainTableWriter;
+use Ggs\JsonApiEngine\Example\Database\InsertsMainTable;
+use Ggs\JsonApiEngine\Example\Database\UpdatesMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\DeleteInterface;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Document\ResourceRecord;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
@@ -58,13 +66,12 @@ use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
-use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
-use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
+use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
+use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanPrinter;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
@@ -130,8 +137,9 @@ final class UserProfilesEntity extends DatabaseEntitySource
  * Компонент — одна строка общей таблицы `user_components` на пару (пользователь, вид компонента); пара к
  * `UserComponentRepository` + `User…QueryInterface` из Trackpoint. Вид компонента сущность объявляет условием:
  * `getCondition()` возвращает `component_id = <KIND>`. Такая сущность — не вся таблица, а её строки этого вида, и
- * условие в запросы ставит движок: при чтении (подзапрос на месте таблицы), изменении и удалении. При вставке
- * движок вид не пишет — его кладёт в строку ресурс (`UserComponentResource::deserialize()`, константа `KIND`). `user_profile_id` уникален только среди строк своего
+ * условие в свои запросы ставит библиотека: при чтении (подзапрос на месте таблицы) и при поиске детей во время
+ * записи. Изменение и удаление выполняет метод ресурса и применяет условие сам; при вставке вид кладёт в строку
+ * ресурс (`UserComponentResource::insert()`, константа `KIND`). `user_profile_id` уникален только среди строк своего
  * вида — поэтому он первичный ключ сущности. У трёх видов — три сущности над одной таблицей.
  */
 final class UserMapEntity extends DatabaseEntitySource
@@ -232,22 +240,19 @@ final class UserPackageOverviewEntity extends DatabaseEntitySource
  * По описанию такой атрибут не собрать и не записать, поэтому ресурс делает это сам:
  *  - `serialize()` (`SerializeInterface`) раскладывает JSON по запрошенным атрибутам; ключа нет — значение из
  *    `DEFAULTS` наследника или null;
- *  - `deserialize()` (`DeserializeInterface`) собирает присланные атрибуты в JSON. При изменении колонка `data`
- *    заменяется целиком (как в Trackpoint): ключи, которых нет в документе, из JSON пропадают и читаются
- *    значением по умолчанию. Атрибутов в документе нет — колонка не трогается. Новому компоненту метод кладёт
- *    в строку и его вид (`component_id` = `KIND` сущности): вставка условие сущности не применяет.
+ *  - `insert()` и `update()` собирают присланные атрибуты в JSON. При изменении колонка `data` заменяется целиком
+ *    (как в Trackpoint): ключи, которых нет в документе, из JSON пропадают и читаются значением по умолчанию.
+ *    Атрибутов в документе нет — компонент только ищется. Новому компоненту `insert()` кладёт в строку и его вид
+ *    (`component_id` = `KIND` сущности); удаление — `delete()` по ключу, колонке связи и условию сущности.
  * Фильтровать и сортировать по ключам JSON нельзя: это не колонки.
  */
-abstract class UserComponentResource extends AbstractResource implements SerializeInterface, DeserializeInterface
+abstract class UserComponentResource extends AbstractResource implements SerializeInterface, InsertInterface, UpdateInterface, DeleteInterface
 {
+    use WithConnection;
+    use DeletesMainTable;
+
     /** @var array<string, mixed> значения атрибутов, которых нет в JSON; наследник переопределяет */
     protected const array DEFAULTS = [];
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE | self::DELETE;
-    }
 
     /**
      * Сущность компонента — одна из трёх над таблицей `user_components`; у всех одни и те же имена колонок.
@@ -276,21 +281,41 @@ abstract class UserComponentResource extends AbstractResource implements Seriali
     }
 
     #[\Override]
-    public function deserialize(AttributeValues $attributes, ReferenceValues $references, array $link, ?int $id): array
+    public function insert(InsertOperation $operation, array $link): array
     {
-        // Изменение без атрибутов — компонент только ищется; у нового компонента JSON есть всегда (колонка NOT NULL)
-        if ($attributes->isEmpty() && $id !== null) {
+        $entity = static::getModel();
+        // У нового компонента JSON есть всегда (колонка NOT NULL); вид компонента — условие сущности — пишет ресурс
+        MainTableWriter::insertRow(pdo: $this->getConnection(), entity: $entity, row: [
+            $entity::DATA => compactJson($operation->attributes->isEmpty() ? new \stdClass() : $operation->attributes->toArray()),
+            $entity::COMPONENT_ID => $entity::KIND,
+            ...$link,
+        ]);
+
+        return [$entity::USER_PROFILE_ID => $link[$entity::USER_PROFILE_ID]];
+    }
+
+    #[\Override]
+    public function update(UpdateOperation $operation, array $link): array
+    {
+        $entity = static::getModel();
+        $key = [$entity::USER_PROFILE_ID => $operation->identity->id, ...$link];
+        // Поиск и изменение идут с условием сущности: строка другого вида «не найдена»
+        if (!MainTableWriter::isFound(pdo: $this->getConnection(), entity: $entity, key: $key)) {
             return [];
         }
-
-        $entity = static::getModel();
-        $row = [$entity::DATA => compactJson($attributes->isEmpty() ? new \stdClass() : $attributes->toArray())];
-        // Новая строка должна отвечать условию сущности: вид компонента пишет ресурс, движок его не подставляет
-        if ($id === null) {
-            $row[$entity::COMPONENT_ID] = $entity::KIND;
+        // Изменение без атрибутов — компонент только ищется; с атрибутами JSON заменяется целиком
+        if (!$operation->attributes->isEmpty()) {
+            MainTableWriter::updateRow(pdo: $this->getConnection(), entity: $entity, key: $key, row: [
+                $entity::DATA => compactJson($operation->attributes->toArray()),
+            ]);
         }
 
-        return $row;
+        return [$entity::USER_PROFILE_ID => $operation->identity->id];
+    }
+
+    private function getConnection(): PDO
+    {
+        return $this->pdo ?? throw new LogicException(static::class . ' is created without a connection');
     }
 }
 
@@ -372,18 +397,17 @@ final class UserPackageOverviewResource extends UserComponentResource
 #[ResourceAttribute('last_name', column: UserProfilesEntity::LAST_NAME)]
 #[ResourceAttribute('time_zone', column: UserProfilesEntity::TIME_ZONE)]
 #[ResourceAttribute('active', column: UserProfilesEntity::ACTIVE, filter: [Operator::Eq])]
-final class UserProfileResource extends AbstractResource
+final class UserProfileResource extends AbstractResource implements InsertInterface, UpdateInterface, DeleteInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+    use UpdatesMainTable;
+    use DeletesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'user-profile';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE | self::DELETE;
     }
 
     #[\Override]
@@ -464,14 +488,22 @@ function database(): PDO
  * Контейнер зависимостей (PSR-11) с объектами ресурсов: сборщики берут их по имени класса. В приложении их создаёт
  * и связывает его собственный контейнер.
  */
-function container(): ContainerInterface
+function container(PDO $pdo): ContainerInterface
 {
     return new ArrayContainer(
         services: [
-            new UserProfileResource(),
-            new UserMapResource(),
-            new UserTrackingResource(),
-            new UserPackageOverviewResource(),
+            new UserProfileResource(
+                pdo: $pdo,
+            ),
+            new UserMapResource(
+                pdo: $pdo,
+            ),
+            new UserTrackingResource(
+                pdo: $pdo,
+            ),
+            new UserPackageOverviewResource(
+                pdo: $pdo,
+            ),
         ],
     );
 }
@@ -499,7 +531,7 @@ function select(PDO $pdo, string $title, string $resource, string $url, array $q
 
     $builder = new ReaderBuilder(
         pdo: $pdo,
-        container: container(),
+        container: container(pdo: $pdo),
     );
     $document = json($builder->execute(plan: $plan));
     echo "#### document\n{$document}\n";
@@ -537,7 +569,7 @@ function write(PDO $pdo, string $title, array $statements): void
         $builder = new WriterBuilder(
             pdo: $pdo,
             lock: false,
-            container: container(),
+            container: container(pdo: $pdo),
         );
         $writer = $builder->getRoot(plan: $plan, statements: $statements);
         echo "#### execution tree\n", executionTree(explain: $writer->explain()), "\n#### keys\n";
@@ -616,8 +648,8 @@ select(
 // ---------------------------------------------------------------------------------------------------------------------
 // Запись
 
-// 4. POST (Trackpoint: DQL::INSERT): профиль и компоненты — INSERT движка (stderr). Новый id профиля приходит каждому
-//    компоненту колонкой связи; вид компонента (component_id) в строку кладёт deserialize() ресурса
+// 4. POST (Trackpoint: DQL::INSERT): профиль и компоненты вставляют методы insert() их ресурсов. Новый id профиля
+//    приходит каждому компоненту колонкой связи; вид компонента (component_id) в строку кладёт insert() ресурса
 write(
     pdo: $pdo,
     title: '4. POST /user-profiles with three components',
@@ -642,8 +674,8 @@ write(
     ),
 );
 
-// 5. PATCH (Trackpoint: DQL::UPDATE с данными для двух интерфейсов): профиль и карта — по UPDATE движка, у карты
-//    с условием component_id = 70; трекинг в документе не назван и не трогается
+// 5. PATCH (Trackpoint: DQL::UPDATE с данными для двух интерфейсов): профиль и карту изменяют методы update() их
+//    ресурсов, у карты — с условием component_id = 70; трекинг в документе не назван и не трогается
 write(
     pdo: $pdo,
     title: '5. PATCH /user-profiles/2: profile attributes and the map',
@@ -684,8 +716,8 @@ write(
     ],
 );
 
-// 7. PATCH компонента, которого нет: у профиля 3 нет карты — UPDATE и SELECT с component_id = 70 ничего не находят,
-//    движок отвечает 404
+// 7. PATCH компонента, которого нет: у профиля 3 нет карты — метод ресурса с условием component_id = 70 строку не
+//    находит и возвращает пустые ключи, библиотека отвечает 404
 write(
     pdo: $pdo,
     title: '7. PATCH /user-profiles/3: the map does not exist',
@@ -711,8 +743,8 @@ write(
     statements: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: UserProfileResource::class, id: '1'))],
 );
 
-// 9. Удаление компонента в PATCH (`null`) — «полная замена связи»: `EntityReplaceWriter` удаляет строку с условием
-//    component_id = 1200, карта того же профиля в той же таблице остаётся. С чужими источниками это было невозможно
+// 9. Удаление компонента в PATCH (`null`) — замена связи «к одному»: `EntityManualReplaceWriter` находит строку с
+//    условием component_id = 1200 и отдаёт её методу delete() ресурса; карта того же профиля в той же таблице остаётся
 write(
     pdo: $pdo,
     title: '9. PATCH /user-profiles/2: remove the tracking component',

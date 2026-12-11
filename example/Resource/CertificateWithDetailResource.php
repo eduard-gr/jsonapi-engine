@@ -4,6 +4,15 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Example\Resource;
 
+use Ggs\JsonApiEngine\Example\Database\DeletesMainTable;
+use Ggs\JsonApiEngine\Example\Database\MainTableWriter;
+use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
+use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
+use LogicException;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\DeleteInterface;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\Example\Entity\CertificateDetailsEntity;
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Model\LeftJoin;
@@ -16,13 +25,11 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  * (`buyer_email`, …) — атрибуты сертификата, а не отдельный ресурс `detail`. Связи — как у `CertificateResource`,
  * без `detail` (детали внутри модели).
  *
- * Пример ресурса из нескольких таблиц для вставки (`example/insert-plan.php`, `example/insert-document.php`): модель
- * разворачивается в `InsertEntityJoinWriter(parent: certificates, child: InsertOptionalEntityWriter(certificate_details))`
- * (планировщиком или руками), строка деталей не вставляется, если ни одной её колонки не прислали. В деревьях
- * SELECT примера не используется.
- *
- * Можно создавать, изменять и удалять (`getMethods()`: `INSERT`, `UPDATE`, `DELETE`): сценарии записи —
- * example/patch-document.php.
+ * Пример ресурса из нескольких таблиц, который пишет себя сам (`InsertInterface`, `UpdateInterface`,
+ * `DeleteInterface`): `insert()` вставляет строку сертификата и, если прислана хоть одна колонка деталей, строку
+ * деталей; `update()` изменяет присланные колонки обеих таблиц, а строку деталей, которой ещё нет, вставляет;
+ * удаление — строка сертификата, детали убирает каскад базы. Сценарии записи — example/patch-document.php. В
+ * деревьях SELECT примера не используется.
  *
  * Атрибуты сертификата перечислены здесь заново (те же, что у `CertificateResource`): строки `#[ResourceAttribute]`
  * другого класса сюда не подставить.
@@ -39,18 +46,15 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 #[ResourceAttribute('recipient_email', column: CertificateDetailsEntity::RECIPIENT_EMAIL)]
 #[ResourceAttribute('greeting_text', column: CertificateDetailsEntity::GREETING_TEXT)]
 #[ResourceAttribute('design_template_id', column: CertificateDetailsEntity::DESIGN_TEMPLATE_ID)]
-final class CertificateWithDetailResource extends AbstractResource
+final class CertificateWithDetailResource extends AbstractResource implements InsertInterface, UpdateInterface, DeleteInterface
 {
+    use WithConnection;
+    use DeletesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return CertificateResource::getType();
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE | self::DELETE;
     }
 
     #[\Override]
@@ -69,5 +73,54 @@ final class CertificateWithDetailResource extends AbstractResource
             right: CertificateDetailsEntity::class,
             relation: [CertificatesEntity::ID, CertificateDetailsEntity::CERTIFICATE_ID],
         );
+    }
+
+    #[\Override]
+    public function insert(InsertOperation $operation, array $link): array
+    {
+        $pdo = $this->pdo ?? throw new LogicException(self::class . ' is created without a connection');
+        [$certificate, $details] = self::getRows(row: MainTableWriter::getRow(resource: $this, attributes: $operation->attributes, references: $operation->references));
+        $id = MainTableWriter::insertRow(pdo: $pdo, entity: CertificatesEntity::class, row: [...$certificate, ...$link]);
+        // Строка деталей необязательная: без единой её колонки она не создаётся
+        if ($details !== []) {
+            MainTableWriter::insertRow(pdo: $pdo, entity: CertificateDetailsEntity::class, row: [...$details, CertificateDetailsEntity::CERTIFICATE_ID => $id]);
+        }
+
+        return [CertificatesEntity::ID => $id];
+    }
+
+    #[\Override]
+    public function update(UpdateOperation $operation, array $link): array
+    {
+        $pdo = $this->pdo ?? throw new LogicException(self::class . ' is created without a connection');
+        $id = $operation->identity->id;
+        $key = [CertificatesEntity::ID => $id, ...$link];
+        if (!MainTableWriter::isFound(pdo: $pdo, entity: CertificatesEntity::class, key: $key)) {
+            return [];
+        }
+        [$certificate, $details] = self::getRows(row: MainTableWriter::getRow(resource: $this, attributes: $operation->attributes, references: $operation->references));
+        MainTableWriter::updateRow(pdo: $pdo, entity: CertificatesEntity::class, key: $key, row: $certificate);
+        $details_key = [CertificateDetailsEntity::CERTIFICATE_ID => $id];
+        $is_missing = $details !== []
+            && MainTableWriter::updateRow(pdo: $pdo, entity: CertificateDetailsEntity::class, key: $details_key, row: $details) === 0;
+        // Строки деталей ещё нет — она вставляется с присланными значениями; одни `null` — вставлять нечего
+        if ($is_missing && array_filter($details, static fn(mixed $value): bool => $value !== null) !== []) {
+            MainTableWriter::insertRow(pdo: $pdo, entity: CertificateDetailsEntity::class, row: [...$details, ...$details_key]);
+        }
+
+        return [CertificatesEntity::ID => $id];
+    }
+
+    /**
+     * Строка модели по таблицам: колонки сертификата и колонки деталей.
+     *
+     * @param array<string, mixed> $row
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
+     */
+    private static function getRows(array $row): array
+    {
+        $certificate = array_intersect_key($row, CertificatesEntity::getColumns());
+
+        return [$certificate, array_diff_key($row, $certificate)];
     }
 }

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Example\Resource;
 
+use Ggs\JsonApiEngine\Example\Database\InsertsMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Document\DateTimeFormat;
 use Ggs\JsonApiEngine\Document\ResourceRecord;
 use Ggs\JsonApiEngine\Example\Entity\CertificateDeliveryMetaEntity;
@@ -25,7 +28,7 @@ use Ggs\JsonApiEngine\Resource\SerializeInterface;
  *
  * Свой `serialize()` (ручная сериализация, интерфейс `SerializeInterface`) — ради формата `nominal`.
  *
- * Можно создавать (`getMethods()`: `INSERT`): вставку см. `Executor\Insert\InsertResourceWriter`.
+ * Можно создавать (`InsertInterface`): пишет себя через помощник примеров `Example\Database\MainTableWriter`.
  */
 #[ResourceAttribute('id', column: CertificatesEntity::ID)]
 #[ResourceAttribute('code', column: CertificatesEntity::CODE)]
@@ -33,18 +36,15 @@ use Ggs\JsonApiEngine\Resource\SerializeInterface;
 #[ResourceAttribute('currency', column: CertificatesEntity::CURRENCY)]
 #[ResourceAttribute('status', column: CertificatesEntity::STATUS, filter: [Operator::Eq, Operator::Ne])]
 #[ResourceAttribute('created_at', column: CertificatesEntity::CREATED_AT, filter: [Operator::Gte, Operator::Lt])]
-final class CertificateResource extends AbstractResource implements SerializeInterface
+final class CertificateResource extends AbstractResource implements SerializeInterface, InsertInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'certificate';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     public static function getRelationships(): array

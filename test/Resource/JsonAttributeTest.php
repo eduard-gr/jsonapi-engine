@@ -31,8 +31,8 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/Fixture/JsonInvalidDescriptions.php';
 
 /**
- * Колонка типа `json` и атрибут-объект над ней: движок сам разбирает текст колонки при чтении и собирает при записи,
- * без `serialize()`/`deserialize()` ресурса; значение пишется целиком. Таблица `components`: у 70 — объект, у 71 —
+ * Колонка типа `json` и атрибут-объект над ней: библиотека сама разбирает текст колонки при чтении (без `serialize()`
+ * ресурса); при записи значение целиком текстом JSON пишет метод ресурса (здесь — помощник фикстур). Таблица `components`: у 70 — объект, у 71 —
  * пустой объект, у 72 — список, у 73 — NULL. База — SQLite в памяти.
  */
 final class JsonAttributeTest extends TestCase
@@ -116,15 +116,6 @@ final class JsonAttributeTest extends TestCase
         self::assertSame('["a","b"]', $this->pdo->query("select data from components where name = 'new'")->fetchColumn());
     }
 
-    public function testObjectIsStillRejectedForOtherTypes(): void
-    {
-        $this->expectException(InvalidDocumentException::class);
-        new UpdateDocumentParser()->parse(
-            schema: DeclaredSchema::ofAddress(resource: ComponentResource::class, id: '70'),
-            document: ['data' => ['type' => 'component', 'id' => '70', 'attributes' => ['name' => ['first' => 'map']]]],
-        );
-    }
-
     /**
      * @return iterable<string, array{class-string, string}>
      */
@@ -159,7 +150,7 @@ final class JsonAttributeTest extends TestCase
     {
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
         $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: ComponentResource::class, query_request: new QueryRequest()))['sql'];
 
@@ -182,15 +173,15 @@ final class JsonAttributeTest extends TestCase
         $builder = new WriterBuilder(
             pdo: $this->pdo,
             lock: false,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
         $builder->getRoot(plan: new WritePlanner()->plan(resource: ComponentResource::class, statements: $statements), statements: $statements)->execute();
     }
 
-    private static function getContainer(): ArrayContainer
+    private function getContainer(): ArrayContainer
     {
         return new ArrayContainer(
-            services: [new ComponentResource()],
+            services: [new ComponentResource(pdo: $this->pdo)],
         );
     }
 }

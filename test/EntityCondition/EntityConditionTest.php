@@ -35,8 +35,9 @@ use sad_spirit\pg_builder\SqlBuilderWalker;
 
 /**
  * Условие сущности (`DatabaseEntitySource::getCondition()`): сущность — строки таблицы, которые ему отвечают. Две
- * сущности над одной таблицей `components` (вид 70 и 1200) читаются и пишутся как разные таблицы: движок сам ставит
- * условие в чтение (подзапрос в FROM — работает и в JOIN), изменение и удаление. Вставка условие не применяет: вид
+ * сущности над одной таблицей `components` (вид 70 и 1200) читаются и пишутся как разные таблицы: библиотека ставит
+ * условие в свои запросы — чтение (подзапрос в FROM — работает и в JOIN) и поиск детей при записи; изменение и
+ * удаление выполняет метод ресурса и применяет условие сам (здесь — помощник фикстур). Вставка его не применяет: вид
  * новой строки — значение по умолчанию колонки в базе (`default 70`). База — SQLite в памяти.
  */
 final class EntityConditionTest extends TestCase
@@ -218,7 +219,7 @@ final class EntityConditionTest extends TestCase
     {
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
 
         return json_decode((string) json_encode($builder->execute(plan: self::getPlan(resource: $resource, query_request: $query_request))), true);
@@ -233,18 +234,18 @@ final class EntityConditionTest extends TestCase
         $builder = new WriterBuilder(
             pdo: $this->pdo,
             lock: false,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
         $builder->getRoot(plan: new WritePlanner()->plan(resource: $resource, statements: $statements), statements: $statements)->execute();
     }
 
-    private static function getContainer(): ArrayContainer
+    private function getContainer(): ArrayContainer
     {
         return new ArrayContainer(
             services: [
-                new ProfileResource(),
-                new MapResource(),
-                new TrackingResource(),
+                new ProfileResource(pdo: $this->pdo),
+                new MapResource(pdo: $this->pdo),
+                new TrackingResource(pdo: $this->pdo),
             ],
         );
     }

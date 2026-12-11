@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 
+use Ggs\JsonApiEngine\Example\Database\UpdatesMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Example\Resource\LogResource;
 use Ggs\JsonApiEngine\AbstractResource;
@@ -16,18 +19,15 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  * планировщик записи обязан отказать при построении плана.
  */
 #[ResourceAttribute('id', column: CertificatesEntity::ID)]
-final class BrokenLinkResource extends AbstractResource
+final class BrokenLinkResource extends AbstractResource implements UpdateInterface
 {
+    use WithConnection;
+    use UpdatesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'broken-link';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
     }
 
     #[\Override]

@@ -7,8 +7,9 @@ namespace Ggs\JsonApiEngine\Resource;
 use Ggs\JsonApiEngine\Document\ResourceRecord;
 
 /**
- * Ручная сериализация: ресурс сам собирает себя из строки запроса. Реализуют наследники `AbstractResource`; пара —
- * `DeserializeInterface` (запись).
+ * Ручная сериализация: ресурс сам собирает себя из строки запроса. Реализуют наследники `AbstractResource`. У
+ * записи свои интерфейсы — `InsertInterface`, `UpdateInterface`, `DeleteInterface`: там метод ресурса — единственный
+ * способ, а здесь — замена сборки по описанию.
  *
  * Интерфейс и есть признак: ресурс его реализует — значит, поддерживает операцию. `Executor\Select\ReaderBuilder`
  * смотрит на класс ресурса из плана и ставит для такого ресурса `ManualSerializeReader` вместо `SerializeReader`.

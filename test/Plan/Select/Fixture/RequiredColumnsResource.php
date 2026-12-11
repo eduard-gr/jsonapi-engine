@@ -27,12 +27,6 @@ final class RequiredColumnsResource extends AbstractResource
         return 'required_columns';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): Join
     {
         return CertificateModel::getModel();

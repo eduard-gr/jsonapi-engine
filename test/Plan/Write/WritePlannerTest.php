@@ -20,13 +20,11 @@ use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
 use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
 use Ggs\JsonApiEngine\Parser\Write\RelationshipOperation;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
-use Ggs\JsonApiEngine\Plan\Delete\DeleteEntityNode;
-use Ggs\JsonApiEngine\Plan\Insert\InsertPlanner;
-use Ggs\JsonApiEngine\Plan\Insert\InsertResourceNode;
-use Ggs\JsonApiEngine\Plan\Update\UpdatePlanner;
-use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
-use Ggs\JsonApiEngine\Plan\Write\EntityReplaceJoinNode;
-use Ggs\JsonApiEngine\Plan\Write\EntityReplaceNode;
+use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
+use Ggs\JsonApiEngine\Plan\Insert\ManualInsertResourceNode;
+use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
+use Ggs\JsonApiEngine\Plan\Write\EntityManualReplaceJoinNode;
+use Ggs\JsonApiEngine\Plan\Write\EntityManualReplaceNode;
 use Ggs\JsonApiEngine\Plan\Write\EntityRouteParentNode;
 use Ggs\JsonApiEngine\Plan\Write\KeepEntityNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
@@ -68,8 +66,9 @@ final class WritePlannerTest extends TestCase
         ]);
 
         self::assertEquals(new WriteRootNode(
-            // список to-many у существующего владельца: один узел связи, он же проверяет список и удаляет неназванных
-            input: new EntityReplaceJoinNode(
+            // список to-many у существующего владельца: один узел связи, он же проверяет список и отправляет
+            // неназванных на удаление в место детей
+            input: new EntityManualReplaceJoinNode(
                 name: 'domains',
                 relation: self::RELATION,
                 resource: DomainResource::class,
@@ -77,7 +76,7 @@ final class WritePlannerTest extends TestCase
                     name: 'delivery',
                     relation: self::RELATION,
                     // замена to-one через lid: узел замены под узлом связи
-                    parent: new EntityReplaceNode(
+                    parent: new EntityManualReplaceNode(
                         name: 'delivery',
                         relation: self::RELATION,
                         child_resource: DeliveryResource::class,
@@ -85,25 +84,26 @@ final class WritePlannerTest extends TestCase
                     ),
                     child: self::getPlace(DeliveryResource::class, add: true),
                 ),
-                // место детей — только изменяемые и новые: оставленный домен 2 в него не уходит (ветви keep нет),
-                // удаляет узел связи сам (ветви remove нет)
-                child: self::getPlace(DomainResource::class, add: true, update: true),
+                // место детей — изменяемые, новые и удаляемые: оставленный домен 2 в него не уходит (ветви keep
+                // нет), неназванных удаляет метод ресурса — ветвь remove есть всегда
+                child: self::getPlace(DomainResource::class, add: true, update: true, remove: true),
             ),
             route: null,
         ), $plan);
     }
 
-    public function testListOfKeptChildrenHasNoChildPlace(): void
+    public function testListOfKeptChildrenHasOnlyRemoveBranch(): void
     {
         $plan = self::patch(data: ['relationships' => ['domains' => ['data' => [['type' => 'domain', 'id' => '1']]]]]);
 
-        // KeepOperation в место детей не уходит: принадлежность проверяет узел связи. Отправлять нечего — места нет
-        self::assertEquals(new EntityReplaceJoinNode(
+        // KeepOperation в место детей не уходит: принадлежность проверяет узел связи. В месте — только ветвь remove:
+        // операции удаления неназванных создаёт исполнитель связи
+        self::assertEquals(new EntityManualReplaceJoinNode(
             name: 'domains',
             relation: self::RELATION,
             resource: DomainResource::class,
             parent: self::getPlace(CertificateWithDetailResource::class, update: true),
-            child: null,
+            child: self::getPlace(DomainResource::class, remove: true),
         ), $plan->input);
     }
 
@@ -121,21 +121,20 @@ final class WritePlannerTest extends TestCase
             ['type' => 'domain', 'id' => '1', 'attributes' => ['is_primary' => true]],
         ]);
 
-        self::assertInstanceOf(EntityReplaceJoinNode::class, $plan->input);
+        self::assertInstanceOf(EntityManualReplaceJoinNode::class, $plan->input);
         self::assertInstanceOf(WriteJoinNode::class, $plan->input->parent);
         $delivery = $plan->input->parent->child;
         self::assertInstanceOf(WriteOperationNode::class, $delivery);
         self::assertEquals(
             new WriteLinkedKeyNode(
                 key: 'certificate_id',
-                input: new UpdateResourceNode(
+                input: new ManualUpdateResourceNode(
                     resource: DeliveryResource::class,
-                    input: new UpdatePlanner()->getEntities(resource: DeliveryResource::class),
                 ),
             ),
             $delivery->update,
         );
-        self::assertEquals(self::getPlace(DomainResource::class, update: true), $plan->input->child);
+        self::assertEquals(self::getPlace(DomainResource::class, update: true, remove: true), $plan->input->child);
     }
 
     /**
@@ -166,22 +165,22 @@ final class WritePlannerTest extends TestCase
         new WritePlanner()->plan(resource: BrokenLinkResource::class, statements: [$statement]);
     }
 
-    public function testReplacementByEmptyHasNoChildPlace(): void
+    public function testReplacementByEmptyHasOnlyRemoveBranch(): void
     {
         $plan = self::patch(data: ['relationships' => ['delivery' => ['data' => null], 'domains' => ['data' => []]]]);
 
-        // to-many: тот же узел связи без места детей; to-one: узел замены без узла связи, как раньше
-        self::assertEquals(new EntityReplaceJoinNode(
+        // to-many: тот же узел связи, в месте детей только ветвь remove; to-one: узел замены без узла связи
+        self::assertEquals(new EntityManualReplaceJoinNode(
             name: 'domains',
             relation: self::RELATION,
             resource: DomainResource::class,
-            parent: new EntityReplaceNode(
+            parent: new EntityManualReplaceNode(
                 name: 'delivery',
                 relation: self::RELATION,
                 child_resource: DeliveryResource::class,
                 input: self::getPlace(CertificateWithDetailResource::class, update: true),
             ),
-            child: null,
+            child: self::getPlace(DomainResource::class, remove: true),
         ), $plan->input);
     }
 
@@ -300,14 +299,10 @@ final class WritePlannerTest extends TestCase
     ): WriteOperationNode {
         return new WriteOperationNode(
             resource: $resource,
-            add: $add
-                ? new InsertResourceNode(resource: $resource, input: new InsertPlanner()->getEntities(resource: $resource))
-                : null,
-            update: $update
-                ? new UpdateResourceNode(resource: $resource, input: new UpdatePlanner()->getEntities(resource: $resource))
-                : null,
+            add: $add ? new ManualInsertResourceNode(resource: $resource) : null,
+            update: $update ? new ManualUpdateResourceNode(resource: $resource) : null,
             keep: $keep ? new KeepEntityNode(resource: $resource) : null,
-            remove: $remove ? new DeleteEntityNode(resource: $resource) : null,
+            remove: $remove ? new ManualDeleteResourceNode(resource: $resource) : null,
         );
     }
 }

@@ -21,7 +21,8 @@ use LogicException;
  *
  * Связей по владению (`domains`, `delivery`) здесь нет: они в `relationships` операции (`RelationshipOperation`).
  *
- * Движок цели не читает по одной: `Executor\Write\ResourceDeserializer` перебирает `toArray()`.
+ * Движок цели в базу не пишет: колонку внешнего ключа записывает метод ресурса (`getId()`, `getIdentity()`;
+ * `toArray()` — все присланные цели разом).
  */
 final readonly class ReferenceValues
 {

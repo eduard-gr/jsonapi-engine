@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Ggs\JsonApiEngine\Plan\Write;
 
 /**
- * Узел плана записи: связь по владению «один ко многим», у ресурса детей нет `DELETE`. Исполнитель
+ * Узел плана записи: связь по владению «один ко многим», ресурс детей удалять нельзя (он не реализует
+ * `Resource\DeleteInterface`). Исполнитель
  * `Executor\Write\EntityThrowIfUnlistedJoinWriter` ничего не удаляет: ребёнок владельца, которого клиент не назвал, —
  * отказ 403 (`WriteForbiddenException`). Полный список проходит.
  *

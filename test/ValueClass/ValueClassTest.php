@@ -144,7 +144,7 @@ final class ValueClassTest extends TestCase
     }
 
     /**
-     * Ресурс без своего кода записи: значение проверяет тот же класс, а в колонку движок пишет присланное
+     * Ресурс, который пишет присланное как есть: значение проверяет тот же класс при разборе, а в колонку идёт присланное
      */
     public function testEngineWrittenResourceIsCheckedByClass(): void
     {
@@ -160,7 +160,7 @@ final class ValueClassTest extends TestCase
             pdo: $pdo,
             lock: false,
             container: new ArrayContainer(
-                services: [new EngineVehicleResource()],
+                services: [new EngineVehicleResource(pdo: $pdo)],
             ),
         );
 

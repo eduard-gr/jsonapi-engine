@@ -23,12 +23,6 @@ final class ForeignGroupResource extends AbstractResource
     }
 
     #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
-    #[\Override]
     public static function getRelationships(): array
     {
         return [

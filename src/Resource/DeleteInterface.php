@@ -8,23 +8,24 @@ use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidOperationException;
 
 /**
- * Ручное удаление: ресурс сам удаляет свою модель — метод `delete()` вместо записи движка. Реализуют наследники
- * `AbstractResource`; пара к `InsertInterface` (вставка) и `UpdateInterface` (изменение).
+ * Удаление: ресурс сам удаляет свою модель — методом `delete()`. Реализуют наследники `AbstractResource`; пара к
+ * `InsertInterface` (вставка) и `UpdateInterface` (изменение).
  *
- * Интерфейс и есть признак: для такого ресурса движок DELETE не выполняет — он передаёт операцию в `delete()`, а
+ * Интерфейс — и разрешение, и способ: ресурс, который его реализует, можно удалять
+ * (`AbstractResource::isMethodAllowed(AbstractResource::DELETE)`; парсер отвечает 403 ресурсу без интерфейса, до
+ * вызова), и удаляет его только этот метод — движок `DELETE` не выполняет. Он передаёт операцию в `delete()`, а
  * метод вызывает код приложения (UseCase), который делает всё сам (в том числе «мягкое» удаление, если оно нужно
- * приложению). Выбор делает план: `Plan\Write\WritePlanner` смотрит на класс ресурса и ставит в ветвь `remove`
- * места `Plan\Delete\ManualDeleteResourceNode` вместо `DeleteEntityNode`, `Executor\Write\WriterBuilder` строит по
- * нему `Executor\Delete\ManualDeleteResourceWriter`. Вид источника ресурса не важен: у ресурса над чужим источником
- * `DeleteForeignDataInterface` не требуется. Метод `delete()` без интерфейса никто не вызовет (`AbstractResource::validate()`
- * считает это ошибкой).
+ * приложению). `Plan\Write\WritePlanner` ставит в ветвь `remove` места единственный её лист
+ * `Plan\Delete\ManualDeleteResourceNode`, `Executor\Write\WriterBuilder` строит по нему
+ * `Executor\Delete\ManualDeleteResourceWriter`. Вид источника ресурса не важен: ресурс над чужим источником
+ * (`Model\ForeignDataSource`) удаляется так же. Отдельной маски разрешённых методов у ресурса нет. Метод `delete()`
+ * без интерфейса никто не вызовет (`AbstractResource::validate()` считает это ошибкой).
  *
- * Разрешений интерфейс не даёт: можно ли ресурс удалять, говорит бит `DELETE` в `AbstractResource::getMethods()` — парсер
- * проверяет его до вызова. Интерфейс без этого бита — ошибка `AbstractResource::validate()`.
- *
- * Что берёт на себя ресурс, когда удаляет себя сам (движок этого не делает и не проверяет):
+ * Что берёт на себя метод (движок этого не делает и не проверяет):
  *  - все таблицы модели и условие сущности (`getCondition()`), потомков — сам или каскадом базы;
  *  - принадлежность родителю: строку надо искать по id операции И колонкам `$link`; чужая строка — «не найдено».
+ * Нарушение ограничения базы (`PDOException` из метода: на строку ещё ссылаются) движок переводит в
+ * `Executor\Exception\WriteConstraintException` (409).
  *
  * Метод вызывается на каждое удаление самого ресурса запросом:
  *  - корень `DELETE /…/{id}` — `ManualDeleteResourceWriter`;
@@ -34,11 +35,12 @@ use Ggs\JsonApiEngine\Resource\Exception\InvalidOperationException;
  *    ключа) отправляет операцию удаления в место ребёнка — тот же `ManualDeleteResourceWriter`. Пустые ключи здесь
  *    ошибка, как при любом удалении (404): эту строку исполнитель только что прочитал и заблокировал (не
  *    заблокировал, если сущность объявила `RowLock::None`);
- *  - замена связи «к одному» (`lid` или `null`) — `Plan\Write\EntityManualReplaceNode` вместо `EntityReplaceNode`:
+ *  - замена связи «к одному» (`lid` или `null`) — `Plan\Write\EntityManualReplaceNode`:
  *    `Executor\Write\EntityManualReplaceWriter` выбирает текущего ребёнка запросом и передаёт в метод; там пустые
  *    ключи не ошибка — ребёнок пропускается.
  * Детей владельца находит SQL, поэтому у ресурса над чужим источником ни то, ни другое не планируется
- * (`LogicException`), как и без интерфейса.
+ * (`LogicException`). У ресурса без интерфейса замену связи «к одному» отклоняет парсер (403), а список «один ко
+ * многим» с неназванным ребёнком — исполнение (`EntityThrowIfUnlistedJoinWriter`, 403).
  * Мимо метода ресурс удаляется в одном случае — потомком удаляемого ресурса: его убирает каскад базы
  * (`ON DELETE CASCADE`) или код родителя, метод ребёнка никто не вызывает.
  *

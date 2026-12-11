@@ -4,6 +4,13 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\SchemaTable\Fixture;
 
+use Ggs\JsonApiEngine\Example\Database\DeletesMainTable;
+use Ggs\JsonApiEngine\Example\Database\InsertsMainTable;
+use Ggs\JsonApiEngine\Example\Database\UpdatesMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\DeleteInterface;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
@@ -13,18 +20,17 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  */
 #[ResourceAttribute('id', column: GadgetsEntity::ID)]
 #[ResourceAttribute('title', column: GadgetsEntity::TITLE)]
-final class GadgetResource extends AbstractResource
+final class GadgetResource extends AbstractResource implements InsertInterface, UpdateInterface, DeleteInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+    use UpdatesMainTable;
+    use DeletesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'gadget';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE | self::DELETE;
     }
 
     #[\Override]

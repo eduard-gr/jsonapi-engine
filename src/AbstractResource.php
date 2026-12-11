@@ -8,7 +8,6 @@ use Ggs\JsonApiEngine\Model\MetadataInterface;
 use Ggs\JsonApiEngine\Model\ModelTree;
 use Ggs\JsonApiEngine\Resource\AttributeObjectBuilder;
 use Ggs\JsonApiEngine\Resource\DeleteInterface;
-use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\SerializeInterface;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
@@ -25,9 +24,10 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  *  - атрибуты — PHP-атрибутами над классом, по строке на атрибут: `#[ResourceAttribute('code', column: …)]`
  *    (`Resource\ResourceAttribute`; первым идёт имя в API). `type`, `nullable` и `PRIMARY` берутся из колонки
  *    сущности, в строке — только то, чего сущность не знает. Читает и дополняет их `getAttributes()`;
- *  - тип и разрешённые методы записи — статическими методами `getType()` и `getMethods()`: оба абстрактные, их
- *    объявляет каждый ресурс; `getMethods()` — маска `INSERT`, `UPDATE`, `DELETE` (см. `isMethodAllowed()`), у
- *    ресурса «только чтение» — `return 0;`;
+ *  - тип — статическим методом `getType()` (абстрактный, его объявляет каждый ресурс);
+ *  - запись — интерфейсами `Resource\InsertInterface`, `UpdateInterface`, `DeleteInterface`: ресурс, который можно
+ *    создавать, изменять или удалять, реализует интерфейс операции и выполняет её своим методом; ресурс без этих
+ *    интерфейсов только читается (см. `isMethodAllowed()`);
  *  - связи и модель данных — статическими методами `getRelationships()` и `getModel()`.
  * Имя атрибута и связи записано один раз (первый аргумент `#[ResourceAttribute]`, ключ `getRelationships()`),
  * констант имён нет. Ресурс, чьё описание атрибутов собирается кодом (берёт атрибуты другого ресурса), вместо строк
@@ -38,46 +38,46 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  * процесс.
  *
  * Атрибут «только запись» — `mode: self::WRITE` без `READ` (пароль, PIN): клиент присылает его в документе записи,
- * как любой другой (он есть в `$operation->attributes`, движок пишет его в колонку, если ресурс не пишет себя сам),
+ * как любой другой (он есть в `$operation->attributes`, в колонку его пишет метод записи ресурса),
  * но не получает. Его нет в `getPublicAttributes()` — значит, нет в ответе и в SQL чтения, а назвать его в `fields`
  * нельзя (400); фильтровать и сортировать по нему нельзя (`getFilterOperators()` — пусто, `isSortable()` — false).
  * `validate()`: такой атрибут не `PRIMARY`, не `OPTIONAL`, без `filter` и `sort`; составному `SerializeInterface`
- * для него не нужен. Значение движок не преобразует: хеширование пароля — дело своего кода записи ресурса.
+ * для него не нужен. Значение движок не преобразует: хеширование пароля — дело метода записи ресурса.
  *
  * Атрибут типа `json` (над колонкой `type: self::JSON` или с `type: self::JSON` у самого атрибута) — объект, список
- * или скаляр JSON одной колонки, без своего кода: `SerializeReader` разбирает текст колонки, парсер записи принимает
- * составное значение, `ResourceDeserializer` пишет его текстом JSON. Значение читается и пишется целиком — колонка
- * заменяется, ключи не сливаются. Фильтровать и сортировать по нему нельзя, `PRIMARY` он быть не может
- * (`validate()`). Ресурсу со своим кодом записи значение доступно через `AttributeValues::getArray()`.
+ * или скаляр JSON одной колонки. Читается без своего кода: `SerializeReader` разбирает текст колонки. При записи
+ * парсер принимает составное значение как есть, а в колонку его кладёт метод ресурса (`AttributeValues::getArray()`
+ * или `getValue()`, затем `json_encode()`): заменить колонку целиком или слить ключи, решает он. Фильтровать и
+ * сортировать по нему нельзя, `PRIMARY` он быть не может (`validate()`).
  *
  * Класс значения — параметр `class` атрибута (`#[ResourceAttribute('vin', column: VehiclesEntity::VIN, class:
  * VinAttribute::class)]`): правило значения записано один раз, в конструкторе класса приложения; это правило входа
  * от клиента, поэтому называет его ресурс, а не колонка сущности. При записи парсер строит объект из присланного
- * значения (`Resource\AttributeObjectBuilder`) — плохое значение отклоняется до первого запроса (400), а ресурс со
- * своим кодом записи берёт готовый объект: `$operation->attributes->getObject('vin')`, `getObjects()`. У составного
+ * значения (`Resource\AttributeObjectBuilder`) — плохое значение отклоняется до первого запроса (400), а метод записи
+ * ресурса берёт готовый объект: `$operation->attributes->getObject('vin')`, `getObjects()`. У составного
  * атрибута класс один на все его колонки, члены значения идут в конструктор по именам (`location` →
- * `new LocationAttribute(latitude: …, longitude: …)`). Ресурс, который пишет движок, проверяется тем же классом, но
- * в колонку идёт присланное значение, а не объект. `validate()` сверяет класс с атрибутом: класс существует, атрибут
+ * `new LocationAttribute(latitude: …, longitude: …)`). Что из объекта попадёт в колонку, решает метод ресурса: в базу
+ * пишет только он. `validate()` сверяет класс с атрибутом: класс существует, атрибут
  * записываемый (`WRITE`), число и типы параметров конструктора, перечисление — со значениями. Два ресурса над одной
  * колонкой называют класс каждый сам: забытый `class` — значение без проверки.
  *
  * Обязательность — параметр атрибута `required`: маска операций записи, в которых клиент обязан прислать атрибут
  * (`required: self::INSERT` — у каждого нового ресурса, `self::INSERT | self::UPDATE` — ещё и в каждом
- * изменении; без параметра атрибут необязательный). Биты те же, что у `getMethods()`: «разрешено» и «обязательно»
- * записываются одним словарём. Требуется присутствие в документе; у нового ресурса (`INSERT`) — значение, не
+ * изменении; без параметра атрибут необязательный). Биты — константы `INSERT` и `UPDATE` этого класса. Требуется присутствие в документе; у нового ресурса (`INSERT`) — значение, не
  * `null`, даже при `nullable`; в изменении (`UPDATE`) `null` разрешает `nullable`.
  * То же у связи — параметр `required` (`Resource\Relationship`): связь должна быть прислана непустой. Проверяет
  * `Parser\Write\WriteDocumentParser` по форме документа, до первого запроса (400); правило действует по операции
  * самого ресурса — и для корня, и для ресурса из `included`. Что объект остаётся полным после создания, оно не
  * гарантирует: обязательное только при `INSERT` потом можно обнулить (`nullable`) или удалить (детей связи).
- * `validate()`: маска — только `INSERT` и `UPDATE` и только разрешённые в `getMethods()`; атрибут с `WRITE`, не
+ * `validate()`: маска — только `INSERT` и `UPDATE` и только операции, интерфейс которых ресурс реализует; атрибут с
+ * `WRITE`, не
  * `PRIMARY`; связь — та, что пишется через ресурс.
  *
  * Описание статическое (PHP-атрибуты класса и статические методы): парсер, планировщик и план ссылаются на ресурс по `::class`
  * и объект не создают. Экземпляр нужен исполнителям, которые работают с данными: его создаёт контейнер зависимостей
  * приложения (PSR-11) вместе с зависимостями конструктора ресурса, а берут `ReaderBuilder` (для
- * `SerializeReader`) и `WriterBuilder` (для `InsertResourceWriter`/`UpdateResourceWriter`) по имени класса —
- * всегда, и для ресурса без зависимостей (у него конструктора нет). На экземпляре вызываются только методы двух
+ * `SerializeReader`) и `WriterBuilder` (для исполнителей, которые вызывают методы записи ресурса) по имени класса —
+ * всегда, и для ресурса без зависимостей (у него конструктора нет). На экземпляре вызываются только методы
  * интерфейсов ниже; им и доступны зависимости. Один объект служит всем строкам и выполнениям: состояние между
  * вызовами он хранить не должен.
  *
@@ -87,44 +87,42 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  *    `SerializeReader`. Так собирается ресурс, у которого тип или набор атрибутов зависит от строки, и любой свой
  *    формат значения. Колонки, нужные методу сверх колонок запрошенных атрибутов, ресурс называет в
  *    `getRequiredColumns()`;
- *  - `Resource\DeserializeInterface` (запись): `deserialize(array $attributes, array $references): array` — ресурс сам
- *    строит строку «колонка модели → значение» из данных операции. `WriterBuilder` даёт писателям такого ресурса
- *    `ManualResourceDeserializer` вместо `ResourceDeserializer`.
  *  - `Resource\InsertInterface` (вставка): `insert(InsertOperation $operation, array $link): array` — ресурс сам
- *    создаёт свою модель и возвращает ключи; движок строку не строит и INSERT не выполняет. `WritePlanner`
- *    ставит для такого ресурса узел `ManualInsertResourceNode`, `WriterBuilder` — `ManualInsertResourceWriter`
- *    вместо `InsertResourceWriter` с его таблицами. Требует `INSERT` в `getMethods()`;
+ *    создаёт свою модель и возвращает ключи. `WritePlanner` ставит узел `ManualInsertResourceNode`, `WriterBuilder` —
+ *    `ManualInsertResourceWriter`;
  *  - `Resource\UpdateInterface` (изменение): `update(UpdateOperation $operation, array $link): array` и
  *    `Resource\DeleteInterface` (удаление): `delete(DeleteOperation $operation, array $link): array` — то же для
  *    ветвей `update` и `remove`: узлы `ManualUpdateResourceNode`, `ManualDeleteResourceNode`, исполнители
- *    `ManualUpdateResourceWriter`, `ManualDeleteResourceWriter`; пустые ключи — ресурса нет (404). Требуют `UPDATE`
- *    и `DELETE` в `getMethods()`. При полной замене связи на ресурс с `DeleteInterface` неназванных детей удаляет его
- *    `delete()`, по одному (`EntityManualReplaceWriter`).
- * Каждый интерфейс выключает общую обработку ресурса целиком (все атрибуты и связи по внешнему ключу — на методе),
- * поэтому реализовывать его «на всякий случай» нельзя. Метод `serialize()`, `deserialize()`, `insert()`, `update()` или
- * `delete()` без своего интерфейса никто не вызовет — `validate()` считает это ошибкой. Отдельных методов на атрибут
- * (`serialize<Атрибут>()`, `deserialize<Атрибут>()`) нет — они убраны.
+ *    `ManualUpdateResourceWriter`, `ManualDeleteResourceWriter`; пустые ключи — ресурса нет (404). Неназванных детей
+ *    списка связи и текущего ребёнка при замене связи «к одному» удаляет тот же `delete()`, по одному.
+ * Интерфейс записи — и разрешение, и способ: библиотека не генерирует `INSERT`, `UPDATE` и `DELETE`, запись в базу
+ * выполняет метод ресурса (обычно он вызывает сервис или репозиторий приложения, где живёт бизнес-логика). Маски
+ * разрешённых методов у ресурса нет. Метод `serialize()`, `insert()`, `update()` или `delete()` без своего интерфейса
+ * никто не вызовет — `validate()` считает это ошибкой. Отдельных методов на атрибут (`serialize<Атрибут>()`,
+ * `deserialize<Атрибут>()`) нет — они убраны; интерфейса `DeserializeInterface` (строка «колонка → значение» для
+ * записи движком) тоже больше нет.
  *
- * Составной атрибут (`column` — список колонок) по описанию не обрабатывается: чтобы его читать, ресурс обязан реализовать
- * `SerializeInterface`; чтобы писать — иметь свой код для каждой разрешённой в `getMethods()` операции записи:
- * `DeserializeInterface` (покрывает и вставку, и изменение), либо `InsertInterface` для `INSERT` и `UpdateInterface`
- * для `UPDATE` — ресурс тогда сам читает значение из операции (`AttributeValues::getArray()`) и раскладывает по
- * колонкам. Иначе атрибут объявляется `mode: self::READ`. Оба правила проверяет `validate()`; то же правило у парсера
- * записи: составное значение он принимает только у ресурса со своим кодом для этой операции (иначе 400).
+ * Составной атрибут (`column` — список колонок) по описанию не собирается: чтобы его читать, ресурс обязан реализовать
+ * `SerializeInterface`. Записывает его, как любой атрибут, метод ресурса: читает значение из операции
+ * (`AttributeValues::getArray()`) и раскладывает по колонкам сам.
  */
 abstract class AbstractResource implements MetadataInterface
 {
 
-    /** Ресурс можно создавать: корень `POST` и новый ресурс `included` (`lid`) в документе `POST` или `PATCH` */
+    /**
+     * Операция «создать»: корень `POST` и новый ресурс `included` (`lid`) в документе `POST` или `PATCH`. Бит маски
+     * `required` и аргумент `isMethodAllowed()`; разрешает операцию интерфейс `Resource\InsertInterface`
+     */
     public const int INSERT = 1;
 
-    /** Ресурс можно изменять: корень `PATCH` и ребёнок `{id}` с ресурсом в `included` */
+    /** Операция «изменить»: корень `PATCH` и ребёнок `{id}` с ресурсом в `included`; интерфейс `Resource\UpdateInterface` */
     public const int UPDATE = 2;
 
-    /** Ресурс можно удалять: корень `DELETE` и удаление документом `PATCH` (ребёнок не назван в списке связи, замена to-one) */
+    /**
+     * Операция «удалить»: корень `DELETE` и удаление документом `PATCH` (ребёнок не назван в списке связи, замена
+     * to-one); интерфейс `Resource\DeleteInterface`
+     */
     public const int DELETE = 4;
-
-    private const int KNOWN_METHODS = self::INSERT | self::UPDATE | self::DELETE;
 
     /** Операции, в которых атрибут или связь бывают обязательными (`required`): у DELETE документа нет */
     private const int REQUIRED_METHODS = self::INSERT | self::UPDATE;
@@ -139,14 +137,6 @@ abstract class AbstractResource implements MetadataInterface
      * JSON:API type ресурса. Метод абстрактный: его объявляет каждый ресурс. Пустая строка — ошибка `validate()`.
      */
     abstract public static function getType(): string;
-
-    /**
-     * Методы записи, разрешённые клиенту, — битовая маска `INSERT`, `UPDATE`, `DELETE`
-     * (`return self::INSERT | self::UPDATE;`). Метод абстрактный: его объявляет каждый ресурс, ресурс «только
-     * чтение» — явно, `return 0;`.
-     * Проверка — `isMethodAllowed()`.
-     */
-    abstract public static function getMethods(): int;
 
 
     /**
@@ -534,30 +524,33 @@ abstract class AbstractResource implements MetadataInterface
     }
 
     /**
-     * Разрешён ли клиенту метод записи `$method` (`self::INSERT`, `self::UPDATE` или `self::DELETE`): бит в `getMethods()`.
+     * Разрешена ли клиенту операция записи `$method` (`self::INSERT`, `self::UPDATE` или `self::DELETE`): ресурс
+     * реализует её интерфейс — `Resource\InsertInterface`, `UpdateInterface` или `DeleteInterface`. Интерфейс — и
+     * разрешение, и способ: операцию выполняет метод ресурса, другой записи в библиотеке нет. Несколько битов сразу —
+     * разрешена хотя бы одна из операций.
      *
-     * Без бита `INSERT` ресурс создать нельзя — ни корнем документа, ни новым ребёнком по `lid`; без `UPDATE` — изменить
-     * (корень PATCH, даже если меняются только его связи, и ребёнок `{id}` + ресурс в `included`; изменение связи по
-     * внешнему ключу — изменение владельца, цель не трогается); без `DELETE` — удалить (корень `DELETE /…/{id}` и
-     * цель связи по владению, когда документ PATCH удаляет её ресурсы: замена to-one через `lid` или `null` — по
-     * форме документа; список to-many, в котором назван не каждый ребёнок владельца, — по данным базы). Отказ —
-     * `Parser\Write\WriteDocumentParser`, 403 до первого запроса в базу; планировщики и `InsertResourceWriter`
-     * бросают `LogicException`. Отказ по данным базы — неполный список to-many над детьми без `DELETE` — приходит при
-     * выполнении: `Executor\Exception\WriteForbiddenException`, тоже 403.
+     * Без `InsertInterface` ресурс создать нельзя — ни корнем документа, ни новым ребёнком по `lid`; без
+     * `UpdateInterface` — изменить (корень PATCH, даже если меняются только его связи, и ребёнок `{id}` + ресурс в
+     * `included`; изменение связи по внешнему ключу — изменение владельца, цель не трогается); без `DeleteInterface` —
+     * удалить (корень `DELETE /…/{id}` и цель связи по владению, когда документ PATCH удаляет её ресурсы: замена
+     * to-one через `lid` или `null` — по форме документа; список to-many, в котором назван не каждый ребёнок
+     * владельца, — по данным базы). Отказ — `Parser\Write\WriteDocumentParser`, 403 до первого запроса в базу;
+     * планировщик бросает `LogicException`. Отказ по данным базы — неполный список to-many над детьми без
+     * `DeleteInterface` — приходит при выполнении: `Executor\Exception\WriteForbiddenException`, тоже 403.
      *
      * Сослаться на существующую запись `{type, id}` и назвать ребёнка `{id}` без ресурса в `included`
-     * (`KeepOperation`) можно при любой маске. Читать можно любой ресурс. Потомков удаляемого ресурса удаляет база
-     * (`ON DELETE CASCADE`), их маска не проверяется.
+     * (`KeepOperation`) можно у любого ресурса. Читать можно любой ресурс. Потомков удаляемого ресурса удаляет его
+     * метод или база (`ON DELETE CASCADE`).
      *
-     * Маска говорит, что клиенту разрешено в принципе; права пользователя и ограничения точки входа — дело будущей
-     * схемы ограничений (она только сужает). У сущностей таких флагов нет: запрет писать отдельную колонку — `mode`
-     * READ атрибута. Как ресурс пишется — своим кодом или движком, — маска не определяет: это объявляют интерфейсы
-     * (`Resource\DeserializeInterface`, `Resource\InsertInterface`, `Resource\UpdateInterface`,
-     * `Resource\DeleteInterface`).
+     * Отдельно запретить клиенту операцию, для которой у ресурса есть метод, нечем: права пользователя и ограничения
+     * точки входа — дело приложения и схемы адреса. У сущностей таких флагов нет: запрет писать отдельную колонку —
+     * `mode` READ атрибута.
      */
     public static function isMethodAllowed(int $method): bool
     {
-        return (static::getMethods() & $method) !== 0;
+        return (($method & self::INSERT) !== 0 && is_a(static::class, InsertInterface::class, true))
+            || (($method & self::UPDATE) !== 0 && is_a(static::class, UpdateInterface::class, true))
+            || (($method & self::DELETE) !== 0 && is_a(static::class, DeleteInterface::class, true));
     }
 
     /**
@@ -572,10 +565,6 @@ abstract class AbstractResource implements MetadataInterface
 
         if (static::getType() === '') {
             $errors[] = 'getType() must return a non-empty string';
-        }
-
-        if (static::getMethods() < 0 || (static::getMethods() & ~self::KNOWN_METHODS) !== 0) {
-            $errors[] = 'getMethods() must return a mask of INSERT, UPDATE and DELETE';
         }
 
         $primary = [];
@@ -673,21 +662,6 @@ abstract class AbstractResource implements MetadataInterface
             if ($composite && ($mode & self::READ) !== 0 && !$class->implementsInterface(SerializeInterface::class)) {
                 $errors[] = "{$location}: composite attribute requires " . SerializeInterface::class;
             }
-            // Записать его может DeserializeInterface (обе операции) либо метод самой операции — как у парсера записи
-            if ($composite && ($mode & self::WRITE) !== 0
-                    && !$class->implementsInterface(DeserializeInterface::class)) {
-                $missing = [];
-                if (static::isMethodAllowed(self::INSERT) && !$class->implementsInterface(InsertInterface::class)) {
-                    $missing[] = InsertInterface::class . ' for INSERT';
-                }
-                if (static::isMethodAllowed(self::UPDATE) && !$class->implementsInterface(UpdateInterface::class)) {
-                    $missing[] = UpdateInterface::class . ' for UPDATE';
-                }
-                if ($missing !== []) {
-                    $errors[] = "{$location}: composite attribute can not be written, declare mode: self::READ or "
-                        . 'implement ' . DeserializeInterface::class . ' (or ' . implode(' and ', $missing) . ')';
-                }
-            }
         }
 
         if (\count($primary) !== 1) {
@@ -697,7 +671,6 @@ abstract class AbstractResource implements MetadataInterface
         // Методы ручной обработки вызываются только через свой интерфейс: без него метод молча не сработает
         $manual = [
             'serialize' => SerializeInterface::class,
-            'deserialize' => DeserializeInterface::class,
             'insert' => InsertInterface::class,
             'update' => UpdateInterface::class,
             'delete' => DeleteInterface::class,
@@ -707,18 +680,6 @@ abstract class AbstractResource implements MetadataInterface
                 $errors[] = "method {$method}() is never called: implement {$interface}";
             }
         }
-        // Своя запись без разрешённого метода: метод ресурса есть, а парсер до него не допустит
-        $required = [
-            InsertInterface::class => [self::INSERT, 'INSERT'],
-            UpdateInterface::class => [self::UPDATE, 'UPDATE'],
-            DeleteInterface::class => [self::DELETE, 'DELETE'],
-        ];
-        foreach ($required as $interface => [$method, $name]) {
-            if ($class->implementsInterface($interface) && !static::isMethodAllowed($method)) {
-                $errors[] = "{$interface} requires {$name} in getMethods()";
-            }
-        }
-
         self::validateRelationships($errors);
 
         if (self::hasModel()) {
@@ -732,7 +693,7 @@ abstract class AbstractResource implements MetadataInterface
 
     /**
      * Проверяет маску `required` атрибута или связи: непустая, только `INSERT` и `UPDATE`, и только те операции,
-     * которые ресурсу разрешены (`getMethods()`) — иначе правило никогда не сработает.
+     * интерфейс которых ресурс реализует, — иначе правило никогда не сработает.
      *
      * @return list<string>
      */
@@ -741,8 +702,10 @@ abstract class AbstractResource implements MetadataInterface
         if (!\is_int($required) || $required <= 0 || ($required & ~self::REQUIRED_METHODS) !== 0) {
             return ["{$location}: required must be a mask of INSERT and UPDATE"];
         }
-        if (($required & ~static::getMethods()) !== 0) {
-            return ["{$location}: required names a method that getMethods() does not allow"];
+        foreach ([self::INSERT => InsertInterface::class, self::UPDATE => UpdateInterface::class] as $method => $interface) {
+            if (($required & $method) !== 0 && !static::isMethodAllowed($method)) {
+                return ["{$location}: required names an operation the resource can not do, implement {$interface}"];
+            }
         }
 
         return [];
@@ -930,19 +893,6 @@ abstract class AbstractResource implements MetadataInterface
             foreach (static::getAttributeColumns($name) as $column) {
                 if (!$tree->hasColumn($column)) {
                     $errors[] = "model: column {$column} of attribute {$name} is missing";
-                }
-            }
-        }
-        // Сущность без первичного ключа (связка) годится только для чтения и для своей записи ресурса: движку ключ
-        // нужен, чтобы упорядочить вставку таблиц модели и вернуть ключ вставленной строки
-        $class = new \ReflectionClass(static::class);
-        $is_written_by_engine = (static::isMethodAllowed(self::INSERT) && !$class->implementsInterface(InsertInterface::class))
-            || (static::isMethodAllowed(self::UPDATE) && !$class->implementsInterface(UpdateInterface::class));
-        if ($is_written_by_engine) {
-            foreach (\array_slice($tree->getDataSources(), 1) as $source) {
-                if (!$source::isPrimaryKeyDeclared()) {
-                    $errors[] = "model: {$source} has no PRIMARY column and can not be written by the engine, implement "
-                        . InsertInterface::class . ' and ' . UpdateInterface::class . ' or make the resource read-only';
                 }
             }
         }

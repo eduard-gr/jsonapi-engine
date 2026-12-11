@@ -29,12 +29,6 @@ final class KeyedCertificateResource extends AbstractResource
         return 'keyed_certificate';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): Join
     {
         return CertificateModel::getModel();

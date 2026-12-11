@@ -3,47 +3,42 @@
 declare(strict_types=1);
 
 /**
- * Ресурс сам решает, как писать свою модель, — методы `insert()`, `update()`, `delete()` вместо записи движка. Три
- * запроса по вложенному маршруту через весь конвейер записи: `POST /certificates/1/domains`,
+ * Запись ресурса — его методы `insert()`, `update()`, `delete()`: библиотека `INSERT`, `UPDATE` и `DELETE` не
+ * генерирует. Три запроса по вложенному маршруту через весь конвейер записи: `POST /certificates/1/domains`,
  * `PATCH /certificates/1/domains/2`, `DELETE /certificates/1/domains/3`. Интерфейсы, узлы плана и исполнители — в
  * `src` (`Resource\InsertInterface`/`UpdateInterface`/`DeleteInterface`, `Plan\…\Manual…ResourceNode`,
  * `Executor\…\Manual…ResourceWriter`), в файле — UseCase, ресурсы и пример.
  *
- * Зачем: у записи обычно есть свой бизнес-процесс (UseCase). Ресурс объявляет интерфейс операции (признак, как
- * `SerializeInterface` у чтения) — и движок для него строку не строит и SQL не выполняет: он передаёт операцию в
- * метод ресурса, а тот вызывает UseCase приложения, который делает всё сам, включая запись в базу. Обратно движку
- * нужны только ключи строки; пустые ключи у изменения и удаления — «не найдено» (404).
+ * Зачем: запись в базу в приложении делают его сервисы и репозитории — там живёт бизнес-логика. Ресурс объявляет
+ * интерфейс операции — это и разрешение («домен можно создавать»), и способ: библиотека передаёт операцию в метод
+ * ресурса, а тот вызывает UseCase приложения, который делает всё сам, включая запись в базу. Обратно библиотеке
+ * нужны только ключи строки; пустые ключи у изменения и удаления — «не найдено» (404). Ресурс без интерфейсов записи
+ * только читается.
  *
- * Каждый запрос идёт по одному и тому же пути — `WriteDocumentParser` → `WritePlanner` → `WriterBuilder::getRoot()` —
- * для двух ресурсов с одинаковым описанием; разница только в интерфейсах, и её видит планировщик:
+ * Каждый запрос идёт по одному пути — парсер → `WritePlanner` → `WriterBuilder::getRoot()`:
  *
- *     1. DomainResource implements                    2. DirectDomainResource — без своей логики
- *        InsertInterface, UpdateInterface,
- *        DeleteInterface
- *     WriteOperationNode                              WriteOperationNode
- *       ├ add:    ManualInsertResourceNode              ├ add:    InsertResourceNode └ InsertEntityNode
- *       ├ update: ManualUpdateResourceNode              ├ update: UpdateResourceNode └ UpdateEntityNode
- *       └ remove: ManualDeleteResourceNode              └ remove: DeleteEntityNode
- *          (листья: метод ресурса)                         (строка из операции → SQL движка)
+ *     DomainResource implements InsertInterface, UpdateInterface, DeleteInterface
+ *     WriteOperationNode
+ *       ├ add:    ManualInsertResourceNode
+ *       ├ update: ManualUpdateResourceNode
+ *       └ remove: ManualDeleteResourceNode
+ *          (листья: метод ресурса)
  *
- * В плане запроса есть только ветвь его операции. Слева под узлом ресурса ничего нет: таблицы, колонки и SQL — дело
+ * В плане запроса есть только ветвь его операции. Под узлом ресурса ничего нет: таблицы, колонки и SQL — дело
  * UseCase. Метод получает операцию в терминах ресурса (атрибуты по именам API) и колонки связи с родителем. Сборщик
  * отображает узлы в одноимённых исполнителей (`…Writer`); объект ресурса с его зависимостями (UseCase) даёт
  * контейнер.
  *
- * Что берёт на себя ресурс, когда пишет сам (движок этого больше не делает и не проверяет):
+ * Что делает метод ресурса (библиотека этого не делает и не проверяет):
  *  - все таблицы модели и условие сущности (`getCondition()`);
  *  - привязку к родителю: при вставке значение из `$link` надо записать самому, при изменении и удалении — искать
  *    строку по id И колонкам `$link` (чужая строка — «не найдено»);
  *  - ключи в ответе: первичный ключ и колонки, по которым привязываются дети ресурса.
- * Чужой источник (`ForeignDataSource`) тоже пишет сам, но на уровне модели и получает строку в колонках; здесь —
- * уровень ресурса и операция JSON:API.
  *
- * Родитель — в маршруте: план получает `EntityRouteParentNode`, id — значение у сборщика (как в
- * example/insert-route.php); он один раз проверяет, что сертификат есть, и даёт корню колонку связи
- * `certificate_id`.
+ * Родитель — в маршруте: план получает `EntityRouteParentNode`; библиотека один раз проверяет, что сертификат есть
+ * (это её собственный запрос — чтение), и даёт корню колонку связи `certificate_id`.
  *
- * Запуск: php example/resource-methods.php   # вызовы UseCase и SQL — в stderr; транзакции откатываются
+ * Запуск: php example/resource-methods.php   # вызовы UseCase и их SQL — в stderr; транзакции откатываются
  */
 
 namespace Ggs\JsonApiEngine\Example\ResourceMethods;
@@ -81,7 +76,7 @@ require __DIR__ . '/db/connection.php';
 // ============================================================================================================
 
 /**
- * Сторонний код приложения — UseCase «добавить домен к сертификату». О движке, ресурсах и JSON:API ничего не знает:
+ * Сторонний код приложения — UseCase «добавить домен к сертификату». О библиотеке, ресурсах и JSON:API ничего не знает:
  * обычные аргументы, свой SQL. Делает всё сам: проверяет правило, пишет домен, запускает проверку домена (в примере —
  * строка в `domain_logs`). Работает в транзакции вызывающего: то же подключение.
  */
@@ -187,8 +182,7 @@ final readonly class RemoveDomainUseCase
 }
 
 /**
- * `certificate` примера: нужен только как родитель вложенного маршрута — по связи на каждый ресурс домена этого
- * файла: `domains` → `DomainResource`, `direct_domains` → `DirectDomainResource`.
+ * `certificate` примера: нужен только как родитель вложенного маршрута — связь `domains` → `DomainResource`.
  */
 #[ResourceAttribute('id', column: CertificatesEntity::ID)]
 final class CertificateResource extends AbstractResource
@@ -199,21 +193,11 @@ final class CertificateResource extends AbstractResource
         return 'certificate';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getRelationships(): array
     {
         return [
             'domains' => new OneToMany(
                 resource: DomainResource::class,
-                relation: [CertificatesEntity::ID, DomainsEntity::CERTIFICATE_ID],
-            ),
-            'direct_domains' => new OneToMany(
-                resource: DirectDomainResource::class,
                 relation: [CertificatesEntity::ID, DomainsEntity::CERTIFICATE_ID],
             ),
         ];
@@ -228,7 +212,7 @@ final class CertificateResource extends AbstractResource
 /**
  * `domain` примера: таблица `domains`. Пишет себя сам во всех трёх операциях (`InsertInterface`, `UpdateInterface`,
  * `DeleteInterface`): методы `insert()`, `update()`, `delete()` — переводчики между операцией JSON:API и UseCase
- * приложения (зависимости из конструктора). Запись в базу делают UseCase, не движок.
+ * приложения (зависимости из конструктора). Запись в базу делают UseCase, не библиотека.
  */
 #[ResourceAttribute('id', column: DomainsEntity::ID)]
 #[ResourceAttribute('domain_name', column: DomainsEntity::DOMAIN_NAME)]
@@ -239,12 +223,6 @@ final class DomainResource extends AbstractResource implements InsertInterface, 
     public static function getType(): string
     {
         return 'domain';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE | self::DELETE;
     }
 
     public function __construct(
@@ -298,7 +276,7 @@ final class DomainResource extends AbstractResource implements InsertInterface, 
             );
         }
 
-        // Пустые ключи — «не найдено»: движок ответит 404
+        // Пустые ключи — «не найдено»: библиотека ответит 404
         return $found ? [DomainsEntity::ID => $operation->identity->id] : [];
     }
 
@@ -311,33 +289,6 @@ final class DomainResource extends AbstractResource implements InsertInterface, 
         );
 
         return $found ? [DomainsEntity::ID => $operation->identity->id] : [];
-    }
-}
-
-/**
- * Тот же `domain` без своей логики: описание как у `DomainResource`, интерфейсов своей записи нет — вставку,
- * изменение и удаление выполняет движок (операция → строка → SQL по таблице `domains`). UseCase не вызываются.
- */
-#[ResourceAttribute('id', column: DomainsEntity::ID)]
-#[ResourceAttribute('domain_name', column: DomainsEntity::DOMAIN_NAME)]
-#[ResourceAttribute('is_primary', column: DomainsEntity::IS_PRIMARY)]
-final class DirectDomainResource extends AbstractResource
-{
-    #[\Override]
-    public static function getType(): string
-    {
-        return 'domain';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE | self::DELETE;
-    }
-
-    public static function getModel(): string
-    {
-        return DomainsEntity::class;
     }
 }
 
@@ -416,31 +367,6 @@ function printPlan(WriteRootNode $plan): void
     }
 }
 
-/**
- * Один запрос для обоих ресурсов домена: сам пишет себя / пишет движок.
- *
- * @param list<WriteOperation> $own    корни для `DomainResource`
- * @param list<WriteOperation> $direct корни для `DirectDomainResource`
- */
-function compare(PDO $pdo, WriterBuilder $builder, string $request, array $own, array $direct): void
-{
-    echo "\n######## {$request}\n";
-    run(
-        pdo: $pdo,
-        builder: $builder,
-        title: "1. {$request}: the resource writes itself, the use case does everything",
-        resource: DomainResource::class,
-        statements: $own,
-    );
-    run(
-        pdo: $pdo,
-        builder: $builder,
-        title: "2. {$request}: without custom logic, the engine writes the table",
-        resource: DirectDomainResource::class,
-        statements: $direct,
-    );
-}
-
 // ============================================================================================================
 // Пример: вложенный маршрут /certificates/1/domains…
 // ============================================================================================================
@@ -484,33 +410,32 @@ $builder = new WriterBuilder(
                     pdo: $pdo,
                 ),
             ),
-            new DirectDomainResource(),
         ],
     ),
 );
 
 echo json_encode(POST_DOCUMENT, JSON_UNESCAPED_SLASHES), "\n";
-compare(
+run(
     pdo: $pdo,
     builder: $builder,
-    request: 'POST /certificates/1/domains',
-    own: new InsertDocumentParser()->parse(document: POST_DOCUMENT, schema: DeclaredSchema::of(resource: DomainResource::class)),
-    direct: new InsertDocumentParser()->parse(document: POST_DOCUMENT, schema: DeclaredSchema::of(resource: DirectDomainResource::class)),
+    title: 'POST /certificates/1/domains',
+    resource: DomainResource::class,
+    statements: new InsertDocumentParser()->parse(document: POST_DOCUMENT, schema: DeclaredSchema::of(resource: DomainResource::class)),
 );
 
 echo "\n", json_encode(PATCH_DOCUMENT, JSON_UNESCAPED_SLASHES), "\n";
-compare(
+run(
     pdo: $pdo,
     builder: $builder,
-    request: 'PATCH /certificates/1/domains/2',
-    own: [new UpdateDocumentParser()->parse(document: PATCH_DOCUMENT, schema: DeclaredSchema::ofAddress(resource: DomainResource::class, id: '2'))],
-    direct: [new UpdateDocumentParser()->parse(document: PATCH_DOCUMENT, schema: DeclaredSchema::ofAddress(resource: DirectDomainResource::class, id: '2'))],
+    title: 'PATCH /certificates/1/domains/2',
+    resource: DomainResource::class,
+    statements: [new UpdateDocumentParser()->parse(document: PATCH_DOCUMENT, schema: DeclaredSchema::ofAddress(resource: DomainResource::class, id: '2'))],
 );
 
-compare(
+run(
     pdo: $pdo,
     builder: $builder,
-    request: 'DELETE /certificates/1/domains/3',
-    own: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: DomainResource::class, id: '3'))],
-    direct: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: DirectDomainResource::class, id: '3'))],
+    title: 'DELETE /certificates/1/domains/3',
+    resource: DomainResource::class,
+    statements: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: DomainResource::class, id: '3'))],
 );

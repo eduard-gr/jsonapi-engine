@@ -20,12 +20,6 @@ final class StaffAccountResource extends AbstractResource
         return 'staff-account';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return StaffAccountsEntity::class;

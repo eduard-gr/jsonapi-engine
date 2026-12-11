@@ -11,7 +11,7 @@
  *
  * ПРОТОТИП (один файл, `src` не тронут, базы нет): схема адреса — описание документа записи на стороне контроллера
  * (пункты 29, 30 и 22 документа с предложениями). `POST` и `PATCH`, только разбор: документ → дерево операций →
- * проверка правил → сценарий приложения. Плана и записи движком здесь нет.
+ * проверка правил → сценарий приложения. Плана и записи здесь нет.
  *
  * Задача (пункт 30): одним запросом `POST /accounts` заводится аккаунт с логином, его сотрудник и водитель. Сегодня
  * такой документ не разбирается ни от какого корня: что можно прислать, решает описание ресурсов, одно на все адреса.
@@ -52,7 +52,7 @@
  *  - путь, которого в схеме нет, на этом адресе не существует, хотя ресурс его и объявляет (запросы 1 и 3: связь
  *    `driver → employee`);
  *  - ФОРМУ связи задаёт документ: `{type, id}` — ссылка на существующий ресурс, `{type, lid}` — новый ресурс из
- *    `included`. Можно ли ресурс создавать, говорит его `getMethods()` (запрос 7: `legal-person` — 403). Поэтому
+ *    `included`. Можно ли ресурс создавать, говорит интерфейс `InsertInterface` (запрос 7: `legal-person` — 403). Поэтому
  *    ссылка по внешнему ключу `account.employee` принимает и нового сотрудника (запрос 1), и существующего
  *    (запрос 6) — пункт 29;
  *  - в изменяемом ресурсе (`PATCH`) форм больше, правила те же, что в парсере `src`: `{type, id}` и ресурс в
@@ -74,6 +74,11 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Example\SchemaTree;
 
+use Ggs\JsonApiEngine\Example\Database\InsertsMainTable;
+use Ggs\JsonApiEngine\Example\Database\UpdatesMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Closure;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
@@ -202,18 +207,16 @@ final class ApiKeyEntity extends DatabaseEntitySource
  */
 #[ResourceAttribute('id', column: ApiKeyEntity::ID)]
 #[ResourceAttribute('name', column: ApiKeyEntity::NAME, required: self::INSERT)]
-final class ApiKeyResource extends AbstractResource
+final class ApiKeyResource extends AbstractResource implements InsertInterface, UpdateInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+    use UpdatesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'api-key';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE;
     }
 
     public static function getModel(): string
@@ -232,12 +235,6 @@ final class LegalPersonResource extends AbstractResource
         return 'legal-person';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return LegalPersonEntity::class;
@@ -247,18 +244,16 @@ final class LegalPersonResource extends AbstractResource
 #[ResourceAttribute('id', column: EmployeeEntity::ID)]
 #[ResourceAttribute('first_name', column: EmployeeEntity::FIRST_NAME, required: self::INSERT)]
 #[ResourceAttribute('last_name', column: EmployeeEntity::LAST_NAME, required: self::INSERT)]
-final class EmployeeResource extends AbstractResource
+final class EmployeeResource extends AbstractResource implements InsertInterface, UpdateInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+    use UpdatesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'employee';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE;
     }
 
     #[\Override]
@@ -289,18 +284,15 @@ final class EmployeeResource extends AbstractResource
  */
 #[ResourceAttribute('id', column: DriverEntity::EMPLOYEE_ID)]
 #[ResourceAttribute('license_number', column: DriverEntity::LICENSE_NUMBER, required: self::INSERT)]
-final class DriverResource extends AbstractResource
+final class DriverResource extends AbstractResource implements InsertInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'driver';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     #[\Override]
@@ -323,18 +315,16 @@ final class DriverResource extends AbstractResource
 
 #[ResourceAttribute('id', column: AccountEntity::ID)]
 #[ResourceAttribute('time_zone', column: AccountEntity::TIME_ZONE, required: self::INSERT)]
-final class AccountResource extends AbstractResource
+final class AccountResource extends AbstractResource implements InsertInterface, UpdateInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+    use UpdatesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'account';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE;
     }
 
     #[\Override]
@@ -370,18 +360,16 @@ final class AccountResource extends AbstractResource
 #[ResourceAttribute('id', column: CredentialEntity::ACCOUNT_ID)]
 #[ResourceAttribute('login', column: CredentialEntity::LOGIN, required: self::INSERT)]
 #[ResourceAttribute('password', column: CredentialEntity::PASSWORD, mode: self::WRITE, required: self::INSERT)]
-final class CredentialResource extends AbstractResource
+final class CredentialResource extends AbstractResource implements InsertInterface, UpdateInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+    use UpdatesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'credential';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE;
     }
 
     public static function getModel(): string
@@ -398,12 +386,6 @@ final class TemporaryAccountResource extends AbstractResource
     public static function getType(): string
     {
         return 'temporary-account';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     public static function getModel(): string
@@ -1377,7 +1359,7 @@ try {
 
 // =====================================================================================================================
 // Запрос 7. Новый ресурс там, где его создавать нельзя: клиент сотрудника назван по lid. Путь в схеме есть, но
-// LegalPersonResource создание не разрешает (getMethods() = 0) — 403
+// LegalPersonResource создание не разрешает (нет InsertInterface) — 403
 // =====================================================================================================================
 
 $document = [

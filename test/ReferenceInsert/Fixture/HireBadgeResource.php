@@ -20,12 +20,6 @@ final class HireBadgeResource extends AbstractResource
         return 'hire-badge';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return HireBadgesEntity::class;

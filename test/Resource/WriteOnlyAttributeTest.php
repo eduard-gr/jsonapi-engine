@@ -74,7 +74,7 @@ final class WriteOnlyAttributeTest extends TestCase
 
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
         $document = json_decode((string) json_encode($builder->execute(plan: $plan)), true);
         self::assertSame(['name' => 'FM-17', 'username' => 'fm17'], $document['data'][0]['attributes']);
@@ -150,7 +150,7 @@ final class WriteOnlyAttributeTest extends TestCase
         $plan = new SelectPlanner()->plan(tree: $tree)['sql'];
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
 
         $this->expectException(LogicException::class);
@@ -196,15 +196,15 @@ final class WriteOnlyAttributeTest extends TestCase
         $builder = new WriterBuilder(
             pdo: $this->pdo,
             lock: false,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
         $builder->getRoot(plan: new WritePlanner()->plan(resource: DeviceResource::class, statements: $statements), statements: $statements)->execute();
     }
 
-    private static function getContainer(): ArrayContainer
+    private function getContainer(): ArrayContainer
     {
         return new ArrayContainer(
-            services: [new DeviceResource()],
+            services: [new DeviceResource(pdo: $this->pdo)],
         );
     }
 }

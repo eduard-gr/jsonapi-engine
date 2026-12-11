@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\EntityLock\Fixture;
 
+use Ggs\JsonApiEngine\Example\Database\InsertsMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
@@ -13,18 +16,15 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  */
 #[ResourceAttribute('id', column: CalibrationsEntity::ID)]
 #[ResourceAttribute('value', column: CalibrationsEntity::VALUE)]
-final class CalibrationResource extends AbstractResource
+final class CalibrationResource extends AbstractResource implements InsertInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'calibration';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     #[\Override]

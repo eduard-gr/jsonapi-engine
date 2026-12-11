@@ -254,7 +254,7 @@ final class ForeignDataPlanTest extends TestCase
         return new ArrayContainer(
             services: [
                 ...$sources,
-                ...ExampleResources::getAll(),
+                ...ExampleResources::getAll(pdo: getPDO()),
                 new ForeignCertificateResource(),
                 new ForeignNoteResource(),
                 new ForeignScoreResource(),

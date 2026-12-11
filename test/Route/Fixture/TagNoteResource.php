@@ -20,12 +20,6 @@ final class TagNoteResource extends AbstractResource
         return 'tag-note';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return TagNotesEntity::class;

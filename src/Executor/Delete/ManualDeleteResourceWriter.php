@@ -13,7 +13,8 @@ use LogicException;
 
 /**
  * Удаление методом ресурса (`Resource\DeleteInterface`): лист дерева записи, стоит в ветви `remove` места
- * (`WriteOperationWriter`) вместо `DeleteEntityWriter`. Исполняет `DeleteOperation`; другая операция — `LogicException`.
+ * (`WriteOperationWriter`). Исполняет `DeleteOperation`; другая операция — `LogicException`. Другого способа удалить
+ * ресурс в библиотеке нет.
  *
  * Поток: `DeleteOperation` + колонки связи `$link` → `$resource->delete(операция, $link)` → ключи наверх; пусто —
  * ресурса нет или он принадлежит другому родителю, наверху это 404 (`WriteOperationWriter`). В базу не пишет:
@@ -22,22 +23,17 @@ use LogicException;
  *
  * Потомков ресурса узел не трогает: их убирает метод или каскад базы.
  *
- * Ресурс — экземпляр (из контейнера зависимостей или созданный руками). Ресурс без `DELETE` в `getMethods()` —
- * `LogicException` в конструкторе.
+ * Ресурс — экземпляр (из контейнера зависимостей или созданный руками).
  *
  * Узел плана — `Plan\Delete\ManualDeleteResourceNode`: его ставит `Plan\Write\WritePlanner` для ресурса с
  * `DeleteInterface`, а `Executor\Write\WriterBuilder` строит по нему этого исполнителя. Если первичный ключ ресурса — колонка связи с
- * родителем, план ставит над узлом сторожа `WriteLinkedKeyWriter`, как над обычной ветвью.
+ * родителем, план ставит над узлом сторожа `WriteLinkedKeyWriter`.
  */
 final readonly class ManualDeleteResourceWriter implements PushExecutorInterface
 {
     public function __construct(
         private AbstractResource&DeleteInterface $resource,
-    ) {
-        if (!$resource::isMethodAllowed(AbstractResource::DELETE)) {
-            throw new LogicException($resource::class . ' does not allow DELETE');
-        }
-    }
+    ) {}
 
     #[\Override]
     public function push(WriteOperation $operation, array $link = []): array

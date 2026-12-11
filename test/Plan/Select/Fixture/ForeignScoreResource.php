@@ -20,12 +20,6 @@ final class ForeignScoreResource extends AbstractResource
         return 'score';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return ForeignScoresSource::class;

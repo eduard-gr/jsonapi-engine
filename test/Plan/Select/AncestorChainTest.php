@@ -143,7 +143,7 @@ final class AncestorChainTest extends TestCase
     public function testDocumentWithFilterHasOnlyChildrenOfData(): void
     {
         $document = json_decode(
-            json_encode((new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->get(query_request: self::getQuery()), \JSON_THROW_ON_ERROR),
+            json_encode((new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO()))))->get(query_request: self::getQuery()), \JSON_THROW_ON_ERROR),
             true,
             flags: \JSON_THROW_ON_ERROR,
         );
@@ -220,7 +220,7 @@ final class AncestorChainTest extends TestCase
     private static function getOwners(QueryRequest $query_request): array
     {
         $owners = [];
-        self::collect(node: (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->plan(query_request: $query_request), owners: $owners);
+        self::collect(node: (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO()))))->plan(query_request: $query_request), owners: $owners);
 
         return $owners;
     }

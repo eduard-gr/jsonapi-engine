@@ -41,7 +41,7 @@ if ($path !== '/certificates') {
     exit(1);
 }
 
-$controller = new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll()));
+$controller = new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO())));
 try {
     $query_request = new QueryRequest(
         include: $query['include'] ?? null,

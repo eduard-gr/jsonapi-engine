@@ -21,12 +21,6 @@ final class ForeignNoteResource extends AbstractResource
         return 'note';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return ForeignNotesSource::class;

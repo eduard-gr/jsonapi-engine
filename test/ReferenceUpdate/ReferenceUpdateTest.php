@@ -13,7 +13,6 @@ use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
 use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
-use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
@@ -105,7 +104,7 @@ final class ReferenceUpdateTest extends TestCase
         self::assertInstanceOf(WriteOperationNode::class, $join->target);
         self::assertSame(PortalEmployeeResource::class, $join->target->resource);
         // Привязки нет: изменение цели не стоит под сторожем ключа связи
-        self::assertInstanceOf(UpdateResourceNode::class, $join->target->update);
+        self::assertInstanceOf(ManualUpdateResourceNode::class, $join->target->update);
     }
 
     public function testDocumentWithoutTheRelationshipHasNoCheck(): void
@@ -126,7 +125,7 @@ final class ReferenceUpdateTest extends TestCase
         $keys = $this->execute(
             resource: PortalAccountResource::class,
             statement: self::getStatement(resource: PortalAccountResource::class, employee: 'portal-employee', employee_id: '1'),
-            services: [new PortalAccountResource(), new PortalEmployeeResource()],
+            services: [new PortalAccountResource(pdo: $this->pdo), new PortalEmployeeResource(pdo: $this->pdo)],
         );
 
         self::assertSame(101, $keys[0][PortalAccountsEntity::ID]);
@@ -149,7 +148,7 @@ final class ReferenceUpdateTest extends TestCase
             $this->execute(
                 resource: PortalAccountResource::class,
                 statement: self::getStatement(resource: PortalAccountResource::class, employee: 'portal-employee', employee_id: '2'),
-                services: [new PortalAccountResource(), new PortalEmployeeResource()],
+                services: [new PortalAccountResource(pdo: $this->pdo), new PortalEmployeeResource(pdo: $this->pdo)],
             );
             self::fail('an employee of another account must be rejected');
         } catch (WriteNotFoundException $exception) {
@@ -205,7 +204,7 @@ final class ReferenceUpdateTest extends TestCase
         $this->execute(
             resource: PortalAccountResource::class,
             statement: self::getStatement(resource: PortalAccountResource::class, employee: 'portal-employee', employee_id: '1', id: '999'),
-            services: [new PortalAccountResource(), new PortalEmployeeResource()],
+            services: [new PortalAccountResource(pdo: $this->pdo), new PortalEmployeeResource(pdo: $this->pdo)],
         );
     }
 
@@ -230,7 +229,7 @@ final class ReferenceUpdateTest extends TestCase
         $this->execute(
             resource: PortalAccountResource::class,
             statement: $statement,
-            services: [new PortalAccountResource(), new PortalEmployeeResource()],
+            services: [new PortalAccountResource(pdo: $this->pdo), new PortalEmployeeResource(pdo: $this->pdo)],
         );
         self::assertSame(3, $this->getRows()[0]['employee_id']);
     }

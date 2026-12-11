@@ -169,7 +169,7 @@ $pdo = getPDO();
 $builder = new ReaderBuilder(
     pdo: $pdo,
     container: new ArrayContainer(
-        services: ExampleResources::getAll(),
+        services: ExampleResources::getAll(pdo: $pdo),
     ),
 );
 // Сертификат без доменов: для него коллекция пуста, но цепочка существует

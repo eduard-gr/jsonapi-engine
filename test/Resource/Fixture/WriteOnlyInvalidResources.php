@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Resource\Fixture;
 
+use Ggs\JsonApiEngine\Example\Database\UpdatesMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
@@ -12,18 +15,15 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  * Ошибки описания атрибута «только запись» для WriteOnlyAttributeTest: всё, что относится к чтению, такому атрибуту
  * не объявляется. Несколько классов в одном файле — подключается через `require_once`.
  */
-abstract class WriteOnlyInvalidResource extends AbstractResource
+abstract class WriteOnlyInvalidResource extends AbstractResource implements UpdateInterface
 {
+    use WithConnection;
+    use UpdatesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'device';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::UPDATE;
     }
 
     public static function getModel(): string

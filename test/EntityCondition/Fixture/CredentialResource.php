@@ -20,12 +20,6 @@ final class CredentialResource extends AbstractResource
         return 'credential';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return ActiveCredentialsEntity::class;

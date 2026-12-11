@@ -23,12 +23,6 @@ final class ProviderResource extends AbstractResource
         return 'provider';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getRelationships(): array
     {
         return [];

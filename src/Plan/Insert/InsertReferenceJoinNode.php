@@ -6,7 +6,7 @@ namespace Ggs\JsonApiEngine\Plan\Insert;
 
 use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
 use Ggs\JsonApiEngine\Plan\Write\AbstractEntityReplaceJoinNode;
-use Ggs\JsonApiEngine\Plan\Write\EntityReplaceNode;
+use Ggs\JsonApiEngine\Plan\Write\EntityManualReplaceNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
 
@@ -41,7 +41,7 @@ final readonly class InsertReferenceJoinNode
     public function __construct(
         public string $name,
         public array $relation,
-        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $owner,
-        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $target,
+        public WriteJoinNode|EntityManualReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $owner,
+        public WriteJoinNode|EntityManualReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $target,
     ) {}
 }

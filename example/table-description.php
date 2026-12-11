@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * НАБРОСОК: как выглядит описание одной таблицы, если базу описывают три слоя — классы атрибутов, сущность и
  * ресурс. Таблица гипотетическая: водитель, 10 колонок. Класс значения называет атрибут ресурса (`class` в
- * `#[ResourceAttribute]`); при записи по нему строит объекты сам движок (`Resource\AttributeObjectBuilder`), а две
+ * `#[ResourceAttribute]`); при записи по нему строит объекты сама библиотека (`Resource\AttributeObjectBuilder`), а две
  * функции в конце файла — более ранний набросок того же, оставлен для сравнения.
  *
  *     create table driver (
@@ -56,6 +56,13 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Example\TableDescription;
 
+use Ggs\JsonApiEngine\Example\Database\DeletesMainTable;
+use Ggs\JsonApiEngine\Example\Database\InsertsMainTable;
+use Ggs\JsonApiEngine\Example\Database\UpdatesMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\DeleteInterface;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use DateTimeImmutable;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\DataSource\Column;
@@ -304,18 +311,17 @@ final class DriverEntity extends DatabaseEntitySource
 #[ResourceAttribute('license_category', column: DriverEntity::LICENSE_CATEGORY, required: self::INSERT, filter: [Operator::Eq, Operator::Ne], class: LicenseCategoryAttribute::class)]
 #[ResourceAttribute('valid_until', column: DriverEntity::LICENSE_VALID_UNTIL, filter: [Operator::Gte, Operator::Lt], class: LicenseValidUntilAttribute::class)]
 #[ResourceAttribute('home', column: [DriverEntity::HOME_LAT, DriverEntity::HOME_LON], type: self::FLOAT, nullable: true, class: HomeLocationAttribute::class)]
-final class DriverResource extends AbstractResource
+final class DriverResource extends AbstractResource implements InsertInterface, UpdateInterface, DeleteInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+    use UpdatesMainTable;
+    use DeletesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'driver';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE | self::DELETE;
     }
 
     public static function getModel(): string
@@ -355,7 +361,7 @@ function checkDescription(string $resource, string $entity): array
 }
 
 /**
- * Проверка присланных атрибутов, место — запись движка перед SQL: атрибут → его класс и колонки → объект. `null` класс не видит: можно ли его прислать, уже решил парсер по `nullable`.
+ * Проверка присланных атрибутов, место — перед записью: атрибут → его класс и колонки → объект. `null` класс не видит: можно ли его прислать, уже решил парсер по `nullable`.
  *
  * @param class-string<AbstractResource>       $resource
  * @param class-string<DatabaseEntitySource>   $entity     сущность колонок (у ресурса из одной таблицы — модель)

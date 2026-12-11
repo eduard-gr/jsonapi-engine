@@ -22,12 +22,6 @@ abstract class JsonInvalidResource extends AbstractResource
         return 'component';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return ComponentsEntity::class;

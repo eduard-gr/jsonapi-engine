@@ -173,7 +173,7 @@ final class SchemaTableTest extends TestCase
         $plan = new SelectPlanner()->plan(tree: new QueryParser()->parse(resource: GadgetResource::class, query_request: $query_request))['sql'];
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
 
         return json_decode((string) json_encode($builder->execute(plan: $plan)), true);
@@ -193,16 +193,16 @@ final class SchemaTableTest extends TestCase
         return new WriterBuilder(
             pdo: $this->pdo,
             lock: false,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
     }
 
-    private static function getContainer(): ArrayContainer
+    private function getContainer(): ArrayContainer
     {
         return new ArrayContainer(
             services: [
-                new GadgetResource(),
-                new GadgetPartResource(),
+                new GadgetResource(pdo: $this->pdo),
+                new GadgetPartResource(pdo: $this->pdo),
             ],
         );
     }

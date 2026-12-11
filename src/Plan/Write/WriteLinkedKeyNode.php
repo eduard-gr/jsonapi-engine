@@ -4,11 +4,8 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Plan\Write;
 
-use Ggs\JsonApiEngine\Plan\Delete\DeleteEntityNode;
-use Ggs\JsonApiEngine\Plan\Delete\DeleteForeignDataNode;
 use Ggs\JsonApiEngine\Plan\Delete\ManualDeleteResourceNode;
 use Ggs\JsonApiEngine\Plan\Update\ManualUpdateResourceNode;
-use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
 
 /**
  * Узел плана записи: сторож ветви места, у ресурса которого первичный ключ — сама колонка связи с родителем
@@ -16,8 +13,8 @@ use Ggs\JsonApiEngine\Plan\Update\UpdateResourceNode;
  * `Executor\Write\WriteLinkedKeyWriter`: id ресурса из документа обязан совпасть с ключом родителя, иначе ресурса
  * под этим родителем нет — без запроса в базу.
  *
- * Ставит `WritePlanner` над ветвями `update`, `keep` и `remove` места — тех операций, у которых есть id (и над
- * узлами своей записи ресурса `ManualUpdateResourceNode`, `ManualDeleteResourceNode` тоже); над `add`
+ * Ставит `WritePlanner` над ветвями `update`, `keep` и `remove` места — тех операций, у которых есть id (над
+ * листьями `ManualUpdateResourceNode`, `KeepEntityNode`, `ManualDeleteResourceNode`); над `add`
  * не ставит: у нового ресурса id ещё нет. Что первичный ключ и есть колонка связи, видно по описанию ресурса и связи,
  * поэтому это решает план, а не проверка в исполнителях на каждой операции.
  *
@@ -30,6 +27,6 @@ final readonly class WriteLinkedKeyNode
      */
     public function __construct(
         public string $key,
-        public UpdateResourceNode|ManualUpdateResourceNode|KeepEntityNode|KeepForeignDataNode|DeleteEntityNode|DeleteForeignDataNode|ManualDeleteResourceNode $input,
+        public ManualUpdateResourceNode|KeepEntityNode|ManualDeleteResourceNode $input,
     ) {}
 }

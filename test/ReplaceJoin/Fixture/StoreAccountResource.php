@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\ReplaceJoin\Fixture;
 
+use Ggs\JsonApiEngine\Example\Database\UpdatesMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\OneToMany;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
@@ -13,18 +16,15 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  */
 #[ResourceAttribute('id', column: StoreAccountsEntity::ID)]
 #[ResourceAttribute('name', column: StoreAccountsEntity::NAME)]
-final class StoreAccountResource extends AbstractResource
+final class StoreAccountResource extends AbstractResource implements UpdateInterface
 {
+    use WithConnection;
+    use UpdatesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'store-account';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::UPDATE;
     }
 
     #[\Override]

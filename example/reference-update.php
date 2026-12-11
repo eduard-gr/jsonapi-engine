@@ -189,12 +189,6 @@ final class EmployeeResource extends AbstractResource implements UpdateInterface
         return 'employee';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::UPDATE;
-    }
-
     public static function getModel(): string
     {
         return EmployeeEntity::class;
@@ -233,12 +227,6 @@ final class AccountResource extends AbstractResource implements UpdateInterface
     public static function getType(): string
     {
         return 'account';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::UPDATE;
     }
 
     #[\Override]

@@ -9,13 +9,11 @@ use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
-use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Test\LinkEntity\Fixture\AssetDriverRelationEntity;
 use Ggs\JsonApiEngine\Test\LinkEntity\Fixture\AssetResource;
 use Ggs\JsonApiEngine\Test\LinkEntity\Fixture\AssetsEntity;
 use Ggs\JsonApiEngine\Test\LinkEntity\Fixture\DriverResource;
 use Ggs\JsonApiEngine\Test\LinkEntity\Fixture\DriversEntity;
-use Ggs\JsonApiEngine\Test\LinkEntity\Fixture\EngineWrittenAssetResource;
 use Ggs\JsonApiEngine\Test\LinkEntity\Fixture\LinkRootResource;
 use Ggs\JsonApiEngine\Test\LinkEntity\Fixture\SelfWrittenAssetResource;
 use Ggs\JsonApiEngine\Test\LinkEntity\Fixture\TwoPrimaryEntity;
@@ -27,7 +25,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * Сущность-связка — таблица связей без первичного ключа (`asset_drivers`): её описание верно само по себе, она
  * участвует присоединённым звеном модели ресурса. Ключ требует тот, кто сущность использует: основной источник
- * модели и запись движком. База — SQLite в памяти.
+ * модели. База — SQLite в памяти.
  */
 final class LinkEntityTest extends TestCase
 {
@@ -83,11 +81,6 @@ final class LinkEntityTest extends TestCase
         yield 'link entity as the main source' => [
             LinkRootResource::class,
             'main source ' . AssetDriverRelationEntity::class . ' has no PRIMARY column',
-        ];
-        yield 'link entity written by the engine' => [
-            EngineWrittenAssetResource::class,
-            AssetDriverRelationEntity::class . ' has no PRIMARY column and can not be written by the engine, implement '
-            . InsertInterface::class,
         ];
     }
 

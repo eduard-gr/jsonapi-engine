@@ -29,17 +29,14 @@ use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Plan\Write\WriteRootNode;
 use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingDomainResource;
-use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDeletingWithoutDeleteResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfDomainedCertificateResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfNotedCertificateResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfRoutedCertificateResource;
-use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfUpdatingWithoutPatchResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfWritingDomainResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfWritingNoteResource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\WritableNotesSource;
 use LogicException;
 use PDO;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../../example/db/connection.php';
@@ -50,8 +47,7 @@ require_once __DIR__ . '/../../../example/db/connection.php';
  * `WriterBuilder` отображает их в исполнителей с объектом ресурса из контейнера; пустые ключи метода — 404; дети
  * под обычным родителем получают колонку связи; полная замена связи на ресурс с `DeleteInterface` — узел
  * `EntityManualReplaceNode`: неназванных детей удаляет метод ресурса, по одному (над чужим источником — отказ);
- * вложенный маршрут — колонка связи с id родителя доходит до методов, а без родителя метод не вызывается;
- * интерфейс без своего бита в `getMethods()` — ошибка `AbstractResource::validate()`.
+ * вложенный маршрут — колонка связи с id родителя доходит до методов, а без родителя метод не вызывается.
  * Вставка методом ресурса — `ManualInsertTest`.
  */
 final class ManualWriteTest extends TestCase
@@ -320,36 +316,6 @@ final class ManualWriteTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    /**
-     * Интерфейс своей записи без разрешённого метода: метод ресурса есть, а парсер до него не допустит.
-     *
-     * @param class-string<AbstractResource> $resource
-     */
-    #[DataProvider('getResourcesWithoutMethodBit')]
-    public function testInterfaceRequiresItsMethodBit(string $resource, string $message): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage($message);
-        $resource::validate();
-    }
-
-    /**
-     * @return array<string, array{class-string<AbstractResource>, string}>
-     */
-    public static function getResourcesWithoutMethodBit(): array
-    {
-        return [
-            'UpdateInterface without PATCH' => [
-                SelfUpdatingWithoutPatchResource::class,
-                'UpdateInterface requires UPDATE in getMethods()',
-            ],
-            'DeleteInterface without DELETE' => [
-                SelfDeletingWithoutDeleteResource::class,
-                'DeleteInterface requires DELETE in getMethods()',
-            ],
-        ];
-    }
-
     private static function getUpdate(string $id): WriteOperation
     {
         return new UpdateDocumentParser()->parse(
@@ -453,7 +419,9 @@ final class ManualWriteTest extends TestCase
             container: new ArrayContainer(
                 services: [
                     $domain,
-                    new SelfDomainedCertificateResource(),
+                    new SelfDomainedCertificateResource(
+                        pdo: $pdo,
+                    ),
                 ],
             ),
         )->getRoot(plan: $plan, statements: $statements);

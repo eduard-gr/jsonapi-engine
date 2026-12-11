@@ -40,12 +40,6 @@ final class SelfWritingNoteResource extends AbstractResource implements InsertIn
         return 'note';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE | self::DELETE;
-    }
-
     public static function getModel(): string
     {
         return WritableNotesSource::class;

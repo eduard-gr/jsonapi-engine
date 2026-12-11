@@ -20,12 +20,6 @@ final class LicenseResource extends AbstractResource
         return 'license';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return LicensesEntity::class;

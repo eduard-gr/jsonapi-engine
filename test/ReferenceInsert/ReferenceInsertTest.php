@@ -386,13 +386,13 @@ final class ReferenceInsertTest extends TestCase
             lock: false,
             container: new ArrayContainer(
                 services: [
-                    new HireAccountResource(),
+                    new HireAccountResource(pdo: $this->pdo),
                     new SelfInsertingAccountResource(
                         pdo: $this->pdo,
                     ),
-                    new HireEmployeeResource(),
-                    new HireDriverResource(),
-                    new HireDepartmentResource(),
+                    new HireEmployeeResource(pdo: $this->pdo),
+                    new HireDriverResource(pdo: $this->pdo),
+                    new HireDepartmentResource(pdo: $this->pdo),
                     new HireBadgeResource(),
                 ],
             ),

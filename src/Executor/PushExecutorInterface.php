@@ -14,15 +14,18 @@ use Ggs\JsonApiEngine\Parser\Write\WriteOperation;
  * `Update\` и `Delete\` (ресурс). Суффикс `…Writer` — как `…Reader` у pull-узлов, `…Node` остаётся за узлами
  * плана. Узел-маршрутизатор (`WriteJoinWriter`) сам в базу не пишет, но он тоже push и тоже `…Writer`.
  *
- * Поток: операция + колонки связи от родителя (`$link`: колонка → значение) → строки в базе → ключи ресурса (колонка
- * модели → значение) наверх; пусто — строки нет (у изменения, проверки и удаления наверху это 404).
+ * Поток: операция + колонки связи от родителя (`$link`: колонка → значение) → запись методом ресурса (или чтение
+ * библиотеки) → ключи ресурса (колонка модели → значение) наверх; пусто — строки нет (у изменения, проверки и
+ * удаления наверху это 404).
  *
- * Дерево записи — два уровня (как EntitySharedJoin и HashNestJoin в SELECT): над исполнителями ресурса
- * (`InsertResourceWriter`, `UpdateResourceWriter`, `DeleteEntityWriter`) по дереву идут операции (PushExecutorInterface:
- * `WriteJoinWriter` раздаёт детей по связи, `WriteOperationWriter` выбирает ветвь по классу операции), под ними —
- * строки «колонка модели → значение» (`EntityWriterInterface`: соединение делит строку по таблицам модели, лист пишет одну
- * таблицу). Корень — `WriteRootWriter`: проверяет родителя вложенного маршрута и отправляет в дерево каждый корень.
- * По плану (`Plan\Write\WritePlanner`) дерево строит `Executor\Write\WriterBuilder`.
+ * Дерево записи — один уровень, уровень ресурсов: по дереву идут операции (`WriteJoinWriter` раздаёт детей по связи,
+ * `WriteOperationWriter` выбирает ветвь по классу операции), листья — исполнители ресурса
+ * (`ManualInsertResourceWriter`, `ManualUpdateResourceWriter`, `ManualDeleteResourceWriter`): они вызывают метод
+ * ресурса (`insert()`, `update()`, `delete()`), который и пишет в базу. Уровня таблиц под ними нет: `INSERT`,
+ * `UPDATE` и `DELETE` библиотека не строит, её собственные запросы при записи — только чтение (`KeepEntityWriter`,
+ * `EntityRouteParentWriter`, дети владельца в `AbstractEntityReplaceJoinWriter`…). Корень — `WriteRootWriter`:
+ * проверяет родителя вложенного маршрута и отправляет в дерево каждый корень. По плану (`Plan\Write\WritePlanner`)
+ * дерево строит `Executor\Write\WriterBuilder`.
  *
  * Общего контекста нет: ключи возвращаются из `push()` и уходят детям колонкой связи (`$link`). Узлы без состояния
  * между вызовами (кроме PDO), но дерево строится на одно выполнение, как и дерево читателей.
@@ -31,8 +34,8 @@ interface PushExecutorInterface
 {
     /**
      * @param array<string, mixed> $link колонки связи от родительского узла (`certificate_id => 21`)
-     * @return array<string, mixed> ключи строки ресурса: записанные колонки + первичные ключи его таблиц; пусто —
-     *                              строки нет
+     * @return array<string, mixed> ключи строки ресурса (колонка модели → значение): первичный ключ и колонки, по
+     *                              которым привязываются дети, — то, что вернул метод ресурса; пусто — строки нет
      */
     public function push(WriteOperation $operation, array $link = []): array;
 

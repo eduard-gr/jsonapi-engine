@@ -12,23 +12,22 @@ use sad_spirit\pg_builder\SqlBuilderWalker;
 use sad_spirit\pg_builder\Statement;
 
 /**
- * Выполнение запроса pg_builder для исполнителей записи: общий шаг `UpdateEntityWriter`, `DeleteEntityWriter`,
- * `EntityReplaceWriter` и `EntityRouteParentWriter`.
+ * Выполнение запроса pg_builder для исполнителей записи: общий шаг `EntityRouteParentWriter`, `KeepEntityWriter`,
+ * `EntityManualReplaceWriter` и `AbstractEntityReplaceJoinWriter`. Запросы библиотеки при записи — только чтение
+ * (`SELECT`): `INSERT`, `UPDATE` и `DELETE` выполняют методы ресурсов своим кодом, мимо этого класса.
  *
  * Поток: запрос pg_builder + именованные параметры → текст SQL → `prepare()`, `bindValue()` с типом по PHP (как в
  * `EntityScanReader`: `execute($array)` отправил бы `false` как `''`) → строки результата. В журнал запрос не
- * пишется. Результат — строки запроса: исполнители записи возвращают в них только ключи.
+ * пишется. Результат — строки запроса: исполнители записи читают в них только ключи.
  *
  * Значения параметров — скаляры и `null`. Сам исполнитель тип не проверяет: массив `bindValue()` привёл бы к строке
- * `Array` с предупреждением PHP «Array to string conversion». Из документа клиента массив сюда не доходит —
- * нескалярное значение атрибута отклоняет `Parser\Write\WriteDocumentParser`; дойти он может из `deserialize()`
- * ресурса или из дерева, собранного руками. Строка в числовой колонке — ошибка PostgreSQL (SQLite примера запишет
- * её как есть).
+ * `Array` с предупреждением PHP «Array to string conversion». Значения атрибутов из документа клиента сюда не
+ * доходят вовсе: параметры запросов библиотеки — только идентификаторы (id из операций и адреса, ключи владельца).
  *
- * Нарушение ограничения базы — `WriteConstraintException`: внешний ключ — 409 у `DELETE` (на удаляемую строку ещё
- * ссылаются) и 404 у остальных запросов (цели ссылки нет), уникальность — 409, `NOT NULL` — 400. Остальные ошибки
- * базы (`CHECK`, тип значения) — исключения PDO как есть. TODO: `prepare()` на каждый вызов,
- * кеша подготовленных запросов нет.
+ * Нарушение ограничения базы — `WriteConstraintException` (`WriteConstraintException::of()`); остальные ошибки базы —
+ * исключения PDO как есть. Чтение ограничений не нарушает, так что перевод остался на случай запроса записи,
+ * собранного руками. Запись методов ресурсов сюда не приходит: их `PDOException` переводит `WriteOperationWriter`.
+ * TODO: `prepare()` на каждый вызов, кеша подготовленных запросов нет.
  */
 final class StatementRunner
 {

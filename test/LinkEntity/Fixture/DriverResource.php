@@ -20,12 +20,6 @@ final class DriverResource extends AbstractResource
         return 'driver';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return DriversEntity::class;

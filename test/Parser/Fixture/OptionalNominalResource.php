@@ -24,12 +24,6 @@ final class OptionalNominalResource extends AbstractResource
         return 'certificate';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return CertificatesEntity::class;

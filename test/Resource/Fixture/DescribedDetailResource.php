@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Resource\Fixture;
 
+use Ggs\JsonApiEngine\Example\Database\UpdatesMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Example\Entity\CertificateDetailsEntity;
 use Ggs\JsonApiEngine\Operator;
@@ -20,18 +23,15 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 #[ResourceAttribute('recipient', column: CertificateDetailsEntity::RECIPIENT_NAME, required: self::UPDATE)]
 #[ResourceAttribute('template', column: CertificateDetailsEntity::DESIGN_TEMPLATE_ID, type: self::STRING, mode: self::READ)]
 #[ResourceAttribute('greeting', column: CertificateDetailsEntity::GREETING_TEXT, nullable: false)]
-class DescribedDetailResource extends AbstractResource
+class DescribedDetailResource extends AbstractResource implements UpdateInterface
 {
+    use WithConnection;
+    use UpdatesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'detail';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::UPDATE;
     }
 
     public static function getModel(): string

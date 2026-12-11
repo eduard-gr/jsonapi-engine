@@ -118,7 +118,7 @@ if (in_array('--sql', $argv, true)) {
 }
 
 // Стадия 4: дерево читателей на одно выполнение
-$builder = new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll()));
+$builder = new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO())));
 
 if (in_array('--explain', $argv, true)) {
     $flow = $builder->build(plan: $plan, registry: new ResourceRegistry());

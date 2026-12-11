@@ -13,8 +13,8 @@ use Ggs\JsonApiEngine\Exception\JsonApiExceptionInterface;
  * несоответствия — `LogicException`. Превращается в ошибку JSON:API с указателем на место в документе.
  *
  * Статусы: 400 — форма документа (документ не объект — указатель `""` на корень; неизвестный атрибут или связь, `null` у атрибута без `nullable`, лишний или дважды
- * использованный ресурс `included`…); 403 — метод записи ресурсу не разрешён (`AbstractResource::getMethods()`:
- * `INSERT`, `UPDATE`, `DELETE`) или прислан клиентский `id`; 409 — `type` или `id` корня не совпали с маршрутом.
+ * использованный ресурс `included`…); 403 — операция записи ресурсу не разрешена (ресурс не реализует её
+ * интерфейс: `Resource\InsertInterface`, `UpdateInterface`, `DeleteInterface`) или прислан клиентский `id`; 409 — `type` или `id` корня не совпали с маршрутом.
  *
  * Ошибки выполнения (ресурса нет, ребёнок чужой) — `Executor\Exception\WriteNotFoundException`, нарушение ограничения
  * базы (внешний ключ, уникальность, `NOT NULL`) — `Executor\Exception\WriteConstraintException`: у операций указателя нет.

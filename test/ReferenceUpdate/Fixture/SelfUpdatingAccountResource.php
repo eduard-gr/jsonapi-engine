@@ -33,12 +33,6 @@ final class SelfUpdatingAccountResource extends AbstractResource implements Upda
     }
 
     #[\Override]
-    public static function getMethods(): int
-    {
-        return self::UPDATE;
-    }
-
-    #[\Override]
     public static function getRelationships(): array
     {
         return [

@@ -172,7 +172,7 @@ final class RequiredTest extends TestCase
                 'attribute id: PRIMARY attribute can not be required',
                 'attribute code: a required attribute must have WRITE',
                 'attribute status: required must be a mask of INSERT and UPDATE',
-                'attribute currency: required names a method that getMethods() does not allow',
+                'attribute currency: required names an operation the resource can not do',
                 'relationship provider: required must be a mask of INSERT and UPDATE',
             ] as $error) {
                 self::assertStringContainsString($error, $exception->getMessage());

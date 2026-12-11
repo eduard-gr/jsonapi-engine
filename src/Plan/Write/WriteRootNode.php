@@ -23,7 +23,7 @@ use Ggs\JsonApiEngine\Plan\Update\EntityThrowIfNotRelatedNode;
 final readonly class WriteRootNode
 {
     public function __construct(
-        public WriteJoinNode|EntityReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $input,
+        public WriteJoinNode|EntityManualReplaceNode|WriteOperationNode|EntityThrowIfNotRelatedNode|AbstractEntityReplaceJoinNode|InsertReferenceJoinNode $input,
         public ?EntityRouteParentNode $route,
     ) {}
 }

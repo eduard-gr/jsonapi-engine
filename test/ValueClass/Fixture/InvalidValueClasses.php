@@ -62,12 +62,6 @@ final class MismatchedResource extends AbstractResource implements SerializeInte
         return 'mismatched';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return MismatchedEntity::class;

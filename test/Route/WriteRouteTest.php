@@ -144,7 +144,7 @@ final class WriteRouteTest extends TestCase
                 pdo: $pdo,
                 lock: false,
                 container: new ArrayContainer(
-                    services: ExampleResources::getAll(),
+                    services: ExampleResources::getAll(pdo: $pdo),
                 ),
             );
 
@@ -229,7 +229,7 @@ final class WriteRouteTest extends TestCase
             pdo: $this->pdo,
             lock: false,
             container: new ArrayContainer(
-                services: [new SensorResource(), new CalibrationResource(), new PointResource()],
+                services: [new SensorResource(), new CalibrationResource(pdo: $this->pdo), new PointResource(pdo: $this->pdo)],
             ),
         )->getRoot(plan: self::getPointsPlan(sensor_id: $sensor_id, calibration_id: $calibration_id), statements: self::getPoint());
     }

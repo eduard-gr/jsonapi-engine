@@ -11,12 +11,11 @@ use LogicException;
 
 /**
  * Присланные атрибуты одного ресурса документа: имя в API → значение. Лежит в операции (`InsertOperation::$attributes`,
- * `UpdateOperation::$attributes`) и приходит в код ресурса: в `deserialize()` (`Resource\DeserializeInterface`)
- * аргументом, в `insert()`/`update()` (`Resource\InsertInterface`, `Resource\UpdateInterface`) — в операции. Пара —
- * `ReferenceValues` (связи по внешнему ключу).
+ * `UpdateOperation::$attributes`) и приходит в код ресурса в операции — в `insert()`/`update()`
+ * (`Resource\InsertInterface`, `Resource\UpdateInterface`). Пара — `ReferenceValues` (связи по внешнему ключу).
  *
  * Зачем класс, а не массив: значение атрибута парсер не проверяет (только имя, право записи и `null` без
- * `nullable`), его тип — дело ресурса. Методы `getString()`, `getInt()`… проверяют тип и сами бросают
+ * `nullable`; список или объект на месте скаляра он тоже пропускает), его тип — дело ресурса. Методы `getString()`, `getInt()`… проверяют тип и сами бросают
  * `Resource\Exception\InvalidAttributeException` с именем атрибута — клиент получает 400. «Не прислан» и «прислан `null`» не
  * путаются: первое — `has()`, второе — значение метода `getNullable…()`.
  *
@@ -30,14 +29,15 @@ use LogicException;
  *
  * Дата и время в JSON — строки, их разбирают `getDate()` (`2026-12-03`) и `getDateTime()` (RFC 3339:
  * `2026-12-03T16:56:16+02:00`) — те же форматы, в которых движок отдаёт `date` и `datetime` при чтении. Формат
- * строгий: другая запись, несуществующая дата или время без смещения — `InvalidAttributeException`. Теми же методами
- * `Executor\Write\ResourceDeserializer` проверяет атрибуты типов `date` и `datetime`, которые пишет сам движок.
+ * строгий: другая запись, несуществующая дата или время без смещения — `InvalidAttributeException`. Сам движок
+ * формат не проверяет: дата, которую метод ресурса взял из `getValue()` или `toArray()`, уйдёт в базу как прислана.
  *
  * Атрибут, у которого объявлен класс значения (`class` в `#[ResourceAttribute]`), ресурс получает готовым
  * объектом — `getObject()`, `getObjects()`: объект построен и проверен ещё при разборе документа
  * (`Resource\AttributeObjectBuilder`), плохое значение до ресурса не доходит.
  *
- * Движок значения не читает по одному: `Executor\Write\ResourceDeserializer` перебирает `toArray()`.
+ * Движок значения не читает: в базу их пишет метод ресурса. `toArray()` — все присланные значения разом, без
+ * проверки типов.
  */
 final readonly class AttributeValues
 {

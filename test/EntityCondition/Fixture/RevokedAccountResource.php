@@ -20,12 +20,6 @@ final class RevokedAccountResource extends AbstractResource
         return 'revoked-account';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return RevokedAccountsEntity::class;

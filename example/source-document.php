@@ -4,19 +4,18 @@ declare(strict_types=1);
 
 /**
  * Пример и прототип: чужой источник (`Model\ForeignDataSource`) на месте сущности. `AbstractResource::getModel()` возвращает
- * имя такого класса так же, как имя сущности. Данные источника могут лежать где угодно (здесь — в памяти), чтение и
- * запись выполняет сам класс.
+ * имя такого класса так же, как имя сущности. Данные источника могут лежать где угодно (здесь — в памяти), читает их сам
+ * класс; записывает ресурс над источником — своим методом, как любой ресурс, и сам решает, вызвать ли источник.
  *
  * Весь механизм — в `src`, в этом файле только источники, ресурсы и сценарии. Чтение: интерфейс
  * `Model\SelectForeignDataInterface`, узлы плана `ForeignDataScanNode` и `HashOneJoinNode` (их ставит
- * `SelectPlanner`), читатели `ForeignDataScanReader` и `HashOneJoinReader` (их ставит `ReaderBuilder`). Запись:
- * интерфейсы `Model\InsertForeignDataInterface`, `UpdateForeignDataInterface`, `DeleteForeignDataInterface`, узлы
- * плана `InsertForeignDataNode`, `UpdateForeignDataNode`, `KeepForeignDataNode`, `DeleteForeignDataNode` (их ставит
- * `WritePlanner`), исполнители `…ForeignDataWriter` (их ставит `WriterBuilder`). Аргументы маршрута — параметр
- * `ReaderBuilder::execute()` и `WriterBuilder::getRoot()`.
+ * `SelectPlanner`), читатели `ForeignDataScanReader` и `HashOneJoinReader` (их ставит `ReaderBuilder`). Аргументы маршрута при чтении —
+ * параметр `ReaderBuilder::execute()`. Запись: отдельных интерфейсов записи у источника в библиотеке нет — ресурс
+ * реализует `Resource\InsertInterface`, `UpdateInterface`, `DeleteInterface` и в своих методах вызывает методы
+ * источника (здесь — `NotesSource::insert()`, `update()`, `delete()`), который получает через конструктор.
  *
- * Источник реализует те операции, которые поддерживает: `NotesSource` — все четыре, `RatingsSource` и
- * `VendorsSource` — только чтение.
+ * `NotesSource` умеет читать и писать, `RatingsSource` и `VendorsSource` — только читать; ресурсы над ними записи не
+ * объявляют.
  *
  * Правила (решения пользователя):
  *  - источник всегда отдельный лист плана: в общую строку SQL он не входит, связь с ним — соединение между потоками
@@ -26,19 +25,29 @@ declare(strict_types=1);
  *    (CTE) на источнике обрывается;
  *  - поэтому в соединении с источником бывают связанные без главного; соединение их пропускает (как и между
  *    двумя таблицами: `HashNestJoinReader`, `MergeNestJoinReader`);
- *  - запись: место ресурса в дереве записи то же, меняется только уровень таблиц — вместо SQL вызывается метод
- *    источника; транзакции у источника нет.
+ *  - запись: место ресурса в дереве записи то же, что у ресурса над таблицей, — лист с вызовом метода ресурса;
+ *    транзакции у источника нет.
  *
  * Источник — объект: описание (константы колонок с `#[EntityAttribute]`) статическое, операции — методы экземпляра. Экземпляры создаёт контейнер
  * зависимостей приложения (PSR-11, со всеми зависимостями источника); сборщики берут объект из него по имени класса.
  *
- * Чего нет: ветка с источником под 1:1 ресурсом внутри строки SQL, полная замена связи с детьми в источнике.
+ * Чего нет: ветка с источником под 1:1 ресурсом внутри строки SQL; список связи с детьми в источнике у владельца,
+ * который уже есть в базе (детей владельца находит SQL); вложенный адрес с источником на любой стороне.
  *
  * Запуск: php example/source-document.php
  */
 
 namespace Ggs\JsonApiEngine\Example\SourceDocument;
 
+use Ggs\JsonApiEngine\Example\Database\InsertsMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
+use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
+use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
+use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
+use Ggs\JsonApiEngine\Resource\DeleteInterface;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use DateTimeInterface;
 use Generator;
 use Ggs\JsonApiEngine\AbstractResource;
@@ -51,12 +60,9 @@ use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Select\ReaderBuilder;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Model\DatabaseEntitySource;
-use Ggs\JsonApiEngine\Model\DeleteForeignDataInterface;
 use Ggs\JsonApiEngine\Model\EntityAttribute;
 use Ggs\JsonApiEngine\Model\ForeignDataSource;
-use Ggs\JsonApiEngine\Model\InsertForeignDataInterface;
 use Ggs\JsonApiEngine\Model\SelectForeignDataInterface;
-use Ggs\JsonApiEngine\Model\UpdateForeignDataInterface;
 use Ggs\JsonApiEngine\Operator;
 use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
@@ -95,20 +101,15 @@ require __DIR__ . '/db/connection.php';
  * Чужой источник — наследник `Model\DataSource`, но не `DatabaseEntitySource`: стоит в `AbstractResource::getModel()` на месте сущности,
  * а данные читает и пишет своим кодом. Колонки (`#[EntityAttribute]` над константами) он описывает так же, как сущность, — любой источник
  * данных отдаёт табличное представление; `TABLE` у него нет. Описание статическое, а операции — методы объекта:
- * движок получает экземпляр из контейнера зависимостей (PSR-11) и вызывает их у него, поэтому у источника могут быть
+ * библиотека получает экземпляр из контейнера зависимостей (PSR-11) и вызывает их у него, поэтому у источника могут быть
  * зависимости (клиент сервиса, подключение).
  *
- * Что источник умеет, говорят интерфейсы операций ниже: `SelectForeignDataInterface`, `InsertForeignDataInterface`, `UpdateForeignDataInterface`,
- * `DeleteForeignDataInterface`. Источник реализует только те, которые поддерживает (источник только для чтения — один
- * `SelectForeignDataInterface`).
+ * Что источник умеет читать, говорит интерфейс `SelectForeignDataInterface`. Методы записи источника — его собственное
+ * дело: библиотека их не вызывает, их вызывает ресурс над источником из своих `insert()`, `update()`, `delete()`.
  *
- * По описанию колонок (`getColumns()`) работают атрибуты ресурса, сериализация и сборка строки записи. Методы операций работают в
- * колонках модели, не в атрибутах: перевод «атрибут → колонка» делает движок. `$arguments` — аргументы маршрута как
- * есть (`/certificates/3/notes` → `['certificate_id' => 3]`); что с ними делать, решает источник.
- *
- * Методы ресурса (`getMethods()`: `INSERT`, `UPDATE`, `DELETE`) и возможности источника объявляются отдельно и должны совпадать:
- * ресурс с `POST` над источником без `InsertForeignDataInterface` — ошибка описания (`LogicException` при сборке дерева).
- * Запрос клиента к ресурсу без возможности парсер отклоняет как раньше (403).
+ * По описанию колонок (`getColumns()`) работают атрибуты ресурса и сериализация. Чтение работает в колонках модели, не
+ * в атрибутах: перевод «атрибут → колонка» делает библиотека. `$arguments` — аргументы маршрута как есть
+ * (`/certificates/3/notes` → `['certificate_id' => 3]`); что с ними делать, решает источник.
  */
 
 /**
@@ -117,7 +118,7 @@ require __DIR__ . '/db/connection.php';
  *
  * Аргументы маршрута, совпавшие по имени с колонкой, — условие равенства. Без сортировки клиента строки идут в
  * ориентации `getReadOrientation()` наследника (null — как лежат). Каждый вызов пишется в `error_log()` (stderr),
- * как SQL движка.
+ * чтобы видеть, когда источник вызван.
  */
 abstract class MemoryForeignDataSource extends ForeignDataSource implements SelectForeignDataInterface
 {
@@ -260,67 +261,69 @@ abstract class MemoryForeignDataSource extends ForeignDataSource implements Sele
 }
 
 /**
- * Источник в памяти с записью: к чтению `MemoryForeignDataSource` добавляет `insert()`, `update()` и `delete()`.
- *
- * Аргументы маршрута, совпавшие по имени с колонкой, — значение колонки при вставке и условие равенства при изменении
- * и удалении.
+ * Источник в памяти с записью: к чтению `MemoryForeignDataSource` добавляет `insert()`, `update()` и `delete()`. Это
+ * методы приложения, библиотека о них не знает: их вызывает ресурс над источником.
  */
-abstract class WritableMemoryForeignDataSource extends MemoryForeignDataSource implements InsertForeignDataInterface, UpdateForeignDataInterface, DeleteForeignDataInterface
+abstract class WritableMemoryForeignDataSource extends MemoryForeignDataSource
 {
-    #[\Override]
-    public function insert(array $row, array $arguments): array
+    /**
+     * @param array<string, mixed> $row колонка → значение
+     * @return array<string, mixed> вставленная строка
+     */
+    public function insert(array $row): array
     {
-        $this->log(method: 'insert', arguments: ['row' => $row, 'arguments' => $arguments]);
+        $this->log(method: 'insert', arguments: ['row' => $row]);
         $primary = static::getPrimaryKeyColumnName();
-        $row = [
-            ...array_fill_keys(array_keys(static::getColumns()), null),
-            ...$row,
-            ...array_intersect_key($arguments, static::getColumns()),
-        ];
+        $row = [...array_fill_keys(array_keys(static::getColumns()), null), ...$row];
         $row[$primary] ??= max([0, ...array_column($this->rows, $primary)]) + 1;
         $this->rows[] = $row;
 
         return $row;
     }
 
-    #[\Override]
-    public function update(array $key, array $row, array $arguments): array
+    /**
+     * @param array<string, mixed> $key колонка → значение: строка должна совпасть по всем
+     * @param array<string, mixed> $row новые значения
+     * @return bool строка найдена
+     */
+    public function update(array $key, array $row): bool
     {
-        $this->log(method: 'update', arguments: ['key' => $key, 'row' => $row, 'arguments' => $arguments]);
-        $index = $this->find(key: $key, arguments: $arguments);
+        $this->log(method: 'update', arguments: ['key' => $key, 'row' => $row]);
+        $index = $this->find(key: $key);
         if ($index === null) {
-            return [];
+            return false;
         }
         $this->rows[$index] = [...$this->rows[$index], ...$row];
 
-        return [...$row, ...$key];
+        return true;
     }
 
-    #[\Override]
-    public function delete(array $key, array $arguments): array
+    /**
+     * @param array<string, mixed> $key
+     * @return bool строка найдена
+     */
+    public function delete(array $key): bool
     {
-        $this->log(method: 'delete', arguments: ['key' => $key, 'arguments' => $arguments]);
-        $index = $this->find(key: $key, arguments: $arguments);
+        $this->log(method: 'delete', arguments: ['key' => $key]);
+        $index = $this->find(key: $key);
         if ($index === null) {
-            return [];
+            return false;
         }
         unset($this->rows[$index]);
         $this->rows = array_values($this->rows);
 
-        return $key;
+        return true;
     }
 
     /**
-     * Номер строки с такими ключами (и аргументами маршрута) или null.
+     * Номер строки с такими ключами или null.
      *
      * @param array<string, mixed> $key
-     * @param array<string, mixed> $arguments
      */
-    private function find(array $key, array $arguments): ?int
+    private function find(array $key): ?int
     {
-        $expected = [...array_intersect_key($arguments, static::getColumns()), ...$key];
         foreach ($this->rows as $index => $row) {
-            if (array_intersect_key($row, $expected) == $expected) {
+            if (array_intersect_key($row, $key) == $key) {
                 return $index;
             }
         }
@@ -453,24 +456,24 @@ final class VendorsSource extends MemoryForeignDataSource
 }
 
 /**
- * `note`: ресурс над источником `NotesSource`. Создаётся, изменяется и удаляется — все операции уходят в источник.
+ * `note`: ресурс над источником `NotesSource`. Создаётся, изменяется и удаляется своими методами: каждый переводит
+ * операцию в колонки и вызывает источник, который получил через конструктор. Колонки связи с родителем (`$link`) при
+ * вставке записываются, при изменении и удалении входят в ключ поиска — чужая заметка «не найдена».
  */
 #[ResourceAttribute('id', column: NotesSource::ID)]
 #[ResourceAttribute('text', column: NotesSource::TEXT)]
 #[ResourceAttribute('pinned', column: NotesSource::PINNED, filter: [Operator::Eq])]
 #[ResourceAttribute('created_at', column: NotesSource::CREATED_AT, filter: [Operator::Gte], sort: true)]
-final class NoteResource extends AbstractResource
+final class NoteResource extends AbstractResource implements InsertInterface, UpdateInterface, DeleteInterface
 {
+    public function __construct(
+        private NotesSource $source,
+    ) {}
+
     #[\Override]
     public static function getType(): string
     {
         return 'note';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE | self::DELETE;
     }
 
     #[\Override]
@@ -482,6 +485,50 @@ final class NoteResource extends AbstractResource
     public static function getModel(): string
     {
         return NotesSource::class;
+    }
+
+    #[\Override]
+    public function insert(InsertOperation $operation, array $link): array
+    {
+        $row = $this->source->insert(row: [...self::getRow(attributes: $operation->attributes), ...$link]);
+
+        return [NotesSource::ID => $row[NotesSource::ID]];
+    }
+
+    #[\Override]
+    public function update(UpdateOperation $operation, array $link): array
+    {
+        $key = [NotesSource::ID => $operation->identity->id, ...$link];
+
+        return $this->source->update(key: $key, row: self::getRow(attributes: $operation->attributes))
+            ? [NotesSource::ID => $operation->identity->id]
+            : [];
+    }
+
+    #[\Override]
+    public function delete(DeleteOperation $operation, array $link): array
+    {
+        return $this->source->delete(key: [NotesSource::ID => $operation->identity->id, ...$link])
+            ? [NotesSource::ID => $operation->identity->id]
+            : [];
+    }
+
+    /**
+     * Присланные атрибуты → колонки источника.
+     *
+     * @return array<string, mixed>
+     */
+    private static function getRow(AttributeValues $attributes): array
+    {
+        $row = [];
+        if ($attributes->has('text')) {
+            $row[NotesSource::TEXT] = $attributes->getString('text');
+        }
+        if ($attributes->has('pinned')) {
+            $row[NotesSource::PINNED] = $attributes->getBool('pinned');
+        }
+
+        return $row;
     }
 }
 
@@ -497,12 +544,6 @@ final class RatingResource extends AbstractResource
     public static function getType(): string
     {
         return 'rating';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
     }
 
     #[\Override]
@@ -532,12 +573,6 @@ final class VendorResource extends AbstractResource
     }
 
     #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
-    #[\Override]
     public static function getRelationships(): array
     {
         return [
@@ -562,18 +597,15 @@ final class VendorResource extends AbstractResource
 #[ResourceAttribute('code', column: CertificatesEntity::CODE, filter: [Operator::Eq])]
 #[ResourceAttribute('nominal', column: CertificatesEntity::NOMINAL)]
 #[ResourceAttribute('status', column: CertificatesEntity::STATUS, filter: [Operator::Eq])]
-final class CertificateCardResource extends AbstractResource
+final class CertificateCardResource extends AbstractResource implements InsertInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'certificate';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     #[\Override]
@@ -678,18 +710,25 @@ function queries(ResourceNode|EntityScanNodeDraft|EntityScanNode|ForeignDataScan
  * Контейнер с новыми объектами источников примера — по набору на сценарий — и объектами ресурсов: сборщики берут
  * из него и те, и другие по имени класса.
  */
-function container(): ContainerInterface
+function container(PDO $pdo): ContainerInterface
 {
+    // Источник заметок один на сценарий: его получает и сборщик чтения, и ресурс заметки, который в него пишет
+    $notes = new NotesSource();
+
     return new ArrayContainer(
         services: [
-            new NotesSource(),
+            $notes,
             new RatingsSource(),
             new VendorsSource(),
-            ...ExampleResources::getAll(),
-            new NoteResource(),
+            ...ExampleResources::getAll(pdo: $pdo),
+            new NoteResource(
+                source: $notes,
+            ),
             new RatingResource(),
             new VendorResource(),
-            new CertificateCardResource(),
+            new CertificateCardResource(
+                pdo: $pdo,
+            ),
         ],
     );
 }
@@ -716,7 +755,7 @@ function select(PDO $pdo, string $title, string $resource, string $url, array $a
 
     $builder = new ReaderBuilder(
         pdo: $pdo,
-        container: container(),
+        container: container(pdo: $pdo),
     );
     $document = json($builder->execute(plan: $plan, arguments: $arguments));
     echo "#### document\n{$document}\n";
@@ -727,14 +766,13 @@ function select(PDO $pdo, string $title, string $resource, string $url, array $a
  *
  * @param class-string<AbstractResource>     $resource корневой ресурс
  * @param list<WriteOperation>       $statements    корни дерева операций (от `WriteDocumentParser`)
- * @param array<string, mixed>       $arguments аргументы маршрута
  * @param class-string<MemoryForeignDataSource> $source источник, состояние которого печатается
  */
-function write(PDO $pdo, string $title, string $resource, array $statements, array $arguments, string $source): void
+function write(PDO $pdo, string $title, string $resource, array $statements, string $source): void
 {
-    echo "\n######## {$title}", $arguments === [] ? '' : '   arguments: ' . compactJson($arguments), "\n\n";
+    echo "\n######## {$title}\n\n";
     $plan = new WritePlanner()->plan(resource: $resource, statements: $statements);
-    $container = container();
+    $container = container(pdo: $pdo);
     /** @var MemoryForeignDataSource $state */
     $state = $container->get(id: $source);
     $builder = new WriterBuilder(
@@ -742,7 +780,7 @@ function write(PDO $pdo, string $title, string $resource, array $statements, arr
         lock: false,
         container: $container,
     );
-    $writer = $builder->getRoot(plan: $plan, statements: $statements, arguments: $arguments);
+    $writer = $builder->getRoot(plan: $plan, statements: $statements);
     echo "#### execution tree\n", executionTree(explain: $writer->explain()), "\n";
 
     $before = $state->getRows();
@@ -854,16 +892,15 @@ select(
 // ---------------------------------------------------------------------------------------------------------------------
 // Запись
 
-// 5. POST /certificates/3/notes: вставка в источник, id сертификата — аргумент маршрута
+// 5. POST /notes: ресурс заметки вызывает insert() источника
 write(
     pdo: $pdo,
-    title: '5. POST /certificates/3/notes',
+    title: '5. POST /notes',
     resource: NoteResource::class,
     statements: new InsertDocumentParser()->parse(
         document: ['data' => ['type' => 'note', 'attributes' => ['text' => 'Новая заметка', 'pinned' => false]]],
         schema: DeclaredSchema::of(resource: NoteResource::class),
     ),
-    arguments: ['certificate_id' => 3],
     source: NotesSource::class,
 );
 
@@ -878,22 +915,20 @@ write(
             schema: DeclaredSchema::ofAddress(resource: NoteResource::class, id: '2'),
         ),
     ],
-    arguments: [],
     source: NotesSource::class,
 );
 
-// 7. PATCH /certificates/3/notes/2: заметка 2 принадлежит сертификату 1 — источник её не находит, движок отвечает 404
+// 7. PATCH /notes/99: источник заметку не находит, метод ресурса возвращает пустые ключи — библиотека отвечает 404
 write(
     pdo: $pdo,
-    title: '7. PATCH /certificates/3/notes/2 (foreign note)',
+    title: '7. PATCH /notes/99 (no such note)',
     resource: NoteResource::class,
     statements: [
         new UpdateDocumentParser()->parse(
-            document: ['data' => ['type' => 'note', 'id' => '2', 'attributes' => ['pinned' => true]]],
-            schema: DeclaredSchema::ofAddress(resource: NoteResource::class, id: '2'),
+            document: ['data' => ['type' => 'note', 'id' => '99', 'attributes' => ['pinned' => true]]],
+            schema: DeclaredSchema::ofAddress(resource: NoteResource::class, id: '99'),
         ),
     ],
-    arguments: ['certificate_id' => 3],
     source: NotesSource::class,
 );
 
@@ -903,12 +938,11 @@ write(
     title: '8. DELETE /notes/4',
     resource: NoteResource::class,
     statements: [new DeleteDocumentParser()->parse(schema: DeclaredSchema::ofAddress(resource: NoteResource::class, id: '4'))],
-    arguments: [],
     source: NotesSource::class,
 );
 
-// 9. POST /certificates с заметкой в included: сертификат пишется в таблицу (INSERT в stderr), заметка — в источник,
-//    ключ нового сертификата приходит ей колонкой связи. База откатывается, источник — нет
+// 9. POST /certificates с заметкой в included: сертификат пишет в таблицу его метод, заметку — её метод в источник;
+//    ключ нового сертификата приходит заметке колонкой связи (`$link`). База откатывается, источник — нет
 write(
     pdo: $pdo,
     title: '9. POST /certificates with a note in included (table parent, source child)',
@@ -933,13 +967,12 @@ write(
         ],
         schema: DeclaredSchema::of(resource: CertificateCardResource::class),
     ),
-    arguments: [],
     source: NotesSource::class,
 );
 
-// 10. POST /ratings: источник оценок только для чтения (один SelectForeignDataInterface), у ресурса rating нет INSERT в getMethods() — парсер
-//     отклоняет документ до плана и до источника
-echo "\n######## 10. POST /ratings (read-only source)\n\n";
+// 10. POST /ratings: ресурс rating записи не объявляет (нет `InsertInterface`) — парсер отклоняет документ до плана
+//     и до источника
+echo "\n######## 10. POST /ratings (read-only resource)\n\n";
 try {
     new InsertDocumentParser()->parse(
         document: ['data' => ['type' => 'rating', 'attributes' => ['score' => 50]]],

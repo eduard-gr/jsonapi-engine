@@ -30,12 +30,6 @@ final class SelfInsertingScoreResource extends AbstractResource implements Inser
         return 'score';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
-    }
-
     public static function getModel(): string
     {
         return RatingsSource::class;

@@ -29,12 +29,6 @@ final class VehicleResource extends AbstractResource implements SerializeInterfa
         return 'vehicle';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::UPDATE;
-    }
-
     public static function getModel(): string
     {
         return VehiclesEntity::class;

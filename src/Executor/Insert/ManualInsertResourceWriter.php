@@ -13,8 +13,8 @@ use LogicException;
 
 /**
  * Вставка методом ресурса (`Resource\InsertInterface`): лист дерева записи, стоит в ветви `add` места
- * (`WriteOperationWriter`) вместо `InsertResourceWriter` с его поддеревом таблиц. Исполняет `InsertOperation`; другая
- * операция — `LogicException`.
+ * (`WriteOperationWriter`). Исполняет `InsertOperation`; другая операция — `LogicException`. Другого способа
+ * вставить ресурс в библиотеке нет.
  *
  * Поток: `InsertOperation` + колонки связи `$link` → `$resource->insert(операция, $link)` → ключи наверх. В базу не
  * пишет и строку не строит: таблицы модели, условие сущности (`getCondition()`) и привязку к родителю (`$link`) берёт на
@@ -23,10 +23,9 @@ use LogicException;
  * замечает — оно всплывёт у ребёнка.
  *
  * `Resource\Exception\InvalidAttributeException` из метода узел не перехватывает: в ошибку 400 её превращает
- * `WriteOperationWriter` над ним, как у `deserialize()`.
+ * `WriteOperationWriter` над ним; он же переводит нарушение ограничения базы (`PDOException` из метода).
  *
- * Ресурс — экземпляр (из контейнера зависимостей или созданный руками). Ресурс без `INSERT` в `getMethods()` —
- * `LogicException` в конструкторе.
+ * Ресурс — экземпляр (из контейнера зависимостей или созданный руками).
  *
  * Узел плана — `Plan\Insert\ManualInsertResourceNode`: его ставит `Plan\Write\WritePlanner` для ресурса с
  * `InsertInterface`, а `Executor\Write\WriterBuilder` строит по нему этого исполнителя. Дерево, собранное руками
@@ -36,11 +35,7 @@ final readonly class ManualInsertResourceWriter implements PushExecutorInterface
 {
     public function __construct(
         private AbstractResource&InsertInterface $resource,
-    ) {
-        if (!$resource::isMethodAllowed(AbstractResource::INSERT)) {
-            throw new LogicException($resource::class . ' does not allow INSERT');
-        }
-    }
+    ) {}
 
     #[\Override]
     public function push(WriteOperation $operation, array $link = []): array

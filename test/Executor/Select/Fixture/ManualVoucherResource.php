@@ -32,12 +32,6 @@ final class ManualVoucherResource extends AbstractResource implements SerializeI
         return 'voucher';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     /**
      * @param string $type_prefix зависимость ресурса: начало JSON:API type, к нему дописывается `kind` строки
      */

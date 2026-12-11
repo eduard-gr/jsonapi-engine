@@ -221,11 +221,11 @@ final class EntityLockTest extends TestCase
             container: new ArrayContainer(
                 services: [
                     new SensorResource(),
-                    new CalibrationResource(),
-                    new PointResource(),
-                    new ProbeResource(),
-                    new ProbeNoteResource(),
-                    new ProbeReadingResource(),
+                    new CalibrationResource(pdo: $this->pdo),
+                    new PointResource(pdo: $this->pdo),
+                    new ProbeResource(pdo: $this->pdo),
+                    new ProbeNoteResource(pdo: $this->pdo),
+                    new ProbeReadingResource(pdo: $this->pdo),
                 ],
             ),
         );

@@ -25,12 +25,6 @@ final class SelfWrittenAssetResource extends AbstractResource implements UpdateI
     }
 
     #[\Override]
-    public static function getMethods(): int
-    {
-        return self::UPDATE;
-    }
-
-    #[\Override]
     public static function getRelationships(): array
     {
         return [

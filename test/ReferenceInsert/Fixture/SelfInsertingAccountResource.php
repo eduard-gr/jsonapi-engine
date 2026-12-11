@@ -38,12 +38,6 @@ final class SelfInsertingAccountResource extends AbstractResource implements Ins
     }
 
     #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
-    }
-
-    #[\Override]
     public static function getRelationships(): array
     {
         return [

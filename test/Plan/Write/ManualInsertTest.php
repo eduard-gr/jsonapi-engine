@@ -17,7 +17,8 @@ use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
 use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
 use Ggs\JsonApiEngine\Test\Model\Fixture\Source\RatingsSource;
 use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfInsertingScoreResource;
-use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfInsertingWithoutPostResource;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\ReadOnlyScoreResource;
 use LogicException;
 use PHPUnit\Framework\TestCase;
 
@@ -25,9 +26,9 @@ require_once __DIR__ . '/../../../example/db/connection.php';
 
 /**
  * Вставка методом ресурса (`Resource\InsertInterface`) через весь конвейер: `WritePlanner` ставит в ветвь `add`
- * лист `ManualInsertResourceNode` (и не требует от чужого источника ресурса `InsertForeignDataInterface`),
+ * лист `ManualInsertResourceNode` (вид источника ресурса не важен),
  * `WriterBuilder` отображает его в `ManualInsertResourceWriter` с объектом ресурса из контейнера, операция доходит до
- * `insert()`, ключи возвращаются наверх. Ошибки описания: интерфейс без `INSERT` в `getMethods()`.
+ * `insert()`, ключи возвращаются наверх. Ресурс без `InsertInterface` не планируется: вставить его нечем.
  */
 final class ManualInsertTest extends TestCase
 {
@@ -73,24 +74,18 @@ final class ManualInsertTest extends TestCase
         );
     }
 
-    public function testInsertInterfaceRequiresPost(): void
+    public function testResourceWithoutTheInterfaceIsNotPlanned(): void
     {
         SelfInsertingScoreResource::validate();
 
-        try {
-            SelfInsertingWithoutPostResource::validate();
-            self::fail('validate() must reject InsertInterface without POST');
-        } catch (LogicException $exception) {
-            self::assertStringContainsString('requires INSERT in getMethods()', $exception->getMessage());
-        }
-
+        // Интерфейс — и разрешение, и способ: ресурс без `InsertInterface` вставить нечем
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('does not allow INSERT');
+        $this->expectExceptionMessage('does not implement ' . InsertInterface::class);
         new WritePlanner()->plan(
-            resource: SelfInsertingWithoutPostResource::class,
+            resource: ReadOnlyScoreResource::class,
             statements: [
                 new InsertOperation(
-                    resource: SelfInsertingWithoutPostResource::class,
+                    resource: ReadOnlyScoreResource::class,
                     identity: null,
                     attributes: new AttributeValues(
                         values: ['score' => 5],

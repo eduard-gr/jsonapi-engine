@@ -35,12 +35,6 @@ final class SelfWritingDomainResource extends AbstractResource implements Insert
         return 'domain';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE | self::DELETE;
-    }
-
     public static function getModel(): string
     {
         return DomainsEntity::class;

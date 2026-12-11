@@ -13,7 +13,7 @@ use Ggs\JsonApiEngine\Example\Resource\DomainResource;
 use Ggs\JsonApiEngine\Executor\Exception\WriteConstraintException;
 use Ggs\JsonApiEngine\Executor\Exception\WriteNotFoundException;
 use Ggs\JsonApiEngine\Executor\Write\EntityRouteParentWriter;
-use Ggs\JsonApiEngine\Executor\Write\EntityReplaceJoinWriter;
+use Ggs\JsonApiEngine\Executor\Write\EntityManualReplaceJoinWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriteLinkedKeyWriter;
 use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
@@ -74,7 +74,8 @@ final class WriteExecutionTest extends TestCase
         ]);
 
         self::assertSame(
-            ['nominal' => '2500.00', 'id' => 1, 'buyer_email' => 'new@t.test', 'recipient_name' => null, 'certificate_id' => 1],
+            // ключи возвращает метод ресурса: первичный ключ
+            ['id' => 1],
             $keys,
         );
         self::assertSame(
@@ -96,13 +97,12 @@ final class WriteExecutionTest extends TestCase
         self::assertSame([], $this->getRows('select id from domains where id = 2'));
     }
 
-    public function testUnchangedValuesAreFoundButNotRewritten(): void
+    public function testUnchangedValuesAreFound(): void
     {
         $keys = $this->patch(data: ['attributes' => ['nominal' => '1000.00', 'buyer_email' => 'buyer1@example.com']]);
 
-        // UPDATE … IS DISTINCT FROM ничего не вернул, строки нашёл SELECT: это не 404
+        // Значения те же, что в базе: метод ресурса строку нашёл и вернул её ключ — это не 404
         self::assertSame(1, $keys['id']);
-        self::assertSame(1, $keys['certificate_id']);
     }
 
     public function testMissingOptionalRowIsInsertedOnlyWithValues(): void
@@ -165,9 +165,9 @@ final class WriteExecutionTest extends TestCase
 
     /**
      * Ресурсы, которые только названы (`KeepOperation`), своего запроса не получают: их принадлежность проверяет узел
-     * связи одним чтением детей владельца, а места детей в дереве нет вовсе.
+     * связи одним чтением детей владельца; в месте детей — только ветвь удаления неназванных.
      */
-    public function testKeptChildrenNeedNoChildPlace(): void
+    public function testKeptChildrenAreNotSentToTheChildPlace(): void
     {
         $statement = new UpdateDocumentParser()->parse(
             document: ['data' => ['type' => 'certificate', 'id' => '1', 'relationships' => ['domains' => ['data' => [
@@ -178,12 +178,12 @@ final class WriteExecutionTest extends TestCase
             schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'),
         );
         $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$statement]);
-        $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
+        $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll(pdo: $this->pdo)));
 
         $join = $builder->build(plan: $plan->input)->explain();
-        self::assertSame(EntityReplaceJoinWriter::class, $join['node']);
+        self::assertSame(EntityManualReplaceJoinWriter::class, $join['node']);
         self::assertSame(DomainResource::class, $join['resource']);
-        self::assertNull($join['child']);
+        self::assertSame(['node', 'resource', 'remove'], array_keys($join['child']));
 
         $before = $this->getRows('select * from domains where certificate_id = 1 order by id');
         $builder->getRoot(plan: $plan, statements: [$statement])->execute();
@@ -220,7 +220,7 @@ final class WriteExecutionTest extends TestCase
         ];
         $statement = new UpdateDocumentParser()->parse(document: $document, schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'));
         $plan = new WritePlanner()->plan(resource: CertificateWithDetailResource::class, statements: [$statement]);
-        $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
+        $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll(pdo: $this->pdo)));
 
         $branch = $builder->build(plan: $plan->input)->explain()['child']['update'];
         self::assertSame(WriteLinkedKeyWriter::class, $branch['node']);
@@ -296,7 +296,7 @@ final class WriteExecutionTest extends TestCase
             ['type' => 'domain', 'lid' => 'd1', 'attributes' => ['domain_name' => 'r1.test']],
             ['type' => 'domain', 'lid' => 'd2', 'attributes' => ['domain_name' => 'r2.test']],
         ]]);
-        $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()));
+        $builder = new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll(pdo: $this->pdo)));
 
         $writer = $builder->getRoot(plan: self::getDomainsPlan(statements: $statements, certificate_id: 3), statements: $statements);
         self::assertSame(EntityRouteParentWriter::class, $writer->explain()['route']['node']);
@@ -489,7 +489,7 @@ final class WriteExecutionTest extends TestCase
     {
         $plan = new WritePlanner()->plan(resource: $resource, statements: $statements);
 
-        return new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll()))->getRoot(plan: $plan, statements: $statements)->execute();
+        return new WriterBuilder(pdo: $this->pdo, lock: false, container: new ArrayContainer(services: ExampleResources::getAll(pdo: $this->pdo)))->getRoot(plan: $plan, statements: $statements)->execute();
     }
 
     /**

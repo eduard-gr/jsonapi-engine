@@ -4,29 +4,29 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\ReferenceInsert\Fixture;
 
+use Ggs\JsonApiEngine\Example\Database\InsertsMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\ManyToOne;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 
 /**
- * Сотрудник: цель ссылки аккаунта; пишет движок. Его водитель — ребёнок по владению, отдел — ссылка «многие к
+ * Сотрудник: цель ссылки аккаунта; пишет себя через помощник фикстур `MainTableWriter`. Его водитель — ребёнок по владению, отдел — ссылка «многие к
  * одному», пропуск — ссылка 1:1 на ресурс, который клиент создать не может.
  */
 #[ResourceAttribute('id', column: HireEmployeesEntity::ID)]
 #[ResourceAttribute('name', column: HireEmployeesEntity::NAME)]
-final class HireEmployeeResource extends AbstractResource
+final class HireEmployeeResource extends AbstractResource implements InsertInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'hire-employee';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT;
     }
 
     #[\Override]

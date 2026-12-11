@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Parser\Write\Fixture;
 
+use Ggs\JsonApiEngine\Example\Database\InsertsMainTable;
+use Ggs\JsonApiEngine\Example\Database\UpdatesMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\InsertInterface;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\Example\Entity\DomainsEntity;
 use Ggs\JsonApiEngine\Example\Entity\ProvidersEntity;
@@ -26,18 +31,16 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
 #[ResourceAttribute('status', column: CertificatesEntity::STATUS, required: self::INSERT | self::UPDATE)]
 #[ResourceAttribute('currency', column: CertificatesEntity::CURRENCY, nullable: true, required: self::INSERT)]
 #[ResourceAttribute('nominal', column: CertificatesEntity::NOMINAL)]
-final class RequiredStationResource extends AbstractResource
+final class RequiredStationResource extends AbstractResource implements InsertInterface, UpdateInterface
 {
+    use WithConnection;
+    use InsertsMainTable;
+    use UpdatesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'station';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE;
     }
 
     #[\Override]

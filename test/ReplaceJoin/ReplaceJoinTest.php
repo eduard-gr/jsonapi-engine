@@ -13,7 +13,7 @@ use Ggs\JsonApiEngine\Executor\Write\WriterBuilder;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
 use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
-use Ggs\JsonApiEngine\Plan\Write\EntityReplaceJoinNode;
+use Ggs\JsonApiEngine\Plan\Write\EntityManualReplaceJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\EntityThrowIfUnlistedJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteJoinNode;
 use Ggs\JsonApiEngine\Plan\Write\WriteOperationNode;
@@ -35,9 +35,9 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Связь по владению «один ко многим» у владельца, который уже есть в базе: список связи — её полный состав
- * (`Plan\Write\AbstractEntityReplaceJoinNode` и его исполнители). `PATCH /store-accounts/{id}` с двумя связями:
+ * (`Plan\Write\AbstractEntityManualReplaceJoinNode` и его исполнители). `PATCH /store-accounts/{id}` с двумя связями:
  * `components` — настройки без `DELETE` (`EntityThrowIfUnlistedJoinNode`: неназванная настройка — 403) и `phones` —
- * телефоны, которые удаляет библиотека (`EntityReplaceJoinNode`: неназванный телефон удаляется). У телефона своя
+ * телефоны, которые удаляет библиотека (`EntityManualReplaceJoinNode`: неназванный телефон удаляется). У телефона своя
  * связь `calls`. Узел для ресурса со своим `delete()` проверяет `test/Plan/Write/ManualWriteTest.php`.
  *
  * Данные: аккаунт 103 — настройки 501, 502, 503 и телефоны 701, 702 (у 701 звонок 901); аккаунт 104 — настройка 504
@@ -114,11 +114,15 @@ final class ReplaceJoinTest extends TestCase
 
         // Связи — в порядке объявления: components, затем phones (он сверху)
         $phones = $plan->input;
-        self::assertInstanceOf(EntityReplaceJoinNode::class, $phones);
+        self::assertInstanceOf(EntityManualReplaceJoinNode::class, $phones);
         self::assertSame(StorePhoneResource::class, $phones->resource);
         self::assertSame([StoreAccountsEntity::ID, StorePhonesEntity::ACCOUNT_ID], $phones->relation);
-        // Оба телефона только названы — места детей нет
-        self::assertNull($phones->child);
+        // Оба телефона только названы: в месте детей — только ветвь удаления неназванных (её операции создаёт
+        // исполнитель связи)
+        self::assertInstanceOf(WriteOperationNode::class, $phones->child);
+        self::assertNull($phones->child->update);
+        self::assertNull($phones->child->keep);
+        self::assertNotNull($phones->child->remove);
 
         $components = $phones->parent;
         self::assertInstanceOf(EntityThrowIfUnlistedJoinNode::class, $components);
@@ -141,8 +145,9 @@ final class ReplaceJoinTest extends TestCase
             [['id' => 501, 'data' => 'changed'], ['id' => 502, 'data' => 'b'], ['id' => 503, 'data' => 'c']],
             $this->getRows('select id, data from store_components where account_id = 103 order by id'),
         );
-        // Один запрос детей владельца на всю связь; оставленные настройки своего запроса не получают, удалений нет
-        self::assertSame(1, self::getQueryCount(prefix: 'select', table: 'store_components'));
+        // Один запрос детей владельца на всю связь и один — метода изменяемой настройки (он ищет свою строку);
+        // оставленные настройки своего запроса не получают, удалений нет
+        self::assertSame(2, self::getQueryCount(prefix: 'select', table: 'store_components'));
         self::assertSame(1, self::getQueryCount(prefix: 'update', table: 'store_components'));
         self::assertSame(0, self::getQueryCount(prefix: 'delete', table: 'store_components'));
     }
@@ -214,7 +219,7 @@ final class ReplaceJoinTest extends TestCase
         );
     }
 
-    public function testUnlistedChildrenAreDeletedByOneQuery(): void
+    public function testUnlistedChildrenAreDeletedByTheirMethod(): void
     {
         // Телефон 702 не назван — удаляется; 701 изменён
         $this->execute(relationships: ['phones' => self::getList('store-phone', 701)], included: [
@@ -227,7 +232,9 @@ final class ReplaceJoinTest extends TestCase
         );
         // Телефон другого аккаунта не тронут
         self::assertSame([['id' => 703]], $this->getRows('select id from store_phones where account_id = 104'));
-        self::assertSame(1, self::getQueryCount(prefix: 'select', table: 'store_phones'));
+        // Чтение детей владельца — одно; второй SELECT — метод изменяемого телефона. Удаление — вызов `delete()`
+        // на неназванный телефон
+        self::assertSame(2, self::getQueryCount(prefix: 'select', table: 'store_phones'));
         self::assertSame(1, self::getQueryCount(prefix: 'delete', table: 'store_phones'));
     }
 
@@ -240,7 +247,7 @@ final class ReplaceJoinTest extends TestCase
         self::assertSame(0, self::getQueryCount(prefix: 'delete', table: 'store_phones'));
     }
 
-    public function testEmptyListDeletesAllChildrenWithoutReadingThem(): void
+    public function testEmptyListDeletesAllChildrenByTheirMethod(): void
     {
         $this->execute(relationships: ['phones' => ['data' => []]]);
 
@@ -248,10 +255,10 @@ final class ReplaceJoinTest extends TestCase
         self::assertSame([['id' => 703]], $this->getRows('select id from store_phones where account_id = 104'));
         // Звонок удалённого телефона убрал каскад базы
         self::assertSame([], $this->getRows('select id from store_calls where phone_id = 701'));
-        // Названных нет — проверять некого: один DELETE по владельцу, детей владельца узел не читает
+        // Названных нет, но детей владельца узел всё равно читает: каждого удаляет его метод `delete()`
         RecordedStatement::$queries = [];
         $this->execute(relationships: ['phones' => ['data' => []]], id: '104');
-        self::assertSame(0, self::getQueryCount(prefix: 'select', table: 'store_phones'));
+        self::assertSame(1, self::getQueryCount(prefix: 'select', table: 'store_phones'));
         self::assertSame(1, self::getQueryCount(prefix: 'delete', table: 'store_phones'));
     }
 
@@ -317,8 +324,8 @@ final class ReplaceJoinTest extends TestCase
 
         // Узел связи calls — над местом телефонов: существующий владелец среди них есть
         $phones = self::getPlan(relationships: $relationships, included: $included)->input;
-        self::assertInstanceOf(EntityReplaceJoinNode::class, $phones);
-        self::assertInstanceOf(EntityReplaceJoinNode::class, $phones->child);
+        self::assertInstanceOf(EntityManualReplaceJoinNode::class, $phones);
+        self::assertInstanceOf(EntityManualReplaceJoinNode::class, $phones->child);
         self::assertSame('calls', $phones->child->name);
 
         $this->execute(relationships: $relationships, included: $included);
@@ -328,9 +335,9 @@ final class ReplaceJoinTest extends TestCase
             [['phone_id' => 701, 'note' => 'for 701'], ['phone_id' => $new_phone, 'note' => 'for new']],
             $this->getRows('select phone_id, note from store_calls order by id'),
         );
-        // Звонки удалялись только у существующего телефона 701: у нового ни чтения, ни удаления
+        // Звонки читались и удалялись только у существующего телефона 701: у нового ни чтения, ни удаления
         self::assertSame(1, self::getQueryCount(prefix: 'delete', table: 'store_calls'));
-        self::assertSame(0, self::getQueryCount(prefix: 'select', table: 'store_calls'));
+        self::assertSame(1, self::getQueryCount(prefix: 'select', table: 'store_calls'));
     }
 
     /**
@@ -349,7 +356,7 @@ final class ReplaceJoinTest extends TestCase
             ['type' => 'store-call', 'lid' => 'c', 'attributes' => ['note' => 'n']],
         ])->input;
 
-        self::assertInstanceOf(EntityReplaceJoinNode::class, $phones);
+        self::assertInstanceOf(EntityManualReplaceJoinNode::class, $phones);
         self::assertInstanceOf(WriteJoinNode::class, $phones->child);
     }
 
@@ -409,10 +416,10 @@ final class ReplaceJoinTest extends TestCase
             lock: false,
             container: new ArrayContainer(
                 services: [
-                    new StoreAccountResource(),
-                    new StoreComponentResource(),
-                    new StorePhoneResource(),
-                    new StoreCallResource(),
+                    new StoreAccountResource(pdo: $this->pdo),
+                    new StoreComponentResource(pdo: $this->pdo),
+                    new StorePhoneResource(pdo: $this->pdo),
+                    new StoreCallResource(pdo: $this->pdo),
                 ],
             ),
         );

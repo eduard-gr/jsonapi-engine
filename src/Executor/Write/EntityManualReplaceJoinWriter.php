@@ -8,7 +8,7 @@ use Ggs\JsonApiEngine\Parser\Write\DeleteOperation;
 use Ggs\JsonApiEngine\Parser\Write\PersistentIdentity;
 
 /**
- * Связь по владению «один ко многим», дети которой удаляют себя сами (`DELETE` и `Resource\DeleteInterface`).
+ * Связь по владению «один ко многим», детей которой можно удалять (их ресурс реализует `Resource\DeleteInterface`).
  * Наследник `AbstractEntityReplaceJoinWriter`: поток, проверка списка и обход детей — как у предка; свой шаг — на
  * каждого ребёнка владельца, которого клиент не назвал, узел создаёт `DeleteOperation` и отправляет её в место
  * ребёнка. Строит `WriterBuilder` по `EntityManualReplaceJoinNode`.

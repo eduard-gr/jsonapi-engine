@@ -13,33 +13,32 @@ declare(strict_types=1);
  *       ├ vehicle       (asset_id, start_odo, type, …)     — ресурс `vehicle`, связь 1:1 `asset.vehicle`
  *       └ fuel_station  (asset_id, address, pumps)         — ресурс `fuel-station`, связь 1:1 `asset.fuel_station`
  *
- * У объекта есть часть только своего вида: вторая связь — `null`. Отдельного механизма «видов» нет ни в движке,
- * ни в ресурсах.
+ * У объекта есть часть только своего вида: вторая связь — `null`. Отдельного механизма «видов» нет ни в
+ * библиотеке, ни в ресурсах.
  *
  *     запрос                          ресурс          кто исполняет
- *     GET   /assets                   `asset`         движок: один SQL-запрос, части — в `included`
- *     PATCH /assets/{id}              `asset`         движок: изменение корня, по связи — изменение части
+ *     GET   /assets                   `asset`         библиотека: один SQL-запрос, части — в `included`
+ *     PATCH /assets/{id}              `asset`         ресурсы: `update()` корня, по связи — `update()` части
  *     POST  /assets/vehicles          `vehicle`       ресурс: `insert()` вызывает UseCase «создать машину»
  *     POST  /assets/fuel-stations     `fuel-station`  ресурс: `insert()` вызывает UseCase «создать топливную станцию»
  *
- * `/assets` — только чтение и изменение: у `asset` нет `INSERT`, пустой объект без части создать нельзя. Вид объекта
- * (`class`) клиент только читает; сменить его нельзя — у частей нет `DELETE`, поэтому парсер не даст ни удалить
- * часть (`null`), ни заменить её (`lid`).
+ * `/assets` — только чтение и изменение: `asset` не реализует `InsertInterface`, пустой объект без части создать
+ * нельзя. Вид объекта (`class`) клиент только читает; сменить его нельзя — части не реализуют `DeleteInterface`,
+ * поэтому парсер не даст ни удалить часть (`null`), ни заменить её (`lid`).
  *
- * Создание — через ресурс своего вида: он объявляет `InsertInterface`, и вместо записи движка вызывается его
- * `insert()`, а тот — UseCase приложения. UseCase и должен записать обе строки: `asset` с нужным `class` и строку
+ * Создание — через ресурс своего вида: он объявляет `InsertInterface`, библиотека вызывает его `insert()`, а тот —
+ * UseCase приложения. UseCase и должен записать обе строки: `asset` с нужным `class` и строку
  * вида. Подпись объекта при создании клиент шлёт атрибутом `label` части: модель части — её таблица с `asset`,
  * `label` — колонка `asset.caption` (у корня тот же текст — `caption`).
  *
  * Это каркас: показано, где вызывается свой код, а сам код — заглушки.
  *  - UseCase ничего не пишет и возвращает id 123; атрибуты операции `insert()` в него не передаёт;
  *  - `VehicleResource::serialize()` собирает по-настоящему только `location`, остальным атрибутам ставит `'value'`;
- *  - `VehicleResource::deserialize()` возвращает пустую строку: движок понимает это как «менять нечего» и только
- *    проверяет, что машина есть.
+ *  - `update()` частей ничего не меняют и возвращают ключ: машина и станция «найдены», их поля остаются прежними.
  *
  * Что стоит знать о схеме:
- *  - изменение пишет движок по описанию, без правил приложения к значениям; своё правило при изменении — только
- *    через `deserialize()` (так должен разбираться составной `location`);
+ *  - изменение выполняет `update()` ресурса: правила приложения к значениям и разбор составного `location` — его
+ *    дело (в каркасе не показаны);
  *  - `label` части можно и менять — тогда подпись объекта меняется двумя путями: `asset.caption` и `vehicle.label`;
  *  - удаления нет.
  *
@@ -48,11 +47,14 @@ declare(strict_types=1);
  * `WriterBuilder`. Из-за заглушек `POST` в базе ничего не создаёт (ключ в ответе — 123), а `PATCH` меняет только
  * `caption` корня.
  *
- * Запуск: php example/asset-resource.php   # SQL движка — в stderr
+ * Запуск: php example/asset-resource.php
  */
 
 namespace Ggs\JsonApiEngine\Example\AssetResource;
 
+use Ggs\JsonApiEngine\Example\Database\UpdatesMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Document\ResourceRecord;
 use Ggs\JsonApiEngine\Example\Container\ArrayContainer;
@@ -66,12 +68,10 @@ use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\QueryParser;
 use Ggs\JsonApiEngine\Parser\QueryRequest;
 use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
-use Ggs\JsonApiEngine\Parser\Write\AttributeValues;
 use Ggs\JsonApiEngine\Parser\Write\InsertOperation;
-use Ggs\JsonApiEngine\Parser\Write\ReferenceValues;
+use Ggs\JsonApiEngine\Parser\Write\UpdateOperation;
 use Ggs\JsonApiEngine\Plan\Select\SelectPlanner;
 use Ggs\JsonApiEngine\Plan\Write\WritePlanner;
-use Ggs\JsonApiEngine\Resource\DeserializeInterface;
 use Ggs\JsonApiEngine\Resource\InsertInterface;
 use Ggs\JsonApiEngine\Resource\OneToOne;
 use Ggs\JsonApiEngine\Resource\ResourceAttribute;
@@ -82,7 +82,7 @@ use PDO;
 require __DIR__ . '/../vendor/autoload.php';
 
 // ============================================================================================================
-// Код приложения: UseCase. О движке, ресурсах и JSON:API ничего не знают
+// Код приложения: UseCase. О библиотеке, ресурсах и JSON:API ничего не знают
 // ============================================================================================================
 
 /**
@@ -191,28 +191,26 @@ final class FuelStationEntity extends DatabaseEntitySource
 // ============================================================================================================
 
 /**
- * `asset`, объект наблюдения: общая строка объекта любого вида. Только описание — читает и изменяет его движок.
- * Создать нельзя (`INSERT` нет): объект создаётся ресурсом своего вида. `class` клиент только читает.
+ * `asset`, объект наблюдения: общая строка объекта любого вида. Читает его библиотека по описанию, изменяет —
+ * его `update()` (здесь — помощник примеров `MainTableWriter`). Создать нельзя (`InsertInterface` нет): объект
+ * создаётся ресурсом своего вида. `class` клиент только читает.
  *
  * Данные вида — отдельные ресурсы по связям 1:1 `vehicle` и `fuel_station`; у объекта есть одна из них, вторая —
- * `null`. Изменение части в `PATCH /assets/{id}` движок передаёт её ресурсу по связи; часть чужого вида или
+ * `null`. Изменение части в `PATCH /assets/{id}` библиотека передаёт её ресурсу по связи; часть чужого вида или
  * другого объекта он не найдёт — 404.
  */
 #[ResourceAttribute('id', column: AssetEntity::ASSET_ID)]
 #[ResourceAttribute('class', column: AssetEntity::ASSET_CLASS, mode: self::READ)]
 #[ResourceAttribute('caption', column: AssetEntity::CAPTION)]
-final class AssetResource extends AbstractResource
+final class AssetResource extends AbstractResource implements UpdateInterface
 {
+    use WithConnection;
+    use UpdatesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'asset';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::UPDATE;
     }
 
     #[\Override]
@@ -244,17 +242,15 @@ final class AssetResource extends AbstractResource
  *
  * Модель — строка машины со строкой её объекта: `label` — это `asset.caption`.
  *
- * Вставка своя (`InsertInterface`): движок строку не пишет, а вызывает `insert()`, тот — UseCase «создать машину».
+ * Вставка (`InsertInterface`): библиотека вызывает `insert()`, тот — UseCase «создать машину».
  * `vehicle_type` обязателен — это проверит парсер до вызова. Значения атрибутов парсер у ресурса со своей вставкой
  * не проверяет: это дело `insert()`.
  *
- * `location` — составной атрибут: в документе объект `{"lat": …, "lon": …}`, в базе две колонки. Составной атрибут
- * движок по описанию не соберёт и не разберёт, поэтому ресурс объявляет `SerializeInterface` (чтение) и
- * `DeserializeInterface` (изменение, которое пишет движок). Общая сборка и раскладка по описанию для такого ресурса
- * выключены целиком: оба метода отвечают за все атрибуты, не только за `location`. При вставке `deserialize()` не
- * вызывается: её целиком делает `insert()`.
+ * `location` — составной атрибут: в документе объект `{"lat": …, "lon": …}`, в базе две колонки. По описанию
+ * составной атрибут не собрать, поэтому ресурс объявляет `SerializeInterface` (чтение): метод отвечает за все
+ * атрибуты, не только за `location`. При записи его разбирает метод ресурса (`insert()`, `update()`).
  *
- * `DELETE` нет: часть нельзя ни удалить, ни заменить — вид объекта не меняется.
+ * `DeleteInterface` нет: часть нельзя ни удалить, ни заменить — вид объекта не меняется.
  */
 #[ResourceAttribute('id', column: VehicleEntity::ASSET_ID)]
 #[ResourceAttribute('label', column: AssetEntity::CAPTION)]
@@ -263,7 +259,7 @@ final class AssetResource extends AbstractResource
 #[ResourceAttribute('line_color', column: VehicleEntity::LINE_COLOR)]
 #[ResourceAttribute('vin', column: VehicleEntity::VIN)]
 #[ResourceAttribute('location', column: [VehicleEntity::LATITUDE, VehicleEntity::LONGITUDE])]
-final class VehicleResource extends AbstractResource implements InsertInterface, SerializeInterface, DeserializeInterface
+final class VehicleResource extends AbstractResource implements InsertInterface, UpdateInterface, SerializeInterface
 {
     public function __construct(
         private readonly CreateVehicleUseCase $create_vehicle,
@@ -273,12 +269,6 @@ final class VehicleResource extends AbstractResource implements InsertInterface,
     public static function getType(): string
     {
         return 'vehicle';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE;
     }
 
     public static function getModel(): InnerJoin
@@ -291,7 +281,7 @@ final class VehicleResource extends AbstractResource implements InsertInterface,
     }
 
     /**
-     * Вставка машины: объект и машина — одним UseCase. Движку нужны только ключи созданной строки.
+     * Вставка машины: объект и машина — одним UseCase. Библиотеке нужны только ключи созданной строки.
      *
      * Каркас: атрибуты операции (`$operation->attributes`) в UseCase не передаются.
      */
@@ -341,37 +331,32 @@ final class VehicleResource extends AbstractResource implements InsertInterface,
     }
 
     /**
-     * Изменение, которое пишет движок: присланные атрибуты (имя в API → значение) → строка «колонка модели →
-     * значение»; в строку кладётся только присланное. `location` должен разойтись в две колонки.
+     * Изменение машины: присланные атрибуты (`$operation->attributes`, имя в API → значение) метод должен разложить
+     * по колонкам и записать; `location` — в две колонки. Строку ищут по id И колонкам связи `$link`.
      *
-     * Каркас: строка всегда пуста — движок ничего не меняет и только проверяет, что машина есть.
+     * Каркас: ничего не меняет и не проверяет — возвращает ключ, как будто машина найдена.
      */
     #[\Override]
-    public function deserialize(
-        AttributeValues $attributes,
-        ReferenceValues $references,
-        array $link,
-        ?int $id
+    public function update(
+        UpdateOperation $operation,
+        array $link
     ): array
     {
-        $row = [];
-        // преобразование атрибутов ресурса в строку модели
-
-        return $row;
+        return [VehicleEntity::ASSET_ID => $operation->identity->id];
     }
 }
 
 /**
  * `fuel-station`, топливная станция — часть объекта наблюдения (`asset.fuel_station`) и ресурс, которым станцию
  * создают: `POST /assets/fuel-stations`. Устроен как `vehicle`: модель — строка станции со строкой её объекта,
- * вставка своя — UseCase «создать топливную станцию». `address` обязателен. Составных атрибутов нет, поэтому читает
- * и изменяет ресурс движок по описанию.
+ * вставка — UseCase «создать топливную станцию». `address` обязателен. Составных атрибутов нет, поэтому читает
+ * ресурс библиотека по описанию; изменяет — его `update()`.
  */
 #[ResourceAttribute('id', column: FuelStationEntity::ASSET_ID)]
 #[ResourceAttribute('label', column: AssetEntity::CAPTION)]
 #[ResourceAttribute('address', column: FuelStationEntity::ADDRESS, required: self::INSERT)]
 #[ResourceAttribute('pump_count', column: FuelStationEntity::PUMPS)]
-final class FuelStationResource extends AbstractResource implements InsertInterface
+final class FuelStationResource extends AbstractResource implements InsertInterface, UpdateInterface
 {
     public function __construct(
         private readonly CreateFuelStationUseCase $create_fuel_station,
@@ -381,12 +366,6 @@ final class FuelStationResource extends AbstractResource implements InsertInterf
     public static function getType(): string
     {
         return 'fuel-station';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::INSERT | self::UPDATE;
     }
 
     public static function getModel(): InnerJoin
@@ -408,6 +387,15 @@ final class FuelStationResource extends AbstractResource implements InsertInterf
     {
         $asset_id = $this->create_fuel_station->create();
         return [FuelStationEntity::ASSET_ID => $asset_id->value];
+    }
+
+    /**
+     * Изменение станции. Каркас: ничего не меняет — возвращает ключ, как будто станция найдена.
+     */
+    #[\Override]
+    public function update(UpdateOperation $operation, array $link): array
+    {
+        return [FuelStationEntity::ASSET_ID => $operation->identity->id];
     }
 }
 
@@ -442,7 +430,7 @@ const SCHEMA = <<<'SQL'
     SQL;
 
 /**
- * Документ `GET /assets?include=vehicle,fuel_station`: чтение движком — один SQL-запрос, в `data` только `asset`,
+ * Документ `GET /assets?include=vehicle,fuel_station`: чтение библиотекой — один SQL-запрос, в `data` только `asset`,
  * части — в `included`.
  */
 function printAssets(PDO $pdo, ArrayContainer $container): void
@@ -471,11 +459,13 @@ $pdo = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EX
 $pdo->exec('pragma foreign_keys = on');
 $pdo->exec(SCHEMA);
 
-// Контейнер зависимостей приложения: `vehicle` и `fuel-station` — со своим UseCase создания, `asset` — без
-// зависимостей
+// Контейнер зависимостей приложения: `vehicle` и `fuel-station` — со своим UseCase создания, `asset` — с
+// подключением, которым он изменяет свою строку
 $container = new ArrayContainer(
     services: [
-        new AssetResource(),
+        new AssetResource(
+            pdo: $pdo,
+        ),
         new VehicleResource(
             create_vehicle: new CreateVehicleUseCase(),
         ),
@@ -521,7 +511,7 @@ echo "\nGET /assets?include=vehicle,fuel_station\n";
 printAssets(pdo: $pdo, container: $container);
 
 // ---- PATCH /assets/1: корень документа — ресурс `asset`, часть названа по `id` и лежит в `included`. Корень
-// изменяет движок, изменение части он передаёт её ресурсу по связи. `deserialize()` машины — заглушка: поля части
+// изменяет его `update()`, изменение части библиотека передаёт её ресурсу по связи. `update()` машины — заглушка: поля части
 // не изменятся
 $document = [
     'data' => [

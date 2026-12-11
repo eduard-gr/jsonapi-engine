@@ -20,12 +20,6 @@ final class OptionalPrimaryResource extends AbstractResource
         return 'optional-primary';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return 0;
-    }
-
     public static function getModel(): string
     {
         return CertificatesEntity::class;

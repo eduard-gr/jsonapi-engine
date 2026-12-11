@@ -172,7 +172,7 @@ final class CompositeKeyTest extends TestCase
         )['sql'];
         $builder = new ReaderBuilder(
             pdo: $this->pdo,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
 
         return json_decode(json_encode($builder->execute(plan: $plan), JSON_THROW_ON_ERROR), true);
@@ -187,15 +187,15 @@ final class CompositeKeyTest extends TestCase
         $builder = new WriterBuilder(
             pdo: $this->pdo,
             lock: false,
-            container: self::getContainer(),
+            container: $this->getContainer(),
         );
         $builder->getRoot(plan: new WritePlanner()->plan(resource: $resource, statements: $statements), statements: $statements)->execute();
     }
 
-    private static function getContainer(): ArrayContainer
+    private function getContainer(): ArrayContainer
     {
         return new ArrayContainer(
-            services: [new AccountProfileResource(), new AccountMapComponentResource()],
+            services: [new AccountProfileResource(pdo: $this->pdo), new AccountMapComponentResource(pdo: $this->pdo)],
         );
     }
 

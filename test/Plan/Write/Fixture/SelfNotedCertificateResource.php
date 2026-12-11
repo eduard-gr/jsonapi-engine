@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Plan\Write\Fixture;
 
+use Ggs\JsonApiEngine\Example\Database\UpdatesMainTable;
+use Ggs\JsonApiEngine\Example\Database\WithConnection;
+use Ggs\JsonApiEngine\Resource\UpdateInterface;
 use Ggs\JsonApiEngine\Example\Entity\CertificatesEntity;
 use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\OneToMany;
@@ -14,18 +17,15 @@ use Ggs\JsonApiEngine\Resource\ResourceAttribute;
  */
 #[ResourceAttribute('id', column: CertificatesEntity::ID)]
 #[ResourceAttribute('code', column: CertificatesEntity::CODE)]
-final class SelfNotedCertificateResource extends AbstractResource
+final class SelfNotedCertificateResource extends AbstractResource implements UpdateInterface
 {
+    use WithConnection;
+    use UpdatesMainTable;
+
     #[\Override]
     public static function getType(): string
     {
         return 'certificate';
-    }
-
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::UPDATE;
     }
 
     #[\Override]

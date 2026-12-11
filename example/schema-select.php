@@ -127,7 +127,7 @@ function getCertificateDomainSchema(int $certificate_id, int $domain_id): Schema
 $builder = new ReaderBuilder(
     pdo: getPDO(),
     container: new ArrayContainer(
-        services: ExampleResources::getAll(),
+        services: ExampleResources::getAll(pdo: getPDO()),
     ),
 );
 

@@ -10,8 +10,8 @@ use Ggs\JsonApiEngine\Example\Resource\ProviderResource;
 use Ggs\JsonApiEngine\Parser\Exception\ResourceNotFoundException;
 use Ggs\JsonApiEngine\Schema\Schema;
 use Ggs\JsonApiEngine\Schema\SchemaLink;
-use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\NotedCertificateResource;
-use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\WritableNoteResource;
+use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfNotedCertificateResource;
+use Ggs\JsonApiEngine\Test\Plan\Write\Fixture\SelfWritingNoteResource;
 use Ggs\JsonApiEngine\Test\Route\Fixture\AssetResource;
 use Ggs\JsonApiEngine\Test\Route\Fixture\AssetTagResource;
 use Ggs\JsonApiEngine\Test\Route\Fixture\TagNoteResource;
@@ -200,10 +200,10 @@ final class SchemaTest extends TestCase
         ];
         yield 'foreign data source' => [
             new Schema(
-                resource: NotedCertificateResource::class,
+                resource: SelfNotedCertificateResource::class,
                 relationships: [
                     'notes' => new Schema(
-                        resource: WritableNoteResource::class,
+                        resource: SelfWritingNoteResource::class,
                     ),
                 ],
                 id: 3,

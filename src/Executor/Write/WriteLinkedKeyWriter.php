@@ -14,15 +14,15 @@ use LogicException;
 /**
  * Сторож ветви места, у ресурса которого первичный ключ — сама колонка связи с родителем
  * (`delivery.certificate_id`). Строит `WriterBuilder` по `WriteLinkedKeyNode`; стоит между развилкой места
- * (`WriteOperationWriter`) и исполнителем ветви (`UpdateResourceWriter`, `KeepEntityWriter`,
- * `DeleteEntityWriter`).
+ * (`WriteOperationWriter`) и исполнителем ветви (`ManualUpdateResourceWriter`, `KeepEntityWriter`,
+ * `ManualDeleteResourceWriter`).
  *
  * Поток: операция с id (`UpdateOperation`, `KeepOperation`, `DeleteOperation`) + `$link` → id не равен ключу
  * родителя в `$link[key]` — пусто без запроса (развилка превращает это в 404); равен — `input->push(операция,
  * link)` → его ключи.
  *
- * Зачем: исполнитель изменения ищет строку по своему ключу, подставляя id операции на место колонки связи, — без
- * этой проверки значение от родителя потерялось бы, и чужой ресурс с таким id был бы изменён.
+ * Зачем: ресурс ищут по id операции, а колонка связи — та же колонка: без этой проверки значение от родителя легко
+ * потерять (условие по id заняло бы его место), и чужой ресурс с таким id был бы найден, изменён или удалён.
  *
  * Операция без id (`InsertOperation`) или `$link` без колонки `key` — LogicException: сторож стоит не на своём
  * месте.

@@ -49,7 +49,7 @@ final class PlanTreeTest extends TestCase
 
     public function testDocumentMatchesFixture(): void
     {
-        $document = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->get(query_request: self::getExample());
+        $document = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO()))))->get(query_request: self::getExample());
 
         self::assertSame(
             json_decode((string) file_get_contents(__DIR__ . '/Fixture/document.json'), true),
@@ -59,8 +59,8 @@ final class PlanTreeTest extends TestCase
 
     public function testTopologyMatchesHandMadeTree(): void
     {
-        $plan = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->plan(query_request: self::getExample());
-        $built = (new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->build(plan: $plan, registry: new ResourceRegistry());
+        $plan = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO()))))->plan(query_request: self::getExample());
+        $built = (new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO()))))->build(plan: $plan, registry: new ResourceRegistry());
 
         self::assertSame(
             self::getTopology(DocumentTreeTest::getTree(getPDO(), new ResourceRegistry())->explain()),
@@ -73,8 +73,8 @@ final class PlanTreeTest extends TestCase
      */
     public function testPlanRunsTwice(): void
     {
-        $plan = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->plan(query_request: self::getExample());
-        $builder = new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll()));
+        $plan = (new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO()))))->plan(query_request: self::getExample());
+        $builder = new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO())));
 
         self::assertSame(
             json_encode($builder->execute(plan: $plan), \JSON_THROW_ON_ERROR),
@@ -84,7 +84,7 @@ final class PlanTreeTest extends TestCase
 
     public function testFilterReachesDocument(): void
     {
-        $document = self::getDecoded((new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->get(query_request: new QueryRequest(
+        $document = self::getDecoded((new CertificatesController(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO()))))->get(query_request: new QueryRequest(
             include: 'delivery',
             filter: ['status' => 'ACTIVE', 'delivery.is_sent' => 'true'],
         )));
@@ -117,7 +117,7 @@ final class PlanTreeTest extends TestCase
                 inner: new EntityScanNodeDraft(input: new ResourceNode(resource: DomainResource::class, fields: ['domain_name'])),
             ),
         )));
-        $builder = new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll()));
+        $builder = new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO())));
 
         $explain = $builder->build(plan: $plan, registry: new ResourceRegistry())->explain();
         self::assertSame(HashJoinReader::class, $explain['source']['inner']['node']);
@@ -142,7 +142,7 @@ final class PlanTreeTest extends TestCase
     public function testPlanWithoutSqlStepFails(): void
     {
         $this->expectException(LogicException::class);
-        (new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->build(
+        (new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO()))))->build(
             plan: new EntityScanNodeDraft(input: new ResourceNode(resource: CertificateResource::class)),
             registry: new ResourceRegistry(),
         );
@@ -165,7 +165,7 @@ final class PlanTreeTest extends TestCase
     public function testResourceOutsideQueryOwnerFails(): void
     {
         $this->expectException(LogicException::class);
-        (new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->build(
+        (new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO()))))->build(
             plan: new ResourceNode(resource: CertificateResource::class),
             registry: new ResourceRegistry(),
         );
@@ -204,7 +204,7 @@ final class PlanTreeTest extends TestCase
         );
 
         $this->expectException(LogicException::class);
-        (new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll())))->build(plan: $broken, registry: new ResourceRegistry());
+        (new ReaderBuilder(pdo: getPDO(), container: new ArrayContainer(services: ExampleResources::getAll(pdo: getPDO()))))->build(plan: $broken, registry: new ResourceRegistry());
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ggs\JsonApiEngine\Test\Parser\Write;
 
+use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use Ggs\JsonApiEngine\Example\Resource\CertificateWithDetailResource;
 use Ggs\JsonApiEngine\Parser\Delete\DeleteDocumentParser;
 use Ggs\JsonApiEngine\Parser\Exception\InvalidDocumentException;
@@ -12,7 +13,6 @@ use Ggs\JsonApiEngine\Parser\Insert\InsertDocumentParser;
 use Ggs\JsonApiEngine\Parser\Update\UpdateDocumentParser;
 use Ggs\JsonApiEngine\Parser\Write\KeepOperation;
 use Ggs\JsonApiEngine\Example\Schema\DeclaredSchema;
-use Ggs\JsonApiEngine\Test\Executor\Write\Fixture\PricedCertificateResource;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -280,21 +280,20 @@ final class HostileDocumentTest extends TestCase
     }
 
     /**
-     * Значение, которое раскладывает по колонкам движок, — скаляр или null.
+     * Составное значение атрибута парсер не отклоняет: значение читает метод ресурса, и тип проверяет он — геттером
+     * `AttributeValues`, который отвечает `InvalidAttributeException` (наверху это 400).
      */
     #[DataProvider('getNonScalarValues')]
-    public function testNonScalarAttributeValueIsRejected(mixed $value): void
+    public function testNonScalarAttributeValueIsLeftToTheResource(mixed $value): void
     {
-        try {
-            new UpdateDocumentParser()->parse(
-                document: ['data' => ['type' => 'certificate', 'id' => '1', 'attributes' => ['status' => $value]]],
-                schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'),
-            );
-            self::fail('a non-scalar value must be rejected');
-        } catch (InvalidDocumentException $exception) {
-            self::assertSame('400', $exception->status);
-            self::assertSame('/data/attributes/status', $exception->pointer);
-        }
+        $update = new UpdateDocumentParser()->parse(
+            document: ['data' => ['type' => 'certificate', 'id' => '1', 'attributes' => ['status' => $value]]],
+            schema: DeclaredSchema::ofAddress(resource: CertificateWithDetailResource::class, id: '1'),
+        );
+        self::assertSame($value, $update->attributes->getArray('status'));
+
+        $this->expectException(InvalidAttributeException::class);
+        $update->attributes->getString('status');
     }
 
     /**
@@ -307,20 +306,6 @@ final class HostileDocumentTest extends TestCase
             'object' => [['x' => 1]],
             'empty list' => [[]],
         ];
-    }
-
-    public function testResourceWithItsOwnCodeTakesStructuredValues(): void
-    {
-        // Составной атрибут `price` разбирает `deserialize()` ресурса: объект в значении — его дело
-        $update = new UpdateDocumentParser()->parse(
-            document: ['data' => [
-                'type' => PricedCertificateResource::getType(),
-                'id' => '1',
-                'attributes' => ['price' => ['amount' => '10.00', 'currency' => 'EUR']],
-            ]],
-            schema: DeclaredSchema::ofAddress(resource: PricedCertificateResource::class, id: '1'),
-        );
-        self::assertSame(['amount' => '10.00', 'currency' => 'EUR'], $update->attributes->getArray('price'));
     }
 
     /**

@@ -29,12 +29,6 @@ final class SelfDeletingDomainResource extends AbstractResource implements Delet
         return 'domain';
     }
 
-    #[\Override]
-    public static function getMethods(): int
-    {
-        return self::DELETE;
-    }
-
     /**
      * @param list<int> $absent id доменов, которые метод считает уже удалёнными
      */

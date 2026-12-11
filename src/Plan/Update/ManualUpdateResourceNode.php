@@ -8,17 +8,17 @@ use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\UpdateInterface;
 
 /**
- * Узел плана изменения: ресурс изменяет свою модель сам, методом `update()` (`Resource\UpdateInterface`). Пара к
- * `UpdateResourceNode`; место — ветвь `update` (`Plan\Write\WriteOperationNode`), возможно под сторожем
- * `Plan\Write\WriteLinkedKeyNode`. Исполнитель — `Executor\Update\ManualUpdateResourceWriter` (`UpdateOperation` +
- * колонки связи → `update()` ресурса → ключи).
+ * Узел плана изменения: ресурс изменяет свою модель сам, методом `update()` (`Resource\UpdateInterface`).
+ * Единственный лист ветви `update` (`Plan\Write\WriteOperationNode`), возможно под сторожем
+ * `Plan\Write\WriteLinkedKeyNode`: своего `UPDATE` библиотека не строит. Исполнитель —
+ * `Executor\Update\ManualUpdateResourceWriter` (`UpdateOperation` + колонки связи → `update()` ресурса → ключи).
  *
- * Лист: входа нет. У `UpdateResourceNode` под узлом — поддерево таблиц модели или чужой источник; здесь таблицы,
- * колонки и запись — дело метода ресурса. Поэтому вид источника ресурса для узла не важен, а колонки связи места
- * планировщик для этой ветви не проверяет: принадлежность родителю проверяет сам метод.
+ * Лист: входа нет — таблицы, колонки и запись — дело метода ресурса. Поэтому вид источника ресурса
+ * (`DatabaseEntitySource` или `ForeignDataSource`) для узла не важен, а колонки связи места планировщик для этой
+ * ветви не проверяет: принадлежность родителю проверяет сам метод.
  *
- * Ставит `Plan\Write\WritePlanner` — для ресурса, чей класс реализует `UpdateInterface`, вместо
- * `UpdateResourceNode`; `Executor\Write\WriterBuilder` отображает узел в исполнителя с объектом ресурса из
+ * Ставит `Plan\Write\WritePlanner` — в ветвь `update` места; ресурс обязан реализовать `UpdateInterface` (интерфейс
+ * и есть разрешение изменять). `Executor\Write\WriterBuilder` отображает узел в исполнителя с объектом ресурса из
  * контейнера зависимостей.
  *
  * Неизменяемый, без состояния. Что ресурс реализует `UpdateInterface`, узел не проверяет — это делает планировщик.

@@ -18,6 +18,7 @@ use Ggs\JsonApiEngine\AbstractResource;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidAttributeException;
 use Ggs\JsonApiEngine\Resource\Exception\InvalidOperationException;
 use LogicException;
+use PDOException;
 
 /**
  * Развилка места по классу операции: `InsertOperation` → вставка (ветвь `add`), `UpdateOperation` → изменение
@@ -31,20 +32,24 @@ use LogicException;
  * типом и `id` ресурса. Под каким родителем его искали (`$link`: колонки связи и их значения), ошибка не говорит —
  * имена колонок базы клиенту не отдаются.
  *
- * Ошибка значения: `deserialize()` ресурса (`Resource\DeserializeInterface`) или его метод своей записи — `insert()`,
- * `update()` (`Resource\InsertInterface`, `Resource\UpdateInterface`; узлы `Manual…ResourceWriter`) — бросил
+ * Ошибка значения: метод записи ресурса — `insert()`, `update()` (`Resource\InsertInterface`,
+ * `Resource\UpdateInterface`; узлы `Manual…ResourceWriter`) — бросил
  * `Resource\Exception\InvalidAttributeException` — развилка превращает его в `WriteInvalidAttributeException` (400) с типом и
  * именем ресурса (`id` или `lid`): ресурс знает только атрибут, а место — единственное, где известна и операция,
  * и то, что ветвь пишет именно её ресурс (детей пишет `WriteJoinWriter` выше).
  *
- * Отказ операции: метод своей записи ресурса — `insert()`, `update()`, `delete()` — бросил
+ * Отказ операции: метод записи ресурса — `insert()`, `update()`, `delete()` — бросил
  * `Resource\Exception\InvalidOperationException` (правило ресурса, обычно над несколькими ресурсами документа: метод
  * владельца видит операцию со всем поддеревом и выполняется раньше записи детей) — развилка так же превращает его в
  * `WriteInvalidOperationException` (400) с типом и именем ресурса.
  *
- * Ограничение базы: запрос ветви нарушил внешний ключ, уникальность или `NOT NULL` (`WriteConstraintException` от
- * `StatementRunner` или `InsertEntityWriter`) — развилка по той же причине
- * бросает его заново с типом и именем ресурса операции.
+ * Ограничение базы: запрос метода ресурса нарушил внешний ключ, уникальность, `NOT NULL` или `CHECK` — из метода
+ * вышел `PDOException` (запись выполняют сервисы и репозитории приложения, библиотека их запросов не видит).
+ * Развилка превращает его в `WriteConstraintException` с типом и именем ресурса операции: внешний ключ при вставке и
+ * изменении — 404, при удалении — 409, уникальность — 409, `NOT NULL` и `CHECK` — 400. `PDOException`, который не
+ * нарушение известного ограничения, уходит наверх как есть. Приложение, которое само переводит ошибки базы в свои
+ * исключения, этого перевода не заметит. `WriteConstraintException` от запроса самой библиотеки (`StatementRunner`)
+ * получает тип и имя ресурса так же.
  */
 final readonly class WriteOperationWriter implements PushExecutorInterface
 {
@@ -65,7 +70,7 @@ final readonly class WriteOperationWriter implements PushExecutorInterface
         try {
             return $this->getKeys(operation: $operation, link: $link);
         } catch (InvalidAttributeException $exception) {
-            // Значение не принял deserialize(), insert() или update() ресурса: ресурс знает только атрибут, какой это
+            // Значение не принял insert() или update() ресурса: ресурс знает только атрибут, какой это
             // ресурс документа — известно здесь
             throw new WriteInvalidAttributeException(
                 type: $operation->resource::getType(),
@@ -85,6 +90,15 @@ final readonly class WriteOperationWriter implements PushExecutorInterface
         } catch (WriteConstraintException $exception) {
             // Запрос ветви нарушил ограничение базы: запрос знает только таблицу, ресурс документа известен здесь
             throw $exception->withResource(
+                type: $operation->resource::getType(),
+                identity: self::getIdentityMeta(operation: $operation),
+            );
+        } catch (PDOException $exception) {
+            // Запрос метода ресурса (сервиса, репозитория приложения) нарушил ограничение базы: тот же ответ клиенту.
+            // Другая ошибка базы — не клиентская: уходит наверх как есть
+            $constraint = WriteConstraintException::of(exception: $exception, is_delete: $operation instanceof DeleteOperation)
+                ?? throw $exception;
+            throw $constraint->withResource(
                 type: $operation->resource::getType(),
                 identity: self::getIdentityMeta(operation: $operation),
             );
